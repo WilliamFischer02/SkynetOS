@@ -28,6 +28,11 @@ import type { GestureStatus, VisionReport } from './vision.js';
 import type { VoiceCapture, VoiceHeard, VoiceListen, VoiceMicState, VoiceStatus, VoiceWake } from './voice.js';
 import type { TurnReport, TurnState } from './turn.js';
 import type { BoardContext } from './board-context.js';
+import type { AgentStatus, ConsoleAgent } from './agent-state.js';
+import type { ConsoleOp } from './console-voice.js';
+import type {
+  AccessRequest, AgentCandidate, AgentPrefs, FolderChange, FolderListing, CiSummary, ConsoleEnv, ConsoleGroup, ConsolePrefs, FeedEntry, GroupPost, LoadoutView, UploadChunk
+} from './console.js';
 import type { FieldControl } from './node-fields.js';
 import type { TargetInfo } from './targets.js';
 import type { Board, BoardNode, Footprint, LaunchMode, NodeKind, Phantom } from './types.js';
@@ -543,6 +548,92 @@ export interface SkynetApi {
   /** The resume command for this node, so it can be copied and run by hand. */
   'session:resumeCommand': (boardId: string, nodeId: string) => string | null;
 
+  /*
+   * The console (docs/12-CONSOLE.md): every agent on every board as a tab, each running in a
+   * terminal SkynetOS owns. These are the channels its window, and a paired device, drive it with.
+   */
+  /** Every `agent.code` node on every board, with whether its directory resolves here. */
+  'console:roster': () => ConsoleAgent[];
+  /** What each embedded session is doing: working, needs you, done, stuck, closed. */
+  'console:status': () => AgentStatus[];
+  /**
+   * Start this agent embedded, or, with `prompt` and a session already running, send it the task.
+   * Always embedded, whatever the node's `launch` says: that field is how the BOARD opens it.
+   */
+  'console:start': (
+    boardId: string,
+    nodeId: string,
+    options?: { fresh?: boolean; prompt?: string }
+  ) => SessionStartResult;
+  /** A session's recent terminal output, to draw a tab that opened after it was printed. */
+  'console:buffer': (sessionId: string) => { data: string; cols: number; rows: number } | null;
+  /** Raw keys into a session's terminal, exactly as a keyboard would send them. */
+  'console:write': (sessionId: string, data: string) => { ok: boolean; error?: string };
+  /** A whole prompt: pasted as one block and submitted. */
+  'console:send': (sessionId: string, text: string) => { ok: boolean; error?: string };
+  'console:resize': (sessionId: string, cols: number, rows: number) => { ok: boolean };
+  /** William looked at this tab: its DONE or NEEDS YOU is no longer unread. */
+  'console:seen': (sessionId: string) => { ok: boolean };
+  /** Show the board window (it is no longer what opens at launch). The desktop only. */
+  'console:showBoard': () => { ok: boolean };
+  /**
+   * A spoken console command (packages/shared/console-voice.ts), carried out, with the line JARVIS
+   * says back. User-only: the board window, which is where a sentence becomes an intent.
+   */
+  'console:voice': (op: ConsoleOp) => { ok: boolean; say: string };
+
+  /* The console's second slice (packages/shared/console.ts; docs/12). */
+  /** Whether SkynetOS is elevated, the machine's name, and whether `gh` is there for the queue. */
+  'console:env': () => ConsoleEnv;
+  /** The main agent, each agent's model, effort and loadout switches, and the group chats. */
+  'console:prefs': () => ConsolePrefs;
+  /** Choose a model, an effort or a loadout switch for one agent. `live` when the running session was changed too. */
+  'console:choose': (boardId: string, nodeId: string, patch: Partial<AgentPrefs>) => { ok: boolean; error?: string; live: boolean };
+  /** Make this agent the main one: the conversation drawn above the rest. */
+  'console:setMain': (boardId: string, nodeId: string) => { ok: boolean; error?: string };
+  /** A session's conversation as the hooks told it: prompts, tools, each turn's final message. */
+  'console:feed': (sessionId: string) => FeedEntry[];
+  /** One agent's open pull requests and recent workflow runs, read with `gh`. Read-only. */
+  'console:ci': (boardId: string, nodeId: string, force?: boolean) => CiSummary;
+  /** One piece of a file being attached. Answers with the saved path after the last piece. */
+  'console:upload': (chunk: UploadChunk) => { ok: boolean; path?: string; error?: string };
+  'console:groupSave': (group: Partial<ConsoleGroup>) => { ok: boolean; error?: string; group?: ConsoleGroup };
+  /** Remove a group from the console. Its posts stay on disk. */
+  'console:groupRemove': (groupId: string) => { ok: boolean; error?: string };
+  /** William posts to a group: every member gets it, and each one's reply is posted back. */
+  'console:groupPost': (groupId: string, text: string) => { ok: boolean; error?: string; delivered: number };
+  'console:groupFeed': (groupId: string) => GroupPost[];
+  /** Folders under a dev root that are not an agent's yet. */
+  'console:candidates': () => AgentCandidate[];
+  /** Put a new `agent.code` node for this folder on the root board (undoable there). */
+  'console:addAgent': (path: string) => { ok: boolean; error?: string; boardId?: string; nodeId?: string };
+  /** The kit as this agent sees it: every item, whether it is on, whether its files exist. */
+  'console:loadout': (boardId: string, nodeId: string) => LoadoutView;
+  /**
+   * Where this agent works ON THIS MACHINE, and the extra folders it may use here. Never written to
+   * the board. `restart` when a running session has to be restarted to move.
+   */
+  'console:setFolders': (boardId: string, nodeId: string, change: FolderChange) => { ok: boolean; error?: string; restart: boolean };
+  /** Close this agent's session and open it again on the same conversation: how a new folder, model or kit takes effect. */
+  'console:restart': (boardId: string, nodeId: string) => { ok: boolean; error?: string };
+  /** One level of the folder picker, under the dev roots and the user profile. */
+  'console:browse': (path: string | null) => FolderListing;
+  /** What agents have asked William for and he has not answered. */
+  'console:requests': () => AccessRequest[];
+  /** Grant or decline one. Granting a folder adds it; the agent is told the answer either way. */
+  'console:answerRequest': (id: string, grant: boolean, note?: string) => { ok: boolean; error?: string };
+  /** Open a github.com page in the PC's browser. The desktop only; a device follows the link itself. */
+  'console:openUrl': (url: string) => { ok: boolean; error?: string };
+
+  /* Agent to agent (tools/skynet-comms-mcp.mjs → callAsAgent). Never the renderer's, never a device's. */
+  /** One agent messages another: labelled as an agent's, 3 an hour per recipient (docs/07). */
+  'agent:send': (to: string, message: string, fromSession: string) => { ok: boolean; error?: string; note?: string };
+  'agent:roster': (fromSession: string) => { name: string; folder: string | null; state: string; you: boolean }[];
+  /** The recent posts of the groups the calling agent is in. */
+  'group:read': (fromSession: string) => { group: string; posts: { from: string; text: string; at: string }[] }[];
+  /** An agent says what it lacks: a folder, a connector, a permission. Grants nothing by itself. */
+  'agent:request': (kind: string, what: string, why: string, fromSession: string) => { ok: boolean; error?: string; note?: string };
+
   /**
    * Open a plain terminal on this node's directory — no agent, no conversation.
    *
@@ -1050,7 +1141,44 @@ export const CHANNELS = [
   'dictate:status',
   // 2026-09-27: a dictation target window, and the split beside a terminal (user-only).
   'dictate:setTarget',
-  'hologram:split'
+  'hologram:split',
+  // 2026-11-28: the console (docs/12).
+  'console:roster',
+  'console:status',
+  'console:start',
+  'console:buffer',
+  'console:write',
+  'console:send',
+  'console:resize',
+  'console:seen',
+  'console:showBoard',
+  'console:voice',
+  // 2026-11-28, slice 2: preferences, the feed, the queue, uploads, groups, the kit, agent to agent.
+  'console:env',
+  'console:prefs',
+  'console:choose',
+  'console:setMain',
+  'console:feed',
+  'console:ci',
+  'console:upload',
+  'console:groupSave',
+  'console:groupRemove',
+  'console:groupPost',
+  'console:groupFeed',
+  'console:candidates',
+  'console:addAgent',
+  'console:loadout',
+  'console:openUrl',
+  'agent:send',
+  'agent:roster',
+  'group:read',
+  // 2026-11-28, slice 3: this machine's folders, and agents asking for access.
+  'console:setFolders',
+  'console:restart',
+  'console:browse',
+  'console:requests',
+  'console:answerRequest',
+  'agent:request'
 ] as const satisfies readonly Channel[];
 
 /**
@@ -1126,6 +1254,11 @@ export const AGENT_METHODS = [
   'session:stop',
   'session:list',
   'session:resumeCommand',
+  // 2026-11-28: one agent to another, through skynet-comms and nothing else (docs/07 § The console).
+  'agent:send',
+  'agent:roster',
+  'group:read',
+  'agent:request',
   'terminal:open',
   'service:list',
   'service:tail',
@@ -1224,7 +1357,42 @@ export const REMOTE_METHODS = [
   'command:apply',
   'command:undo',
   'command:redo',
-  'command:history'
+  'command:history',
+  /*
+   * The console, whole (William, 2026-11-28: "remotely launch or interact with running terminal
+   * agents from the online interface"; asked which, he chose full control). A paired device may
+   * start an agent, read its terminal, send it prompts and answer its permission prompts. That is
+   * a shell on this PC from the phone, and docs/07 § The console says so in those words.
+   * `console:showBoard` is not here: it moves a window on a desk nobody is at.
+   */
+  'console:roster',
+  'console:status',
+  'console:start',
+  'console:buffer',
+  'console:write',
+  'console:send',
+  'console:resize',
+  'console:seen',
+  // Slice 2: the same console on a device. `console:openUrl` is not here: a device opens the link itself.
+  'console:env',
+  'console:prefs',
+  'console:choose',
+  'console:setMain',
+  'console:feed',
+  'console:ci',
+  'console:upload',
+  'console:groupSave',
+  'console:groupRemove',
+  'console:groupPost',
+  'console:groupFeed',
+  'console:candidates',
+  'console:addAgent',
+  'console:loadout',
+  'console:setFolders',
+  'console:restart',
+  'console:browse',
+  'console:requests',
+  'console:answerRequest'
 ] as const satisfies readonly Channel[];
 
 export type RemoteMethod = (typeof REMOTE_METHODS)[number];
@@ -1495,11 +1663,25 @@ export interface SkynetEvents {
   'desktop:recordState': RecordStatus;
   /** The board window was maximised, restored or resized; coalesced to one push per 100 ms. Board only. */
   'window:changed': WindowSnapshot;
+  /** Every embedded session's status, on each change. The console window and remote devices. */
+  'console:status': AgentStatus[];
+  /** Terminal output from one embedded session, batched. The console window and remote devices. */
+  'console:data': { sessionId: string; data: string };
+  /** Bring this agent's tab to the front: JARVIS's "switch to …". The console window only. */
+  'console:focus': { boardId: string; nodeId: string };
+  /** One new line of a session's conversation. The console window and remote devices. */
+  'console:feed': { sessionId: string; entry: FeedEntry };
+  /** One new post in a group chat. The console window and remote devices. */
+  'console:group': GroupPost;
+  /** The preferences changed (a choice, the main agent, a group). The console window and remote devices. */
+  'console:prefs': ConsolePrefs;
+  /** The open requests changed. The console window and remote devices. */
+  'console:requests': AccessRequest[];
 }
 
 export type EventName = keyof SkynetEvents;
 
-export const EVENTS = ['sessions:changed', 'services:changed', 'files:changed', 'mail:dispatched', 'monitor:open', 'schedule:calendar', 'away:state', 'away:log', 'avatar:changed', 'avatar:mood', 'avatar:nodeMood', 'gesture:event', 'gesture:state', 'voice:state', 'voice:wake', 'voice:heard', 'voice:listen', 'voice:record', 'speech:state', 'desktop:state', 'update:state', 'speech:levels', 'voice:levels', 'hologram:scene', 'hologram:control', 'dictate:state', 'desktop:recordState', 'window:changed', 'turn:state'] as const satisfies readonly EventName[];
+export const EVENTS = ['sessions:changed', 'services:changed', 'files:changed', 'mail:dispatched', 'monitor:open', 'schedule:calendar', 'away:state', 'away:log', 'avatar:changed', 'avatar:mood', 'avatar:nodeMood', 'gesture:event', 'gesture:state', 'voice:state', 'voice:wake', 'voice:heard', 'voice:listen', 'voice:record', 'speech:state', 'desktop:state', 'update:state', 'speech:levels', 'voice:levels', 'hologram:scene', 'hologram:control', 'dictate:state', 'desktop:recordState', 'window:changed', 'turn:state', 'console:status', 'console:data', 'console:focus', 'console:feed', 'console:group', 'console:prefs', 'console:requests'] as const satisfies readonly EventName[];
 
 /** The shape contextBridge exposes on window.skynet. */
 export type SkynetBridge = {

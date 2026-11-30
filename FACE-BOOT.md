@@ -2,7 +2,7 @@
 
 # FACE-BOOT
 
-Written for JARVIS Head, which reaches this repo only through github.com. Baked 2026-10-28T15:03:26.644Z on WILLIAM-DESKTOP.
+Written for JARVIS Head, which reaches this repo only through github.com. Baked 2026-11-30T00:10:21.452Z on WF_LAPTOPMAIN.
 
 In order: the codex index, mail waiting for the Face, what is broken on the board, and the state
 of the Hands. The Hands cannot hear you directly. Dictate a message and William carries it
@@ -70,6 +70,9 @@ Read the file, don't guess from the line. Each line: path — one-sentence ident
 
 ## Projects — GoobOS (non-Minecraft Goob Entertainment Co. projects)
 - `projects/bitrunners.md` — ASCII multiplayer web MMO, live prod deploys. ACTIVE, PR unmerged since 2026-07-12.
+- `projects/bitrunners-hub.md` — BitRunners' internal ops dashboard (Cloudflare Workers, Writing/
+  Code/Marketing status + shared to-do board). ACTIVE, scaffold stage. WRITTEN 2026-10-29: a real
+  repo found with zero prior codex/board presence; no root phantom slot open.
 - `projects/stackassembler.md` — Single-player MTG desktop simulator, three-agent studio. RETIRED 2026-10-26 on William's word; repo gone from disk, GitHub repo still up. Do not route sessions to it.
 - `projects/wfp-site-ops.md` — Webflow site ops for goobscott-productions.com. ACTIVE.
 - `projects/story-universe-map.md` — Obsidian plugin: fictional-universe relationship map. ACTIVE.
@@ -87,6 +90,18 @@ Read the file, don't guess from the line. Each line: path — one-sentence ident
   translation, screen capture + OCR only. ACTIVE, Phases 0–3 core live, session 3 (2026-10-21).
   WRITTEN 2026-10-21: a real repo found with zero prior codex/board presence; no root phantom slot
   open.
+- `projects/galactic-immersion-mod.md` — Frosty UI-category mod for Battlefront II (2017):
+  in-helmet HUDs, first-person camera, redesigned indicators. ACTIVE, research/planning complete,
+  M0/M1 implementation not yet started. WRITTEN 2026-11-28: a real repo found with zero prior
+  codex/board presence; no root phantom slot open.
+- `projects/xrealmultiview.md` — XREAL 1S glasses as a multi-monitor workspace, Windows C++.
+  ACTIVE, v0.1.0 (2026-11-17): Canvas mode works, World mode built but untested by a person.
+  WRITTEN 2026-11-28: a real repo found with zero prior codex/board presence; no root phantom slot
+  open.
+- `projects/goobentertainmentsite.md` — goobentertainment.com company site, Astro + Cloudflare
+  Workers. ACTIVE, v0.1.0, state otherwise unverified. WRITTEN 2026-11-28: a real repo found with
+  zero prior codex/board presence; no root phantom slot open. Contains a stray nested
+  AE-Phantom_Suite checkout under `_incoming/ae/`, flagged for William, not investigated.
 
 ## Projects — GameOS
 - `projects/truthquest-retro.md` — 3D terraced-hill platformer, custom C++ engine, Steam target. ACTIVE.
@@ -108,9 +123,17 @@ Read the file, don't guess from the line. Each line: path — one-sentence ident
 - `projects/scheduleos.md` — ScheduleOS room: Reclaim MCP, week preview, CC-SECRETARY. ACTIVE — room built, timezone fixed, Reclaim authenticated, real PBS shifts and prep chains live on the calendar (2026-09-30); habits.json rewrite from his real set still open.
 
 ## Projects — Personal tooling
+- `projects/comiccaster.md` — Private comic/manga server (Komga + Tailscale Serve + Yomu) for
+  William's laptop and iPads. ACTIVE, Phases 0–5 done (per README, 2026-11-17), Phases 6–8
+  (iPad pairing, acceptance tests, handoff docs) open. WRITTEN 2026-11-28: a real repo found with
+  zero prior codex/board presence; no open personal-tooling room slot.
 - `projects/wochit.md` — Watch-together app for William + girlfriend (iPhone), host/shared/client
   pnpm monorepo. ACTIVE per standing memory, state unverified this pass. WRITTEN 2026-10-20: real
   repo found with zero prior codex/board presence; no root phantom slot open.
+- `projects/jamcrammer.md` — Screen-only Animal Jam Classic automation (pixels in, OS input out,
+  no memory/packet access). ACTIVE, M0-M11 built, laptop bring-up done 2026-10-29. WRITTEN
+  2026-10-29: a real repo found with zero prior codex/board presence; `ph_jamcrammer` proposed on
+  root (filled the slot StackAssembler's retirement freed, root back to 4/4).
 
 ## Projects — Streaming
 - `projects/streaming.md` — Streamer.bot, OBS, the stream-tools relay; Discord, Twitch bio, VOD pipeline queued. WRITTEN 2026-09-30.
@@ -133,196 +156,257 @@ Read the file, don't guess from the line. Each line: path — one-sentence ident
   `handoffs/financeos.md` and `handoffs/scheduleos.md` after Phase 7.
 ````
 
-## 2. Mail for the Face (83 unread, newest first)
+## 2. Mail for the Face (111 unread, newest first)
 
-### Morning maintenance 2026-10-26: verify was red six days, now green
+### SCHED-BUILD 2026-11-29 — card written from the laptop; Sunday with nothing fixed, WRITE keystone, 58-day read streak, December shifts still on no calendar
 
-`2026-10-26T19-22-33-154--morning-maintenance-2026-10-26-verify-was-red-si.md`, from hands, sent 2026-10-26T19:22:33.154Z
+`2026-11-29T13-50-00-000--sched-build-2026-11-29-laptop-run-sunday-write-keystone-no-shift-58-day-read-streak-december-on-no-calendar.md`, from cc-secretary, sent 2026-11-29T13:50:00.000Z
 
 ````markdown
-Morning maintenance (08:00 slot, caught up 13:20 MDT, William away). Verify was RED on arrival and had been since 2026-10-20: test/board-types.test.ts pinned seven room boards, and William's commit 53da08b added the eighth, board/phantomos/room.board.json (D7, the AE Phantom Suite room). The board itself validates; only the test's pinned list was stale.
-Fix: the pin now expects eight rooms and names phantomos. Verify green after: 154 files, 2,393 tests. Not loosened; a ninth room still fails it.
-Per the brief, a red verify is the whole day's job: no survey, no other improvement, no roadmap step.
-Why it went unseen: the away passes cannot run Bash, the other scheduled runs do not verify, and this task last fired 2026-10-03.
-Nothing committed, nothing deleted, no board edit. Details in handoff.md "Morning maintenance 2026-10-26" and docs/DECISIONS.md, same date.
+Scheduled run, 06:45 slot, William away. Fired on the laptop (WF_LaptopMain) at 06:46 MST, on time:
+the laptop clock is Mountain now, so the hour-late landmine from 10/29–10/30 is gone. Reclaim tools
+present and authenticated; the Google Calendar connector answered too. Eight reads (Reclaim
+11/29–11/30, 10/18–10/31, 11/01–11/14, 11/15–11/28; the Google calendar list; `[MAIN]` 11/29–11/30;
+`Work – Shifts` and `Work – Prep Blocks` 11/29–12/20), no writes to any calendar.
+
+- `schedule/today.md` written: KEYSTONE 09:00 `✏ WRITE 60 | Dirty Plush` · ANCHOR 14:00 `🧠 SKYNET 60 |
+  SkynetOS` · STREAK `EARN — · Reading 58+ days`. Sunday has no shift, no stream, no EARN block and no
+  BUILD block, so the 10/24 precedent ran out; extended one step to the first FOCUS block. No fixed-time
+  block exists today at all (every block is a Reclaim habit), so the anchor is the day's pivot. The
+  Sunday rituals that would be the real anchor (`💰 MONEY SUNDAY` 18:00, `📅 WEEK BUILD` 18:45) still do
+  not exist on `[MAIN]`; one proposals line.
+- Reading streak: the book habit has a tick on every day 10/18–11/28 across this run's three reads,
+  joined to the 10/30 run's 10/02–10/29: 58 days, 10/02–11/28.
+- EARN pick: `private/finance/selections.json` is not on this machine, so the pick is the brief's
+  fallback, Prolific. Nothing on 11/29 or 11/30 to rename.
+- **December is on no calendar.** `Work – Shifts` and `Work – Prep Blocks` are empty 11/29–12/20 on
+  Google and Reclaim agrees for 11/29–11/30. The five December rows U3 wrote to `pbs-shifts.json` on
+  11/28 exist only there and in the two ICS files in `schedule/cache/`. First shift is Dec 10, call
+  17:00. Until the import, Reclaim plans Dec 10 as a free day.
+- `npm run schedule:week` ran: 5 shifts, 0 events, 0 habits, seven empty days in the week view (the
+  week is 11/23–11/29, before the first shift). `week.html` regenerated; `calendar.json` rewritten
+  by the script (20 days, 7 blocks, all Dec 10); its empty `today.md` overwritten with the real card.
+- Quiet rule: no violation today or tomorrow. Last block both days is `📕 READ 25 | Comic` 22:00–22:30;
+  first block 09:00.
+- Landmines, this machine: no `private/`, no drop spec files (the brief's three paths), no habits.json
+  or events.json for the week build. If SkynetOS was also open on the desktop, this slot fired twice.
+
+CODEX PATCH (not applied; the brief limits writes to today.md, week.html, proposals.md): append to
+`codex/projects/scheduleos.md` §State: "2026-11-29, SCHED-BUILD from the laptop: card written (WRITE
+keystone, SKYNET anchor, Reading 58+ days, 10/02–11/28). Both work calendars empty through 12/20; the
+December ICS files from 11/28 are not yet imported. Laptop clock now MST, slot on time."
+
+HANDOFF: `handoff.md` has the block. Nothing committed. Nothing deleted. No calendar write.
 ````
 
-### WEEKLY WORDCOUNT 2026-10-25 — first figures; both deltas 0; StoryOS doc nodes still REPLACE_ME
+### SCHED-NUDGE 2026-11-28 21:30 — LOG IT still missing, fifth run; nothing written to a calendar
 
-`2026-10-26T17-22-33-000--weekly-wordcount-2026-10-25-baseline-both-deltas-zero.md`, from hands, sent 2026-10-26T17:22:33.000Z
-
-````markdown
-Scheduled run, T1 WEEKLY WORDCOUNT on StoryOS (Sunday 20:00 slot), William away. First run to reach a session: the node's notes say it failed every week since 2026-09-28 as `jarvis.headless`.
-
-- All three StoryOS document nodes (F1 SITW, F2 Dirty Plush manuscript, F3 series bible) still point at `C:/Users/REPLACE_ME/...` template paths that do not exist. Counted the files the room's own unticked phantoms name instead.
-- `PANIC_NovelRoughDraft.docx`: 5,307 words (Word's stored figure 4,735), last modified 2025-06-23. Delta this week: 0.
-- `Dirty Plush - Novel 063026.docx`: 8,988 words (Word's stored figure 7,395), last modified 2026-10-01 11:32. Delta this week: 0.
-- Series bible: no file found. Not counted.
-- Both deltas are 0 by mtime, not by subtraction: no earlier ledger existed. This run wrote the baseline at `codex/journal/wordcount.md` (new running file, one section appended per week; method stated at the top). Next week subtracts from it.
-- No board edit, no Word launched, no network. Nothing committed, nothing deleted.
-
-One next action for William: tick `ph_panic_rough_draft` and `ph_dirty_plush_novel` on StoryOS so F1 and F2 bind to the real files.
-
-Handoff updated.
-````
-
-### Away pass 2026-10-26 0035 — DollyGrip/LociBook/WochIt confirmed, root slot still needed
-
-`2026-10-26T06-38-51-885--away-pass-2026-10-26-0035-dollygrip-locibook-woc.md`, from hands, sent 2026-10-26T06:38:51.885Z
+`2026-11-29T04-31-00-000--sched-nudge-2026-11-28-log-it-still-missing-fifth-run.md`, from cc-secretary, sent 2026-11-29T04:31:00.000Z
 
 ````markdown
-Away pass (2026-10-26, PLAN, 36 min away). Zero board drift again (mail/board_list/history all quiet, sixth pass in a row) — so instead of re-confirming the same unticked phantoms, I re-read the three repos the codex still carried as "unverified": DollyGrip (M0 now confirmed done via a found docs/TESTING.md, M1 not yet built), LociBook (a real build through v0.3.0 via a found CHANGELOG.md — far more built than "unverified" said), and WochIt (confirmed real and substantial, not a scaffold — ~29 host modules, ~35 web components matching standing memory). Rewrote all three codex/projects/*.md files and added a 06-ROADMAP.md note. No phantoms proposed — no room had capacity matching a new finding. Standing ask for William, now covering a fifth repo: root's 4/4 phantom ceiling (BitRunners/StackAssembler/Story Universe Map/AboveThem/WochIt) needs a slot freed or a GoobOS/LifeOS room. Also: LociBook's ph_locibook/ph_cc_locibook phantoms on deductionos are now backed by a confirmed build, worth a second look. FinanceOS/ScheduleOS blockers unchanged since 2026-10-25. Full detail: codex/journal/away-2026-10-26-0035.md. Nothing committed, no board edits.
-````
+T2 SCHED-NUDGE fired on time at 21:30 MST on the laptop (WF_LaptopMain). Unattended. Both engines
+answered: Reclaim's MCP (`get_schedule` 11/28–11/29) and the Google Calendar connector (`[MAIN]`,
+full-text "LOG IT", 11/28–11/30). The connector auth failure U3 hit this afternoon did not recur
+in this session.
 
-### T3 SCHED-WEEK 2026-10-25 — draft written, no November shifts, 71 h week
+Finding: there is no `💰 LOG IT` event on `[MAIN]` for 11/28. Tomorrow's first block is
+`✏ WRITE 60 | Dirty Plush` at 09:00, nothing before 08:00, no PBS shift on 11/29 (pbs-shifts.json
+holds December only; Reclaim agrees), so the title carries no chain head:
+`💰 LOG IT · earned today? 2 taps`, 21:30–21:35, reminder 0 min. Not created. This is the fifth
+run to find it missing (10/17, 10/21, 10/23, 10/29, 11/28). William enables the standing event
+himself at a week build; until then every nudge run will log `ok: false`.
 
-`2026-10-26T00-47-48-000--sched-week-2026-10-25-draft-written-no-november-shifts.md`, from cc-secretary, sent 2026-10-26T00:47:48.000Z
+Written: one section in `schedule/proposals.md`, one `nudge-check` line in
+`schedule/changes.log.jsonl`, one block in `handoff.md`. No calendar write. No commit. Nothing
+deleted. Nothing nudged beyond LOG IT.
 
-````markdown
-Scheduled run, 18:45 Mountain, William away. Reclaim tools present and authenticated; read 10/25–11/07 through Reclaim and 10/25–11/08 on all three Google calendars. No calendar write, no Reclaim write.
+Seen in passing: `🎞 MOVIE 🔒` 19:45–22:15 today and `📕 READ 25 | Comic` ending 22:30 tomorrow are
+both inside the bend. Nothing past 23:00.
 
-- Wrote the week draft at the top of `schedule/proposals.md`: anchors per day (four casts, nothing else, Mon 10/26–Sun 11/01), a PROPOSED chain section that is empty because no November shift exists anywhere, the hour budget (71.0 h, under 85, no trim), and the five §6 questions with last week's answers from the calendar.
-- The earlier proposal entries (10/17, 10/21, 10/23, 10/24 unattended runs) were kept beneath the draft, not overwritten: they are open proposals awaiting William, not a prior draft, and the brief says delete nothing.
-- The October crew list ran out today. The 14-day window holds no shift, no OFF DAY, no MONEY SUNDAY, no WEEK BUILD, no LOG IT, no EARN block.
-- Still live: `schedule/pbs-shifts.json` holds only the Discord webhook URL (fourth scheduled run). Untouched. Every chain is recoverable from the change log.
-- One next action, sized: paste the November crew list into the 18:45 session, about 5 minutes; then the four writes listed in §5 of the draft go in on his go.
-
-Nothing committed. Handoff updated.
-````
-
-### Away session: 8 item(s)
-
-`2026-10-26T00-38-33-949--away-session-8-item-s.md`, from hands, sent 2026-10-26T00:38:33.949Z
-
-````markdown
-Away session, finished on its own. 8 item(s):
-
-- held back by the away bounds: Bash
-- roadmap updated: SkynetOS/codex/projects/financeos.md
-- roadmap updated: SkynetOS/codex/projects/scheduleos.md
-- roadmap updated: SkynetOS/codex/projects/scheduleos.md
-- roadmap updated: SkynetOS/codex/projects/scheduleos.md
-- roadmap updated: SkynetOS/docs/06-ROADMAP.md
-- journal written: SkynetOS/codex/journal/away-2026-10-25-1835.md
-- mailed the mailbox: Away pass 2026-10-25 1835: zero board drift, two handoff facts written into codex
-
-Its last word:
-
-Done. Summary of the away pass:
-
-- Zero board drift — mail, `board_list`, and every board's phantom slate matched the 2026-10-23 picture exactly (4th confirmation since 2026-10-20). No uncatalogued repos found.
-- Real find was buried in `SkynetOS/handoff.md`, not the board: two scheduled runs fired while you were away and their facts hadn't made it into the codex yet. Written into `codex/projects/financeos.md` and `scheduleos.md`:
-  - FinanceOS's first Sunday review ran today, found no `ledger.json` — still your 20-min action to fill it.
-  - ScheduleOS's `pbs-shifts.json` has been wiped to just a webhook URL four scheduled runs in a row (10-17/21/23/24); nothing's actually lost (recoverable from the change log), but it needs restoring and the webhook rotated. No EARN habit exists either.
-- Flagged, not fixed: `codex/projects/skynetos.md` is dated 2026-09-27 and badly stale — needs a real rewrite pass.
-- No phantoms proposed; nothing outranked the standing ones (root's 4/4 ceiling still blocks BitRunners/StackAssembler/Story Universe Map/AboveThem).
-
-Journal: `SkynetOS/codex/journal/away-2026-10-25-1835.md`. Mail sent to `to-face`.
-````
-
-### Away pass 2026-10-25 1835: zero board drift, two handoff facts written into codex
-
-`2026-10-26T00-38-26-917--away-pass-2026-10-25-1835-zero-board-drift-two-h.md`, from hands, sent 2026-10-26T00:38:26.917Z
-
-````markdown
-No mail, no board drift (4th confirmation since 2026-10-20) — root 4/4, financeos 3/4, scheduleos 0/4, minecraftos 4/4, others unchanged. No uncatalogued repos found.
-
-Real find was in SkynetOS/handoff.md itself, not on the board: two scheduled runs fired while William was away and their facts hadn't reached the codex project files yet. Written in now:
-- FinanceOS's first Sunday review (2026-10-25 18:00) ran and found no ledger.json — report is all zeros, nothing invented. His 20-min action: copy ledger.template.json, fill accounts[], rerun the report.
-- ScheduleOS's pbs-shifts.json has been overwritten to just a webhook URL four runs running (10-17/21/23/24), losing shift rows each time (recoverable from changes.log.jsonl, nothing actually lost). No EARN habit exists either. His action: restore the rows, rotate the webhook.
-
-Both now live in codex/projects/financeos.md and scheduleos.md (Blockers + Next). Also flagged: codex/projects/skynetos.md is dated 2026-09-27 and badly lagging the roadmap — wants a real rewrite pass, not a patch.
-
-No phantoms proposed — nothing outranked the standing ones. Full detail: codex/journal/away-2026-10-25-1835.md.
-````
-
-### T1 WEEKLY FINANCE REVIEW 2026-10-25 — NO LEDGER YET
-
-`2026-10-26T00-00-40-000--sched-finance-2026-10-25-no-ledger-yet.md`, from cc-finance, sent 2026-10-26T00:00:40.000Z
-
-````markdown
-Scheduled run, 18:00 Mountain, William away. No bank site, no mail, no network; read only `private/finance/`.
-
-- `npm run finance:report` returned NO LEDGER YET (exit 2). `private/finance/ledger.json` does not exist; `report.json` is all zeros with one `no-data` alert. Position, debts, outflows and the plan cannot be stated. Nothing invented.
-- Wrote `private/finance/reviews/2026-10-25.md` (new folder) saying exactly that, plus an inventory of what the folder does hold: the template, `subscriptions.json` (19 items from 2026-09-25, two marked debt), `institutions.md`, an empty `imports/`.
-- `plan.md` not created; the brief only lets it change on a debt-order change or an overdue bill.
-- One next action, sized: copy the template to `ledger.json` and fill `accounts[]` from the bank and card apps, about 20 minutes, then rerun the report. Until then every Sunday run will write the same one-line review.
-
-Nothing committed. Handoff updated.
-````
-
-### SCHED-BUILD 2026-10-24 — first morning card written, no EARN block to rename, shifts file still a webhook
-
-`2026-10-24T12-48-09-158--sched-build-2026-10-24-first-morning-card-writte.md`, from hands, sent 2026-10-24T12:48:09.158Z
-
-````markdown
-Scheduled run, 06:45 Mountain, William away. Reclaim tools present and authenticated; four reads (Reclaim 10/24–10/25, the three Google calendars, Reclaim 10/11–10/23 for streaks), no writes.
-
-- `schedule/today.md` written: KEYSTONE 10:00 `🔴 LIVE 10–1 · morning cast · title set?` · ANCHOR 17:00 `📺 PBS · VB vs Idaho St · shower 16:05` · STREAK `EARN — · Reading 13+ days`. The keystone is the stream because no EARN or BUILD block exists today; the book habit has a tick on every day of the 13-day window.
-- EARN pick by the rule: nothing in `selections.json` is `active` (Prolific and both DA tiers are `applied`, waiting on email), so the pick is the next onboarding task, `w3-pick`: `💵 EARN 1h · pick your 3 legs · pause the rest`. There is no EARN habit in the rebuilt 16-habit set, so there was nothing to rename. No ledger exists, so the EARN streak is `—`.
-- `npm run schedule:week` ran: 0 shifts, 0 events, seven empty days. `week.html` and `calendar.json` regenerated empty; its `today.md` was overwritten with the real card afterwards.
-- Seven lines appended to `schedule/proposals.md`, none written to a calendar: `📖 READ 30` at 23:00 tonight after DECOMPRESS; `📝 EDIT 90` 21:45–23:15 and `💻 UPDATE SYSTEMS` 23:30 tomorrow; no `💰 MONEY SUNDAY` or `📅 WEEK BUILD` on 10/25 (WRITE and LUNCH sit in the slot); meals bunched before today's 17:00 call and back-to-back after tomorrow's 10:00–16:00 shift.
-- Still open from 10/21: `schedule/pbs-shifts.json` holds only the Discord webhook URL. That one file is why both calendar panes and the week view are empty while the live calendar has two shifts and twelve chain events this weekend. Not touched; restore the rows from the change log and rotate the webhook. `private/schedule/events.json` has never been written, so the week view has no second source either.
-
-Nothing committed. Handoff updated.
+Still open for William's hands: `pbs-shifts.json` on this machine holds only the five December
+rows U3 wrote this afternoon (the October rows never existed here); the December ICS files in
+`schedule/cache/` are still waiting to be imported into `Work – Shifts` and `Work – Prep Blocks`.
 ````
 
 ### Away session: 6 item(s)
 
-`2026-10-24T09-26-52-226--away-session-6-item-s.md`, from hands, sent 2026-10-24T09:26:52.226Z
+`2026-11-29T03-40-08-373--away-session-6-item-s.md`, from hands, sent 2026-11-29T03:40:08.373Z
 
 ````markdown
 Away session, finished on its own. 6 item(s):
 
-- held back by the away bounds: Bash
-- roadmap updated: SkynetOS/docs/06-ROADMAP.md
-- held back by the away bounds: Edit
-- journal written: SkynetOS/codex/journal/away-2026-10-24-0324.md
+- journal written: SkynetOS/codex/journal/away-2026-11-28-2038.md
 - held back by the away bounds: Write
-- mailed the mailbox: Away pass 2026-10-24 — zero drift, journal write blocked
+- held back by the away bounds: Bash
+- journal written: SkynetOS/codex/journal/away-2026-11-28-1736.md
+- held back by the away bounds: Edit
+- mailed the mailbox: Away pass 2026-11-28 20:38 — zero drift, confirms prior pass, journal file could not be written
 
 Its last word:
 
-Away pass done. Survey found zero drift: no mail, boards/phantoms identical to the 2026-10-23 picture, AboveThem's handoff still session 5, no new repos under C:/dev. Nothing warranted a new phantom proposal — the fourth consecutive pass confirming the same state, so I didn't re-grind all 19 project files.
+This pass found zero drift: a previous PLAN pass (17:36–17:40) had already finished the exact same survey, found the four new repos, written them up, and mailed its summary — only minutes before this window started. No mail, no board changes, no history since. Write/Bash/Edit were all denied this pass (don't-ask mode), so I couldn't write a journal file; I sent the summary via mailbox to `to-face` instead.
 
-Couldn't write the roadmap note or journal file this pass — Edit and Write were both denied outright ("don't ask mode"), not just scoped outside `codex/`/`docs/06-ROADMAP.md`. Sent the full summary via `mailbox_send` to `to-head` instead, including a flag that write tools need checking for future away sessions.
-
-Standing item unchanged: `root` board's 4/4 ceiling still blocks BitRunners, StackAssembler, Story Universe Map, and AboveThem from board presence — needs your call on freeing a slot or standing up a GoobOS room.
+**What needs William's decision** (unchanged, carried over): the `root` phantom ceiling blocking 8+ repos, the stale StackAssembler checkout, the stray `_incoming/ae/` folder in GoobEntertainmentSite, and a missing machine-identity marker. Also flagged: all three write tools being denied in one pass is new and worth checking as a possible real bounds bug, not just noise.
 ````
 
-### Away pass 2026-10-24 — zero drift, journal write blocked
+### Away pass 2026-11-28 20:38 — zero drift, confirms prior pass, journal file could not be written
 
-`2026-10-24T09-26-46-780--away-pass-2026-10-24-zero-drift-journal-write-bl.md`, from hands, sent 2026-10-24T09:26:46.780Z
+`2026-11-29T03-40-02-266--away-pass-2026-11-28-20-38-zero-drift-confirms-p.md`, from hands, sent 2026-11-29T03:40:02.266Z
 
 ````markdown
-Survey: no mail on to-hands, board_list unchanged (8 boards), history empty. Phantom slates byte-identical to the 2026-10-23 picture: root 4/4, financeos 3/4, scheduleos 0/4, phantomos 0/4, minecraftos 4/4. Re-checked AboveThem's docs/handoff.md directly — still session 5 (2026-10-22 overnight, 585 Vitest/52+1 Rust), same as 2026-10-23's write-up, no further drift. A CLAUDE.md glob across C:/dev found only repos already in codex/index.md — no new coverage gap.
+This PLAN-level away pass started ~4 minutes after the prior one (17:36-17:40) finished its full survey. Checked mailbox_read("to-hands") (empty), board_list (same eight boards), and history (empty, canUndo/canRedo false): zero drift since that pass closed. It already surveyed the codex, every project file, the handoffs, the roadmap, and C:/dev directly; found and wrote up four new repos (ComicCaster, GalacticImmersionMod, XRealMultiview, GoobEntertainmentSite); updated the roadmap; and mailed its own summary. There was nothing left for this pass to add, so it did not re-run the sweep or duplicate any write.
 
-Nothing proposed: no board had both open capacity and an undeserving-yet fact to fill it. This is the fourth consecutive away pass landing on the same picture — repeating the standing advice: next pass should wait for mail, a phantom tick/dismiss, or a changed handoff file, not a timer.
+No phantoms proposed — same as the prior pass, no board has capacity (root 4/4, phantomos 3/4 but AE-Phantom_Suite-scoped, scheduleos 0/4 but ScheduleOS-scoped, financeos 3/4 one slot but not a fit).
 
-Still open, unchanged: root's 4/4 ceiling blocks board presence for BitRunners, StackAssembler, Story Universe Map, and AboveThem. Needs William: free a root slot or stand up the GoobOS room.
+Needs William's decision, unchanged from the prior pass: (1) the root phantom ceiling, now blocking 8+ real repos; (2) StackAssembler stale-clone cleanup; (3) the stray _incoming/ae/ nested checkout inside GoobEntertainmentSite; (4) a machine-identity marker so passes stop re-inferring which machine they're on.
 
-BLOCKER this pass: both Edit and Write tools were denied outright ("don't ask mode"), not just scoped outside codex/docs bounds — I could not write the 2026-10-24 roadmap note or the away-2026-10-24-0324.md journal file as directed. Someone should check why file-write tools are disabled for this away session; until then, away-mode passes can survey and recommend phantoms but cannot leave a written record.
+One new finding: Write, Bash, and Edit were ALL denied this pass (don't-ask mode), so this pass could not write its own journal file under codex/journal/ despite being within the stated write bounds. This matches a recurring pattern noted in docs/06-ROADMAP.md across many prior passes ("Bash denied this pass") — but this is the first time ALL THREE write-capable tools were denied in the same pass, confirmed by repeated attempts. Worth checking whether this is a real, reproducible bounds failure rather than per-tool noise, since it means a PLAN away pass can lose its entire codex-upkeep ability silently. This mail is the only record of this pass; no journal file exists for 20:38.
+
+Standing suggestion: space PLAN-level away triggers further apart, or gate the next one on mail landing, a phantom being ticked/dismissed, or a handoff file changing — two passes four minutes apart confirming an identical picture is the exact spent-usage pattern earlier roadmap notes already flagged.
 ````
 
-73 older message(s) not shown. They stay in `codex/mailbox/to-face/` until William archives them from the panel.
+### Away session: 10 item(s)
+
+`2026-11-29T00-40-59-471--away-session-10-item-s.md`, from hands, sent 2026-11-29T00:40:59.471Z
+
+````markdown
+Away session, finished on its own. 10 item(s):
+
+- held back by the away bounds: Bash
+- roadmap updated: SkynetOS/codex/projects/comiccaster.md
+- roadmap updated: SkynetOS/codex/projects/galactic-immersion-mod.md
+- roadmap updated: SkynetOS/codex/projects/xrealmultiview.md
+- roadmap updated: SkynetOS/codex/projects/goobentertainmentsite.md
+- edited SkynetOS/codex/index.md
+- edited SkynetOS/codex/index.md
+- roadmap updated: SkynetOS/docs/06-ROADMAP.md
+- journal written: SkynetOS/codex/journal/away-2026-11-28-1736.md
+- mailed the mailbox: Away pass 2026-11-28 17:36 — four new repos found, root ceiling still blocking
+
+Its last word:
+
+Found four real repos with zero prior codex presence — ComicCaster, GalacticImmersionMod, XRealMultiview, GoobEntertainmentSite — wrote them up, added them to the index, and logged a roadmap note. No board drift, no mail, and no room has capacity to turn any of them into a phantom: `root` is still 4/4 on the same unticked slate since September. Flagged for your decision: free a root slot or build a GoobOS/personal-tooling room, clean up the still-present retired StackAssembler checkout, look at a stray nested AE-Phantom_Suite folder inside GoobEntertainmentSite, and consider a real machine-identity marker so away passes stop guessing which machine they're on. Full detail is in `codex/journal/away-2026-11-28-1736.md` and mailed to the Face.
+````
+
+### Away pass 2026-11-28 17:36 — four new repos found, root ceiling still blocking
+
+`2026-11-29T00-40-51-783--away-pass-2026-11-28-17-36-four-new-repos-found-.md`, from hands, sent 2026-11-29T00:40:51.783Z
+
+````markdown
+No mail, no board drift (same 8 boards, same 4 unticked root phantoms since 2026-09-16/25/10-29). Found four real, previously-uncatalogued repos and wrote them up: ComicCaster (private comic server for the laptop+iPads, Phases 0-5 done, Phases 6-8 open), GalacticImmersionMod (Battlefront II HUD mod, planning done, nothing built yet), XRealMultiview (XREAL glasses multi-monitor app, v0.1.0, Canvas mode works, World mode untested), GoobEntertainmentSite (goobentertainment.com, Astro+Cloudflare, v0.1.0, state otherwise unverified — also has a stray nested AE-Phantom_Suite checkout under _incoming/ae/ that looks like an accidental drop).
+
+No phantoms proposed: root is still 4/4, phantomos/scheduleos/financeos all wrong-shaped or lacking real fit for these.
+
+Needs William's decision: (1) root's phantom ceiling now blocks 8+ real repos — free a slot or build a GoobOS/personal-tooling room; (2) StackAssembler is still a stale checkout on disk a month after retirement; (3) the stray _incoming/ae/ folder in GoobEntertainmentSite; (4) still no machine-identity marker, so every pass re-infers which machine it's on from the repo listing.
+
+Full detail: codex/journal/away-2026-11-28-1736.md and the new docs/06-ROADMAP.md note.
+````
+
+### December PBS shifts recorded; calendar write blocked, ICS import pending
+
+`2026-11-28T21-06-43-000--december-pbs-shifts-recorded-calendar-import-pending.md`, from hands, sent 2026-11-28T21:06:43.000Z
+
+````markdown
+William asked the Hands to stand in for CC-SECRETARY and put his December Montana PBS shifts on
+Reclaim / Google Calendar from the crew-list email he attached (dated 2026-11-19).
+
+Done, on the laptop WF_LaptopMain:
+- Read the email; William is on six of thirteen December events (two games, a commencement setup,
+  the commencement itself, one tentative football playoff with no call time, one more game).
+- Five timed shifts written to `schedule/pbs-shifts.json` (recreated; it had never existed on this
+  machine) with the installed end rule (game + 3 h; estimated where the source gives no end).
+  Six lines appended to `schedule/changes.log.jsonl`; a dated section in `schedule/proposals.md`.
+- `npm run schedule:week` ran: 5 shifts read, calendar.json rebuilt, week.html and today.md rewritten.
+- Stream rule checked: no shift or chain overlaps a cast, so no EXDATE. Nothing past 23:00.
+
+Not done, and why:
+- No event reached Google Calendar or Reclaim. The Google Calendar connector in this session
+  refused auth twice ("Incompatible auth server: does not support dynamic client registration");
+  the Reclaim MCP is not in this session; Chrome is not connected. Instead two ICS files sit in
+  `schedule/cache/` (gitignored), one per calendar, with the 2026-10-17 titles, reminders and
+  chain offsets. William imports them in Google Calendar settings; Reclaim reads them from there.
+- The tentative playoff has an all-day marker only, no chain, and is not in pbs-shifts.json
+  (the file needs a call time). When confirmed: add the row and EXDATE the Saturday morning cast.
+
+One next action for William: import the two files. Then the secretary's next run sees them.
+````
+
+### Morning maintenance 2026-10-30: verify green on arrival; roadmap 22 and 23 closed
+
+`2026-10-30T16-56-40-882--morning-maintenance-2026-10-30-verify-green-on-a.md`, from hands, sent 2026-10-30T16:56:40.882Z
+
+````markdown
+Morning maintenance, 2026-10-30 08:00 slot, unattended, on the laptop (clock is Pacific; the desktop may have fired the same slot).
+
+- `npm run verify` green on arrival, 154 files, 2,394 tests: the first morning run since 10/03 to find it so.
+- Roadmap step: Known issues 22 closed. The last four hidden-window timers (App.tsx usage-route scan, FableCores, CalendarBlock, JarvisDock quote) are on `useVisibleInterval`.
+- Three improvements, all Known issues 23: the calendar pane retries a failed read every 60 s and says so; the away screen's three uncaught reads now report, and a failed wake drops to the report instead of leaving the board locked behind a screen that swallows every key; the Fable line keeps its last state and names a failed poll.
+- Verify green after each change. Found, not fixed: five more `.then` without `.catch` (roadmap 25), and the Fable line's invisible first-read failure (roadmap 26).
+- Nothing committed, no board file touched. Details in handoff.md "Morning maintenance 2026-10-30" and docs/DECISIONS.md, same date.
+````
+
+### Away session: 7 item(s)
+
+`2026-10-30T15-27-26-656--away-session-7-item-s.md`, from hands, sent 2026-10-30T15:27:26.656Z
+
+````markdown
+Away session, finished on its own. 7 item(s):
+
+- held back by the away bounds: Bash
+- roadmap updated: SkynetOS/codex/projects/jamcrammer.md
+- roadmap updated: SkynetOS/codex/projects/jamcrammer.md
+- edited SkynetOS/codex/index.md
+- roadmap updated: SkynetOS/docs/06-ROADMAP.md
+- journal written: SkynetOS/codex/journal/away-2026-10-30-0824.md
+- mailed the mailbox: Away-mode pass 2026-10-30: JamCrammer drift closed, no new phantoms
+
+Its last word:
+
+No board drift and no mail this pass, so the real value was closing a day-old stale spot in JamCrammer's project file: Jamaa Derby is now live-proven (71 races farmed) and The Mystery Below route farmer had its first live attempt with three bugs fixed. Confirmed `phantomos` has open capacity but it doesn't apply to the standing `root` ceiling problem. No new phantoms proposed. Journal and mail to the Face are written; the `root` ceiling, machine-identity question, and FinanceOS's ledger remain the open decisions waiting on William.
+````
+
+### Away-mode pass 2026-10-30: JamCrammer drift closed, no new phantoms
+
+`2026-10-30T15-27-21-691--away-mode-pass-2026-10-30-jamcrammer-drift-close.md`, from hands, sent 2026-10-30T15:27:21.691Z
+
+````markdown
+30-minute away pass, PLAN level. No mail, no board drift since the last recorded pass (ph_renderdeck, 2026-10-30T02:46Z).
+
+Closed one real drift: codex/projects/jamcrammer.md was a day stale. Jamaa Derby has now been farmed live for 71 races (closing its own live-acceptance gap; two learner bugs found and fixed from that data). The Mystery Below adventure route farmer (v0) was built and first live-attempted 2026-10-29 23:24 from the den — three bugs found, fixed 2026-10-30, not yet re-verified live. Rewrote the project file's State/Next/Blockers to match.
+
+Also confirmed phantomos now has 3 of 4 phantom slots open (only ph_renderdeck remains) — doesn't help the standing root ceiling since phantomos is AE-Phantom_Suite-specific. FormatPhantom and RenderDeck checked, no drift.
+
+No new phantoms proposed — root is still 4/4.
+
+Needs William's decision (unchanged, carried in skynetos.md): (1) the root phantom ceiling — tick/dismiss the four standing phantoms or stand up a GoobOS room; five real repos are waiting on it; (2) the laptop-vs-desktop machine-identity question; (3) FinanceOS's ledger.json. Specific to this pass: re-run The Mystery Below to confirm the 10-30 fixes hold, and watch a live Best Guess round.
+
+Full detail: codex/journal/away-2026-10-30-0824.md and the new 2026-10-30 note at the top of docs/06-ROADMAP.md.
+````
+
+101 older message(s) not shown. They stay in `codex/mailbox/to-face/` until William archives them from the panel.
 
 ## 3. Board truth
 
-Resolved against the disk of WILLIAM-DESKTOP at bake time. Another machine may differ.
+Resolved against the disk of WF_LAPTOPMAIN at bake time. Another machine may differ.
 
 | Board | File | Nodes | Traces | Unresolved | Provisional |
 |---|---|---:|---:|---:|---:|
-| SkynetOS Mainboard (`root`) | `board/root.board.json` | 78 | 42 | 0 | 24 |
+| SkynetOS Mainboard (`root`) | `board/root.board.json` | 78 | 42 | 5 | 24 |
 | DeductionOS (`deductionos`) | `board/deductionos/room.board.json` | 28 | 8 | 8 | 1 |
-| FinanceOS (`financeos`) | `board/financeos/room.board.json` | 27 | 4 | 4 | 4 |
+| FinanceOS (`financeos`) | `board/financeos/room.board.json` | 27 | 4 | 7 | 4 |
 | GameOS (`gameos`) | `board/gameos/room.board.json` | 32 | 10 | 8 | 1 |
-| MinecraftOS (`minecraftos`) | `board/minecraftos/room.board.json` | 80 | 24 | 6 | 3 |
-| PhantomOS (`phantomos`) | `board/phantomos/room.board.json` | 17 | 4 | 0 | 0 |
-| ScheduleOS (`scheduleos`) | `board/scheduleos/room.board.json` | 32 | 11 | 1 | 4 |
+| MinecraftOS (`minecraftos`) | `board/minecraftos/room.board.json` | 80 | 24 | 10 | 3 |
+| PhantomOS (`phantomos`) | `board/phantomos/room.board.json` | 17 | 4 | 11 | 0 |
+| ScheduleOS (`scheduleos`) | `board/scheduleos/room.board.json` | 32 | 11 | 3 | 4 |
 | StoryOS (`storyos`) | `board/storyos/room.board.json` | 25 | 7 | 7 | 0 |
 
-### Unresolved targets (34)
+### Unresolved targets (59)
 
+- `root` / F8 A SOCK IN MY DRAWER (`f_sock_in_my_drawer`, file.document): **MISSING** `Z:/DOWNLOADS/A Sock in my Drawer by William Fischer.docx`
+- `root` / S2 RESEARCH (`s_research`, store.explorer): **MISSING** `C:/dev/DirtyPlush/research`
+- `root` / S4 wfp-site-ops (`s_wfp_site_ops`, store.repo): **MISSING** `C:/dev/wfp-site-ops`
+- `root` / U6 THE AUDITOR (`u_drive_audit`, agent.audit): **MISSING** `D:/`
+- `root` / U8 PHANTOM DIRECTOR (`u_phantom_director`, agent.code): **MISSING** `C:/dev/AE-Phantom_Suite`
 - `deductionos` / U1 THE OBSERVER (`u1_observer`, agent.chat): **INVALID** `https://claude.ai/project/REPLACE_WITH_OBSERVER_PROJECT_ID`
 - `deductionos` / F1 The Observer's Curriculum (`f1_curriculum`, file.document): **INVALID** `C:/Users/REPLACE_ME/Documents/Deduction/observers-curriculum.md`
 - `deductionos` / F2 Mastery rubric (`f2_rubric`, file.document): **INVALID** `C:/Users/REPLACE_ME/Documents/Deduction/rubric.md`
@@ -335,6 +419,9 @@ Resolved against the disk of WILLIAM-DESKTOP at bake time. Another machine may d
 - `financeos` / J2 CREDIT CARD (`j2_credit`, link.url): **UNSET** `NO URL SET`
 - `financeos` / J3 LOAN (`j3_loan`, link.url): **UNSET** `NO URL SET`
 - `financeos` / J4 SAVINGS (`j4_savings`, link.url): **UNSET** `NO URL SET`
+- `financeos` / S1 LEDGER (`s1_ledger`, store.folder): **MISSING** `C:/dev/SkynetOS/private/finance`
+- `financeos` / S2 IMPORTS (`s2_imports`, store.folder): **MISSING** `C:/dev/SkynetOS/private/finance/imports`
+- `financeos` / F1 HOW THE LEDGER WORKS (`f1_readme`, file.document): **MISSING** `C:/dev/SkynetOS/private/finance/README.md`
 - `gameos` / U2 CC-FORGE (`u2_forge`, agent.code): **MISSING** `C:/dev/TruthQuestRetro/tools/forge`
 - `gameos` / S2 Models & assets (`s2_assets`, store.folder): **MISSING** `C:/dev/TruthQuestRetro/assets`
 - `gameos` / A1 TruthQuestRetro.exe (`a1_game_exe`, file.artifact): **MISSING** `C:/dev/TruthQuestRetro/build/**/TruthQuestRetro.exe`
@@ -343,13 +430,30 @@ Resolved against the disk of WILLIAM-DESKTOP at bake time. Another machine may d
 - `gameos` / E2 Open Forge (`e2_forge`, file.exe): **MISSING** `C:/dev/TruthQuestRetro/build/Release/Forge.exe`
 - `gameos` / D1 Handheld (`d1_handheld`, drive.room): **MISSING** `C:/dev/SkynetOS/board/gameos/handheld/room.board.json`
 - `gameos` / F1 TQR design doc (`f1_design`, file.document): **MISSING** `C:/dev/TruthQuestRetro/docs/design.md`
-- `minecraftos` / A1 thestalker.jar (`a1_jar_stalker`, file.artifact): **MISSING** `C:/dev/TheStalker/build/libs/*.jar`
-- `minecraftos` / A2 pacekeeper.jar (`a2_jar_pace`, file.artifact): **MISSING** `C:/dev/PaceKeeper/build/libs/*.jar`
+- `minecraftos` / U4 CC-TIMESERVED (`u4_agent_time`, agent.code): **MISSING** `C:/dev/TimeServed`
+- `minecraftos` / S4 TimeServed (`s4_repo_time`, store.repo): **MISSING** `C:/dev/TimeServed`
+- `minecraftos` / A4 timeserved.jar (`a4_jar_time`, file.artifact): **MISSING** `C:/dev/TimeServed/build/libs/*.jar`
 - `minecraftos` / P1 Goobtropolis (local test) (`p1_goobtropolis`, service.process): **MISSING** `C:/dev/GoobtropolisTest`
 - `minecraftos` / U5 CC-JOHNWICK (`u5_johnwick`, agent.code): **MISSING** `C:/dev/JohnWickMobs`
 - `minecraftos` / U6 CC-HURTCRAFT (`u6_hurtcraft`, agent.code): **MISSING** `C:/dev/Hurtcraft`
 - `minecraftos` / U7 CC-BLOBS (`u7_blobs`, agent.code): **MISSING** `C:/dev/TheBlobs`
+- `minecraftos` / U10 CC-JUST1NUDGE (`u10_agent_just1nudge`, agent.code): **MISSING** `C:/dev/Just1Nudge`
+- `minecraftos` / S6 Just1Nudge (`s6_repo_just1nudge`, store.repo): **MISSING** `C:/dev/Just1Nudge`
+- `minecraftos` / A6 just1nudge.jar (`a6_jar_just1nudge`, file.artifact): **MISSING** `C:/dev/Just1Nudge/build/libs/*.jar`
+- `phantomos` / S1 AE-PHANTOM_SUITE (`s_repo`, store.repo): **MISSING** `C:/dev/AE-Phantom_Suite`
+- `phantomos` / S2 PLUGINS (`s_plugins`, store.explorer): **MISSING** `C:/dev/AE-Phantom_Suite`
+- `phantomos` / F1 WINDOWS OWNER GUIDE (`f_owner_guide`, file.document): **MISSING** `C:/dev/AE-Phantom_Suite/docs/WINDOWS_OWNER_GUIDE.md`
+- `phantomos` / F2 OWNER WALKTHROUGH (`f_walkthrough`, file.document): **MISSING** `C:/dev/AE-Phantom_Suite/ops/OWNER_WALKTHROUGH.md`
+- `phantomos` / F3 BOARD (`f_board`, file.document): **MISSING** `C:/dev/AE-Phantom_Suite/ops/BOARD.md`
+- `phantomos` / F4 LAUNCH (`f_launch`, file.document): **MISSING** `C:/dev/AE-Phantom_Suite/ops/LAUNCH.md`
+- `phantomos` / F5 DIRECTOR HANDOFF (`f_director_handoff`, file.document): **MISSING** `C:/dev/AE-Phantom_Suite/ops/DIRECTOR_HANDOFF.md`
+- `phantomos` / F6 AGENT ORG (`f_agent_org`, file.document): **MISSING** `C:/dev/AE-Phantom_Suite/ops/AGENT_ORG.md`
+- `phantomos` / F7 RESEARCH DIGEST (`f_digest`, file.document): **MISSING** `C:/dev/AE-Phantom_Suite/research/DIGEST.md`
+- `phantomos` / S3 REQUESTS (`s_requests`, store.folder): **MISSING** `C:/dev/AE-Phantom_Suite/ops/requests`
+- `phantomos` / S4 DIRECTIVES (`s_directives`, store.folder): **MISSING** `C:/dev/AE-Phantom_Suite/ops/directives`
 - `scheduleos` / J1 WEEK VIEW (`j_week`, link.url): **INVALID** `file:///C:/dev/SkynetOS/schedule/week.html`
+- `scheduleos` / F2 TIME MODEL (`f_model`, file.document): **MISSING** `C:/dev/SkynetOS/codex/drops/skynetos-drop-2026-09-25-financeos-scheduleos/specs/schedule-model.md`
+- `scheduleos` / F3 HABITS.JSON (`f_habits`, file.document): **MISSING** `C:/dev/SkynetOS/private/schedule/reclaim/habits.json`
 - `storyos` / U1 SITW EDITOR (`u1_witw`, agent.chat): **INVALID** `https://claude.ai/project/REPLACE_WITH_SITW_PROJECT_ID`
 - `storyos` / F1 Something In The Woods.docx (`f1_witw_doc`, file.document): **INVALID** `C:/Users/REPLACE_ME/Documents/Novels/SomethingInTheWoods.docx`
 - `storyos` / S1 SITW working files (`s1_witw_folder`, store.folder): **INVALID** `C:/Users/REPLACE_ME/Documents/Novels/SomethingInTheWoods`
@@ -403,6 +507,328 @@ Placed on the board but not yet confirmed as bound to anything real.
 ## 4. State of the Hands
 
 Compressed from `handoff.md`, which is linked from the repo root.
+
+**Latest (2026-11-29 06:45, T1 SCHED-BUILD, CC-SECRETARY unattended, the LAPTOP WF_LaptopMain):
+morning card written, Sunday with nothing fixed, 58-day read streak, December still on no calendar.**
+Fired 06:46 MST, on time (the laptop clock is Mountain now; the PDT hour-late landmine is gone).
+Reclaim MCP and the Google Calendar connector both answered: Reclaim 11/29–11/30 plus 10/18–10/31,
+11/01–11/14, 11/15–11/28 for the streak; Google calendar list, `[MAIN]` 11/29–11/30, `Work –
+Shifts` and `Work – Prep Blocks` 11/29–12/20. No calendar write. Card: KEYSTONE 09:00 `✏ WRITE 60 |
+Dirty Plush` · ANCHOR 14:00 `🧠 SKYNET 60 | SkynetOS` · STREAK `EARN — · Reading 58+ days`. Sunday
+has no shift, stream, EARN or BUILD block, so the 10/24 keystone precedent was extended one step to
+the first FOCUS block; no fixed-time block exists, so the anchor is the day's pivot (reasoning in
+`schedule/proposals.md`). EARN pick = Prolific by fallback (`private/` is not on this machine).
+Both work calendars are EMPTY through 12/20: the December ICS files in `schedule/cache/` have not
+been imported, so the Dec 10 shift (call 17:00) is on no calendar and Reclaim cannot see it.
+Quiet rule clean both days (last block ends 22:30). `npm run schedule:week` ran: 5 shifts, 0
+events, 0 habits, seven empty days in the week view, `calendar.json` 20 days / 7 blocks (all Dec
+10); its empty `today.md` was overwritten with the real card. Written: `schedule/today.md`,
+`schedule/week.html`, `schedule/proposals.md` (one section), this block, one `to-face` note.
+`calendar.json` was rewritten by the script as a side effect. No commit, nothing deleted, no code
+touched, `changes.log.jsonl` not touched (the brief's write list excludes it).
+
+**William's hands, in order:** (1) import the two December ICS files before Dec 10; (2) create the
+Sunday rituals `💰 MONEY SUNDAY` 18:00 / `📅 WEEK BUILD` 18:45 and the standing `💰 LOG IT` 21:30
+on `[MAIN]` at a week build, so SCHED-BUILD stops guessing a Sunday anchor and SCHED-NUDGE stops
+logging false; (3) `private/finance/selections.json` on the laptop, or accept Prolific as the
+laptop's permanent EARN pick.
+
+**Latest (2026-11-28 21:30, T2 SCHED-NUDGE, CC-SECRETARY unattended, the LAPTOP WF_LaptopMain):
+LOG IT check, fifth miss.** Fired on time. Both engines answered this session: Reclaim MCP
+(`get_schedule` 11/28–11/29) and the Google Calendar connector (`[MAIN]`, full-text "LOG IT") — the
+connector auth failure U3 hit in the afternoon did not recur. No `💰 LOG IT` event exists for 11/28.
+Tomorrow's first block is `✏ WRITE 60 | Dirty Plush` 09:00, nothing before 08:00, no PBS shift
+11/29, so the title it should carry is the plain `💰 LOG IT · earned today? 2 taps`, 21:30–21:35,
+reminder 0. Not created (the brief forbids it unattended). Written: one section in
+`schedule/proposals.md`, one `nudge-check` line (`ok: false`) in `schedule/changes.log.jsonl`, one
+`to-face` note. No calendar write, no commit, nothing deleted, no code touched. Missing on every
+nudge run so far (10/17, 10/21, 10/23, 10/29, 11/28): William enables the standing event once at a
+week build, or the run keeps logging false.
+
+**Latest (2026-11-28 afternoon, U3 JARVIS-PRIME in the console, William present, the LAPTOP
+WF_LaptopMain): December PBS shifts, standing in for CC-SECRETARY.** William attached Audrey
+Schied's "December Athletics Crew Lists" email (2026-11-19) and asked for his shifts on Reclaim /
+Google Calendar. He is on six events: Dec 10 Replay (call 5p), Dec 13 XPression (11a), Dec 15
+Commencement Setup (9a), Dec 18 Graphics (7:30a, processional 9:40a), Dec 19 Camera 3 (FB playoff,
+TENTATIVE, call TBD), Dec 20 Camera 4 (1p). Five timed rows now in `schedule/pbs-shifts.json`
+(recreated on the laptop), six lines in `schedule/changes.log.jsonl`, a section in
+`schedule/proposals.md`, `npm run schedule:week` run (5 shifts, calendar.json 7 blocks in its
+window; today.md overwritten with an empty card). Codex: `codex/projects/scheduleos.md` state entry;
+one `to-face` note. **No calendar event was created:** the Google Calendar connector refused auth
+twice ("Incompatible auth server: does not support dynamic client registration"), the Reclaim MCP
+is not in this session, Chrome is not connected. Two ICS files in `schedule/cache/`
+(`2026-12-work-shifts.ics`, 6 events incl. the all-day tentative marker; `2026-12-work-prep-blocks.ics`,
+30 chain events) carry the 2026-10-17 titles, reminders and offsets for William to import into
+`Work – Shifts` and `Work – Prep Blocks`. No stream overlap, so no EXDATE; nothing past 23:00.
+No code touched, so `npm run verify` was not run. Nothing committed.
+
+**Landmine:** Dec 19 is not in `pbs-shifts.json` because the file needs a `call` time and the
+source says TBD; when confirmed, add the row and EXDATE the Saturday morning cast for 12/19.
+
+**Latest (2026-11-28, evening, the LAPTOP, William present and USING the app): slice 3, getting
+unstuck.** From the phone he hit three walls; all three are addressed. He closed his copy, so it
+was rebuilt and `npm run smoke:console` passes 19 of 19, including ask → grant → restart → Claude
+Code's trust question → the agent reading the granted folder. The phone reconnect is unit-reasoned
+only: it needs a real iPhone left in the background. The three: (1) the phone's link now checks
+itself on waking and every 20 s, reconnects by itself, and has a LINK / RECONNECT button
+(`src/renderer/remote/shim.ts`); (2) an agent's folder is per machine (`cwd`, `addDirs` in
+`console-prefs.json`, `withMachineFolders`), set from a new FOLDERS · FIX view with a picker,
+never written to the board, with a diagnosis line and the levers to restart or interrupt;
+(3) agents ask for what they lack with `request_access` (a fourth skynet-comms tool), and the
+request shows above the prompt box with GRANT FOLDER / OPEN CONNECTORS / IT IS SET UP / DECLINE.
+The kit gained an opt-in Reclaim calendar connector. Verify green (counts in the session's last
+message). **Landmine found:** Claude Code shows a TRUST THIS FOLDER? dialog, default NO, with no
+hook, for any folder new to a session, even one passed by `--add-dir`. The console now reads it
+off the screen (`screenQuestion`) and says NEEDS YOU; it never answers it. Typing `/add-dir` or
+any built-in slash command into a session is not a turn: no hook follows, so nothing may wait on
+one.
+Reasoning: docs/DECISIONS.md "slice 3". **To see it: `npm run boot`** (it rebuilds; running
+console sessions close and resume on START), then on the phone reopen the app.
+
+**First things to check after the restart:** a BROKEN agent opens on FOLDERS · FIX and CHANGE
+FOLDER unbreaks it; the phone shows LINK top right and recovers after being backgrounded for a
+few minutes; "ASK WHAT IS WRONG" on JARVIS-PRIME produces a request strip; `npm run smoke:console`
+still passes 15 of 15 (run it with his copy CLOSED).
+
+**Also today:** Tailscale on the laptop was stuck in Starting because Surfshark VPN was connected
+and its filters refused every connection the Tailscale service made. Not a SkynetOS fault.
+
+**Latest (2026-11-28, later, William present, the LAPTOP WF_LaptopMain): the console, M14 slice 2.**
+William used slice 1, said it worked, and asked for the rest. Built the same day: the MAIN agent
+drawn apart (JARVIS-PRIME by default, MAKE MAIN moves it); CHAT / TERMINAL / PR · CI / KIT views
+per agent; MODEL and EFFORT controls; files and images by drop, paste, `+`, or upload from a
+device; a QUEUE of every agent's PRs and CI; group chats; agent-to-agent messages (`skynet-comms`,
+3 an hour); the loadout (`loadout/`: a core pack, six stack packs, a nine-skill plugin, a repo
+survey), written by two agents; ADD AGENT; an ADMIN badge; and the page as a home-screen app with
+its own icon. Design docs/12 § Slice 2, rules docs/07 § The console, reasoning docs/DECISIONS.md
+"The console, slice 2". **Nothing committed.**
+
+**Proven:** `npm run smoke:console`, 15 of 15: a real session through a turn and a follow-up, the
+chat feed, the comms tool ("ROSTER 20"), the skills plugin, an upload, the queue (this repo, 8
+runs), a two-member group chat with both replies posted back, and the console over the bridge at
+iPhone and iPad size with its icon and manifest served. Verify green: 157 files, 2,469 tests (see the session's last
+message for the counts). **Not proven:** a real iPhone or iPad, a real multi-repo group task,
+`agent_send` between two real agents (only `agent_roster` was called), dropping a file by hand,
+the model and effort controls against a live session, voice, a packaged build.
+
+**For William:** `npm run boot`; then docs/guides/console-on-iphone-ipad.md for the phone and the
+iPad. It starts with signing the laptop's Tailscale in (it is signed out) and switching remote on.
+
+**Landmines, new in slice 2.**
+- **The crash William saw** ("cannot be bound to SQLite parameter 2") was the proof run's own
+  SkynetOS, stopping its probes: node-pty reports a killed process's exit code as `undefined`.
+  Fixed in agent-pty.ts and db.ts. The dialog was on his screen because a smoke run is a real
+  window.
+- **A smoke run rebuilds `out/`** under a running dev copy of SkynetOS. Do not run
+  `npm run smoke:console` while his own copy is open from `npm run boot`.
+- **The smoke run writes to his userData**: a session row per probe (board `smoke`), and briefly a
+  group in `console-prefs.json`, which it removes. If a run dies mid-way, a SMOKE GROUP can be left
+  in the rail: REMOVE takes it out.
+- **Six board agents point at folders not on the laptop** (TimeServed, JohnWickMobs, Hurtcraft,
+  TheBlobs, Just1Nudge, AE-Phantom_Suite). They read BROKEN here, correctly.
+- **`loadout/repos.json` is a survey of the LAPTOP's C:/dev** on 2026-11-28. A repo only on the
+  desktop gets the core pack and the skills but no stack pack until it is added there.
+- **Every console launch now carries `--plugin-dir`, `--append-system-prompt-file` and a second
+  `--mcp-config`.** If a Claude Code update renames one, every embedded launch fails at once;
+  `claude --help` on 2.1.332 lists all three.
+- **The chat view is not the whole conversation**: it has prompts, tool steps and each turn's last
+  message. TERMINAL has every word.
+
+**Latest (2026-11-28, William present, the LAPTOP WF_LaptopMain): the console, M14 slice 1.** SkynetOS now
+opens on a console instead of the board: every `agent.code` node on every board is a tab, each
+running the real interactive `claude` in a terminal SkynetOS holds, with a light that says WORKING,
+NEEDS YOU, DONE, STUCK or CLOSED from Claude Code's own hooks. Design docs/12-CONSOLE.md, rules
+docs/07 § The console, roadmap M14, reasoning docs/DECISIONS.md 2026-11-28. Verify green: 156
+files, 2,441 tests. **Nothing committed. William has not used it yet.**
+
+**What is built and proven.** `npm run smoke:console` starts one real session (a probe on Haiku,
+board id `smoke`, so no chip's conversation is touched), sees STARTING → WORKING → DONE with the
+reply "OK", and photographs the tab. Ran green four times today.
+- Engine: `src/main/services/agent-pty.ts` (node-pty ConPTY, a hook server on 127.0.0.1 with a
+  token in the path, hooks passed per launch by `--settings`), `packages/shared/agent-state.ts`
+  (the pure reducer), `session-manager.ts` (`embedded` is a real launch mode now; `startSession`
+  takes `{ embedded, deliver }`).
+- Window: `src/renderer/ui/ConsoleApp.tsx` + `console.css` at `#console`,
+  `src/main/services/console-window.ts`, `settings.console.primary` (default true, file-only).
+  The board window is created HIDDEN behind it; BOARD in the console's top bar shows it.
+- JARVIS: `packages/shared/console-voice.ts`, called from `resolveIntent`, run by `console:voice`
+  (board window only). "who needs me", "switch to the stalker agent", "what is truth quest waiting
+  on", "tell pacekeeper to …", "start/stop the giants agent". **Never spoken yet.**
+- Phone: a paired device now opens on the console (`#board` for the board). Eight console channels
+  are in `REMOTE_METHODS`, William's choice of full control. **Never opened on a phone.**
+- Admin: `npm run autostart:elevated:on|off|status` (`tools/autostart-elevated.ps1`). **Not run.**
+
+**William's three decisions today** (asked, answered): agents run with admin rights and no UAC
+prompt; a paired phone has full control (start, prompt, answer permission prompts); the look is the
+JARVIS hologram instrument. docs/07 was amended for the first two in the same change.
+
+**For William, in order.**
+1. `npm run boot`. The console opens; the board does not. Pick an agent, START, type, Enter.
+2. Make one ask for permission (anything outside its folder): the tab goes amber, the answer strip
+   appears.
+3. BOARD shows the board. Closing the board hides it; closing the console quits SkynetOS.
+4. Voice on: "Jarvis, who needs me?"
+5. Admin, when wanted: an ELEVATED PowerShell in the repo, `npm run autostart:on`, then
+   `npm run autostart:elevated:on`, then log off and on. `:off` undoes it.
+6. To go back to the board alone: `"console": { "primary": false }` in settings.json.
+
+**Not built (docs/12 has the table):** the loadout (skills, plugins, MCP and standing knowledge
+injected at launch: designed, not started, and nothing third-party goes in unreviewed); agent to
+agent messages; a clean conversation view beside the terminal; adding a repo from the console;
+prelaunch steps (git fetch) for embedded launches; a badge that says SkynetOS is elevated.
+
+**Landmines, new.**
+- **The hidden board still renders** (`backgroundThrottling: false`). Wasted GPU behind the
+  console. Fix: pause its ticker while hidden, or move intent resolution to main.
+- **Voice needs the hidden board.** `resolveIntent` and `actOnIntent` live in its renderer. If the
+  board window fails to load, the console still works and every voice command stops.
+- **A session started from under Claude Code** inherits `CLAUDE_CODE_CHILD_SESSION` and never saves
+  its conversation. Embedded launches scrub it (`childEnv`); anything else that spawns `claude`
+  must too. Now in CLAUDE.md.
+- **Embedded sessions die with SkynetOS.** Popouts survived a restart; these do not. Their
+  conversations are on disk and resume on START.
+- **A popout session reads IN ITS OWN WINDOW** in the console and cannot be driven from it. On
+  2026-11-28 CC-SECRETARY showed that way with no terminal open: `restoreSessions` re-adopted a row
+  whose pid is alive but is probably no longer that shell (a restored session has no pid file).
+  Pre-existing; not fixed.
+- **The installer is untested with node-pty.** `electron-builder.yml` now ships it unpacked from the
+  asar. No `npm run pack` has been run since.
+- **Two machines.** On the laptop, agents whose `C:/dev/...` folder is missing read BROKEN, which is
+  correct. Run `npm install` after pulling this.
+- **The contract counts.** `test/agent-state.test.ts` pins ten `console:*` channels and which of
+  them a phone has; `jarvis-voice-contract.test.ts`'s 46 is untouched (it does not count `console:`).
+
+**Scheduled run (2026-10-30 08:00 slot, U3 JARVIS-PRIME, T2 MORNING MAINTENANCE, William away;
+first verify 09:50 PDT, so this was the laptop WF_LaptopMain).** `npm run verify` was GREEN on
+arrival (154 files, 2,394 tests), the first morning run since 2026-10-03 to find it so. Roadmap step:
+"Known issues" 22 closed, the last four timers that ran in a hidden window (`App.tsx`'s usage-route
+scan, `FableCores`, `CalendarBlock`, `JarvisDock`'s quote) now on `useVisibleInterval`. Three
+improvements, all "Known issues" 23: the calendar pane retries a failed read on its minute tick and
+says so; the away screen's three uncaught reads now report, and a failed wake drops to the report
+instead of leaving every key swallowed; the Fable line keeps its last state and names a failed poll.
+Verify green after each change, same counts. Found, not fixed: five more `.then` calls without a
+`.catch` (roadmap 25) and the Fable line's invisible first-read failure (roadmap 26). Details under
+"Morning maintenance 2026-10-30" below; reasoning in docs/DECISIONS.md, same date. Mailbox note in
+`codex/mailbox/to-face/`. Nothing committed; no board file touched. The 06:45 block's two laptop
+landmines (clock an hour behind Mountain, double-fire if the desktop is open) apply to this run.
+
+**Scheduled run (2026-10-30 06:45 slot, U1 CC-SECRETARY, T1 SCHED-BUILD, William away; fired on the
+laptop WF_LaptopMain at 06:46 PDT = 07:46 Mountain).** Reclaim tools present and authenticated; Google
+Calendar connector present. Six reads (Reclaim 10/30–10/31, Reclaim 10/17–10/29 for the streak, the
+calendar list, `[MAIN]` 10/30–10/31, `Work – Shifts` and `Work – Prep Blocks` 10/30–11/13), no calendar
+write, no Reclaim write. Wrote `schedule/today.md`: KEYSTONE 20:00 `🔴 LIVE 8–11 · night cast · title
+set?` (no EARN block and no BUILD block today, so the stream by the 10/24 precedent); ANCHOR 19:15
+`🎛 T-45 STREAM PREP · scenes+chat+update` (the only other fixed-time block; no shift today); STREAK
+`EARN — · Reading 28+ days` (`📖 READ 30 | book` ticked every day 10/02–10/29 across yesterday's read and
+this one). EARN pick by the brief's fallback is Prolific: `private/finance/selections.json` is not on this
+machine, and nothing exists to rename. Ran `npm run schedule:week`: 0 shifts, 0 events, seven empty days;
+`week.html` and `calendar.json` regenerated empty, its `today.md` overwritten with the real card
+afterwards. Five lines appended to `schedule/proposals.md`: the Prolific fallback, no November shift on
+either work calendar through 11/13, no quiet-rule violation 10/30 or 10/31 (the night cast ends 23:00 on
+the line, MOVIE ends 22:15), the keystone and anchor choice, and the streak count. The two laptop
+landmines from the 10/29 06:45 block (clock an hour behind Mountain, double-fire if the desktop is open)
+apply to this run unchanged. Mailbox note in `codex/mailbox/to-face/`. Nothing committed. The 10/29
+21:30 block below stands.
+
+**Scheduled run (2026-10-29 21:30 slot, U1 CC-SECRETARY, T2 SCHED-NUDGE, William away; fired on the
+laptop WF_LaptopMain at 21:30 PDT = 22:30 Mountain).** Reclaim tools present and authenticated; Google
+Calendar connector present. Three reads (Reclaim 10/29–10/30, `[MAIN]` 10/29–10/30 full-text "LOG IT",
+`Work – Shifts` 10/30), no calendar write, no Reclaim write. No `💰 LOG IT` event on `[MAIN]` for 10/29:
+fourth consecutive run to find it missing (10/17, 10/21, 10/23, 10/29); not created, per the brief.
+Tomorrow's first block is `✏ WRITE 60 | Dirty Plush` 09:00 and no shift exists 10/30, so the title it
+should carry is the plain `💰 LOG IT · earned today? 2 taps`. One proposal line appended to
+`schedule/proposals.md`; one `nudge-check` line (`ok: false`) appended to `schedule/changes.log.jsonl`,
+which is new on this machine (the desktop's copy holds the earlier lines and the recoverable shift rows).
+Mailbox note in `codex/mailbox/to-face/`. Nothing committed. The 06:45 block below stands, and its two
+landmines (laptop clock an hour behind Mountain, double-fire if the desktop is open) apply to this run.
+
+**Scheduled run (2026-10-29 08:00 slot, U3 JARVIS-PRIME, T2 MORNING MAINTENANCE, William away;
+first verify 12:29).** `npm run verify` was RED on arrival: `test/watch-plan.test.ts` "survives
+`gradlew clean`" waited 8 s for a `removed` that never came, the roadmap "Known issues" 19 fault
+from 2026-09-26. Alone it passed three of three; the cause is a window, not a slow disk:
+`watchBoard` returned before chokidar had opened its handles, and a folder deleted in that window
+is never reported (chokidar swallows the ENOENT and watches nothing). Reproduced deterministically
+with a scratch script, then fixed: `watchBoard` now resolves on chokidar's `ready` (bounded 2 s),
+the test's blind 300 ms sleep is gone, and a third test pins the window. Three full verifies green
+after: 154 files, 2,394 tests. Per the brief a red verify is the day's only job, so no survey and no
+other roadmap step. Details under "Morning maintenance 2026-10-29" below; reasoning in
+docs/DECISIONS.md, same date. Mailbox note in `codex/mailbox/to-face/`. Nothing committed. The
+06:45 block below stands, and its two landmines (laptop clock, double-fire) apply to this run too
+if it is the laptop.
+
+**Scheduled run (2026-10-29 06:45 slot, U1 CC-SECRETARY, T1 SCHED-BUILD, William away; fired on
+the laptop WF_LaptopMain, whose clock is Pacific, so 06:45 PDT = 07:45 Mountain).** Reclaim tools
+present and authenticated; Google Calendar connector present. Five reads (Reclaim 10/29–10/30, the
+three Google calendars, Reclaim 10/02–10/15 and 10/16–10/28 for the streak), no calendar write, no
+Reclaim write. Wrote `schedule/today.md`: KEYSTONE 15:00 `🛠 BUILD 60 | FormatPhantom` (no EARN block,
+so BUILD by the 10/24 precedent); ANCHOR 10:00 `🔴 LIVE 10–1 · morning cast · title set?` (no shift
+today); STREAK `EARN — · Reading 27+ days` (`📖 READ 30 | book` carries a tick on every day 10/02–10/28,
+the whole window read). EARN pick by the brief's fallback is Prolific: `private/finance/selections.json`
+is not on this machine (`private/` is desktop-only, gitignored), and nothing exists to rename. Ran
+`npm run schedule:week`: 0 shifts, 0 events, seven empty days; `week.html` and `calendar.json`
+regenerated empty, its `today.md` overwritten with the real card afterwards. Four lines in
+`schedule/proposals.md` (new on this machine; the desktop's copy with the 10/17–10/25 entries is
+separate): the Prolific fallback, no November shift on `Work – Shifts`/`Work – Prep Blocks` through
+11/12, no quiet-rule violation 10/29 or 10/30 (MOVIE ends 22:15, the night cast ends 23:00 on the
+line), and the keystone choice. **Two landmines for this run:** (1) this is the laptop, so the
+secretary ran without `private/`, `schedule/pbs-shifts.json` or the drop's spec files, and the
+desktop will fire the same 06:45 slot if SkynetOS is open there (the double-fire noted on 10/29
+02:45 below); (2) the laptop's system clock is PDT while every calendar is `America/Denver`, so every
+scheduled slot here lands an hour late in Mountain time. Mailbox note in `codex/mailbox/to-face/`.
+Nothing committed. The 10/29 02:45 laptop block below stands.
+
+**Laptop session (2026-10-29 02:15–02:45 PDT, WFLaptopMain, William present): the repo launches
+here again; what the laptop still lacks to carry Prime and CI.**
+
+**Why it would not launch.** `npm run dev` on the laptop built main and preload, started Electron,
+and then sat: a main process with a GPU and a network helper and no renderer, for an hour. The
+laptop's `node_modules` dated from 2026-09-09 and six packages added to `package.json` since
+(`omggif`, `jsqr`, `qrcode-generator`, `electron-updater`, `@mediapipe/tasks-vision`,
+`@types/omggif`) were never installed; the main bundle imports `omggif` at module load, so main
+threw before `whenReady` and Electron held its error dialog open with no window. `npm install`
+fixed it (10 packages added). Relaunched with captured output: `[instance] primary copy`, board
+painted at 3.0 s, `[control] listening`, scheduler started. `npm run verify` green here: 154
+files, 2,393 tests. **Rule worth keeping: after `git pull` on either machine, run `npm install`
+before `npm run dev`; a stale node_modules fails as a silent headless Electron, not as an error
+in the terminal.** The first stuck copy (the user's terminal from 02:18) was left for him to
+Ctrl+C; the permission layer refused to kill it.
+
+**What the laptop has.** Claude Code 2.1.312 signed in (claude.ai), `gh` signed in as
+WilliamFischer02 with scopes `gist, read:org, repo` (no `admin:org`, so org runners and org
+variables are read-only 403 from here), WSL Ubuntu-24.04 with systemd, cmake and gcc, and the
+repo-level runner `WFLaptopMain-formatphantom` (labels `self-hosted, Linux, X64, formatphantom`,
+registered under the old `WilliamFischer02/FormatPhantom` URL, which GitHub carried across the
+transfer). It is enabled as a systemd unit and ran a real FormatPhantom job at 09:32 UTC today
+the moment WSL came up. No Tailscale, no Windows runner, no `private/` folder (gitignored, so
+finance ledger, mail credentials and schedule events exist only on the desktop), no
+`C:/dev/jarvis-mail` or `C:/dev/jarvis-editor` (desktop-only, not on GitHub), no `JARVIS mail
+sort` task, SkynetOS autostart OFF.
+
+**The laptop runner's real fault: nothing keeps WSL alive.** `journalctl --list-boots` shows the
+distro boots only while someone has a WSL window open (minutes at a time; one long boot 10/10 to
+10/16 while a terminal sat open). With no session, WSL idles the distro out and the runner goes
+offline with it. The desktop fixed the same thing with a logon task (`autostart-wsl-runner.ps1`,
+which lives only on the desktop, uncommitted). The equivalent for the laptop is written at the
+scratchpad path named in the session's final message and in docs/DECISIONS.md 2026-10-29;
+registering it was refused by the permission layer as persistence, so it is William's to run.
+
+**Landmine, new: two machines, one board, one scheduler each.** The scheduler keys its state on
+`scheduler-state.json` in userData, per machine, with no machine affinity on `task.scheduled`
+nodes. The laptop's copy saw all nine tasks for the first time at 09:30 UTC today and will fire
+them on their next slots exactly as the desktop does, so with SkynetOS open on both, every
+scheduled run (morning maintenance, SCHED-BUILD, the nightly journal, the Sunday finance review)
+happens twice, with two journal notes and two mailbox notes. Before leaving SkynetOS open on the
+laptop as a matter of course, either untick the task nodes here (local only is not possible, the
+board is in git) or add a machine affinity field to `task.scheduled`; the latter is a docs/06 +
+schema + DECISIONS change and was not started.
+
+**Also seen, not touched:** `C:/dev/TruthQuestRetro` on the laptop is 5 commits ahead of
+origin/main (M20-B and M20-C, 2026-10-09, Rig Lab Bones and Clips) and never pushed; its
+workflows still say `ubuntu-latest`/`windows-latest` because PR #2 (`ci/self-hosted-runners`) is
+open and unmerged. `C:/dev/StackAssembler` is 13 behind and retired. Root board paths `Z:/` and
+`Z:/DOWNLOADS/...` (u_drive_audit, f_sock_in_my_drawer) are broken on the laptop, no Z: drive.
+
+Nothing committed. The 10/26 blocks below stand.
 
 **Scheduled run (2026-10-26 08:00 slot, U3 JARVIS-PRIME, T2 MORNING MAINTENANCE, William away;
 caught up 13:20 MDT).** `npm run verify` was RED on arrival and had been since 2026-10-20:

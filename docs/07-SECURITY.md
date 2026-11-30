@@ -57,7 +57,14 @@ This app spawns shells, launches executables, and lets an AI agent modify its ow
 
 ## Elevation
 - Default is **non-elevated**. `popout-elevated` is opt-in per node, shows a distinct sprite badge (a lightning bolt on the package), and is listed in Settings so you can audit which nodes have it.
-- SkynetOS itself never runs elevated. It launches an elevated child when asked.
+- SkynetOS itself does not elevate itself, and by default is not elevated. It launches an elevated
+  child when asked.
+- **Amended 2026-11-28 (William's decision; § The console).** This line used to read "SkynetOS
+  itself never runs elevated". William may now start SkynetOS elevated at logon with
+  `npm run autostart:elevated:on`, which he runs himself from an elevated PowerShell; no code path
+  in SkynetOS runs it or asks for elevation. When he has, every embedded session is elevated,
+  because it is a child of SkynetOS. `popout-elevated` and its per-launch confirmation are
+  unchanged.
 - The supervision loop may never start an elevated session, ever, regardless of node config.
 
 ## Agent authority
@@ -73,7 +80,7 @@ What agents can do through `skynet-mcp`:
 | Approve a recommended node | **Never.** `phantom:approve` is user-only, and the bus refuses `phantom.approve` from any actor but the user. The tick on the board is the approval. Its inverse (`phantom.unapprove`) removes a real node and is in DESTRUCTIVE, so undo is its only door |
 | Write codex files | Allowed |
 | Start/stop a declared session | Allowed |
-| Send a message to a running session | Allowed, rate-limited to 3/hour/session |
+| Send a message to a running session | Allowed by this rule, rate-limited to 3/hour/session. **Not built** (2026-11-28): the console can deliver into an embedded session (§ The console), but no agent tool reaches it yet, and none will without this limit |
 | Approve a Claude Code permission prompt | **Never.** Not exposed as a tool. |
 | Type into the claude.ai conversation, or attach files to it (prompt node) | **Never.** `prompt:send`, `prompt:pickFiles` and `prompt:describeFiles` are user-only and not in AGENT_METHODS. Only William pressing Enter in a prompt box sends anything |
 | Brief JARVIS Prime to build a node (PROMPT → NODE box) | **Never.** `prompt:build` is user-only and not in AGENT_METHODS: it opens a Prime terminal on William's desktop, and only his Enter in the box may do that. An agent that wants a node proposes it with `phantom_propose` or places it with `node_create` |
@@ -122,6 +129,62 @@ process that stumbles onto the pipe name still cannot drive the board without be
 the user's own AppData. The token is minted per run, so a stale control file names a pipe that no
 longer exists and a token nothing will accept.
 
+## The console (docs/12)
+
+Since 2026-11-28 a session can run **embedded**: interactive `claude` in a pseudo-console that
+SkynetOS holds (`services/agent-pty.ts`). That gives SkynetOS a way into a live session, which
+this document used to say did not exist ("there is no channel into a live console"). It exists
+now, and these are its rules.
+
+| Rule | How it is enforced |
+|---|---|
+| Who may type into a session | William at the console window; William on a paired device (below); William's voice for a whole prompt ("tell the stalker agent to …", `console:voice`, the board window only). **No agent**: no `console:*` channel is in `AGENT_METHODS`, and `test/agent-state.test.ts` holds that |
+| Who may answer a permission prompt | William, by key or by the console's answer strip, at the desk or on a paired device. **Never JARVIS's voice** (there is no op for it in `packages/shared/console-voice.ts`; a test holds that) and **never an agent** |
+| Starting an embedded session | The same `startSession` as a popout: the same confirmation outside a dev root and for granted directories, the same refusal of a dialog from a remote device (CONFIRM ON THE DESKTOP). The briefing is still a staged FILE; the one sentence on the command line is fixed text naming that file |
+| What a session is sent | `console:send` pastes one prompt of at most 20,000 characters as a bracketed paste with every escape character removed, so a prompt cannot end the paste and press keys of its own; longer is refused, not cut. `console:write` is raw keys from the terminal view |
+| How state is learned | Claude Code's hooks, passed for that launch by `--settings <file>` (a file under userData holding hooks and nothing else). No settings file of William's or of any repo is edited |
+| The hook server | `127.0.0.1` only, on a port the OS picks, with a random 24-byte token in the path; anything else is a 404. A hook only REPORTS: the answer is always `{}`, so the server can never allow a tool, block one, or put text in a session's context |
+| What a child inherits | `childEnv` drops `CLAUDECODE`, `CLAUDE_CODE_CHILD_SESSION`, `CLAUDE_CODE_ENTRYPOINT` and `CLAUDE_CODE_SSE_PORT` (a session started from under another Claude Code otherwise never saves its conversation). Everything else is SkynetOS's own environment, and its own privileges |
+| When SkynetOS closes | Embedded sessions close with it. Their conversations are on disk and resume at the next START |
+
+**Slice 2, the same day.**
+
+| Rule | How it is enforced |
+|---|---|
+| One agent may message another | Through `skynet-comms` and `agent:send` only (`AGENT_METHODS`; a window calling it is refused in `registerIpc`). Labelled `[MESSAGE FROM <name> — an agent, not William]` by main, never by the sender. 3 an hour per recipient (`SendWindow`), 4,000 characters, only to a session the console is running, held while the recipient is mid-turn or waiting on William. The sender is the session id the console put in that session's own environment; it is a name, and the pipe's token is the credential |
+| An agent may never answer another's prompt | A message is a prompt, delivered only at rest. There is no tool that sends a key, and `console:write` is not an agent's |
+| What an agent may know of the others | `agent:roster`: names, folders, states. `group:read`: the posts of groups it is a member of. Never a terminal's contents |
+| A group message is William's | `console:groupPost` is the console's and a paired device's, never an agent's. A member's reply is posted by main from that member's own finished turn |
+| Uploads | `console:upload` writes in one place, `userData/console-uploads/<day>/`, a name that is only a name (`safeUploadName`), 25 MB a file, eight at once, never overwriting (`wx`), pieces in order or the half is removed. Nothing is run or opened. **This replaces "No files from the phone"** for the console: William asked for it on 2026-11-28. `prompt:send` to the Face still carries no files from a device |
+| The PR and CI queue | William's own `gh`, in the agent's folder, two read-only subcommands (`pr list`, `run list`) and `repo view`. The console opens a `https://github.com/…` page and nothing else (`isGithubUrl`); from a device the link is the device's own to follow |
+| The loadout | Files inside `loadout/` only (`normaliseKit` refuses `..`, a drive, a leading slash). It is instructions every agent follows: reviewed like code, nothing third-party unread. Switches are per agent, in `console-prefs.json`, William's and a paired device's |
+| Adding an agent | Only a folder directly under a dev root with no agent yet (`isCandidate`), through the command bus as `user`, undoable on the board |
+| Model, effort, the main agent, groups | `console-prefs.json` in userData. No agent can write it |
+
+**Slice 3, the same day.**
+
+| Rule | How it is enforced |
+|---|---|
+| An agent may ASK for access and nothing more | `agent:request` (skynet-comms `request_access`) puts a note on its tab. No agent door answers a request, sets a folder or changes a choice (`test/console.test.ts`). Six an hour per agent |
+| Granting is William's press | `console:answerRequest`, from the console or a paired device. A granted FOLDER is checked against the disk and joins that agent's extra folders on this machine. A granted connector or permission grants nothing in code: it records that he set it up with his own hands, in Claude Code's own `/mcp` screen |
+| Where an agent works on this machine | `console:setFolders`, William's or a paired device's. Every path must be an existing directory here. Kept in `console-prefs.json`; the board is not written. A folder outside the dev roots still raises the launch confirmation at the PC on every start, as before: setting it here does not pre-approve it |
+| The folder picker | `console:browse` lists folder names under the trusted roots (dev roots, the user profile, the data home) and nowhere else. A path outside them can be typed and is checked when saved |
+| The answer an agent gets | Composed by main and headed `[SKYNETOS — about your request …]`, delivered only at rest. It cannot be mistaken for a prompt William typed |
+
+**From a paired device, by William's choice of full control (2026-11-28).** Asked whether a phone
+should watch, prompt, or have full control, he chose full control. `REMOTE_METHODS` therefore has
+`console:roster`, `:status`, `:start`, `:buffer`, `:write`, `:send`, `:resize` and `:seen`. Said
+plainly: **a paired device is a shell on this PC.** It can start any agent on the board, read its
+terminal, type into it and approve its tool use. If SkynetOS was started elevated, that shell is an
+administrator's. What stands between the internet and that is unchanged and is all of it: remote is
+off until he turns it on at the desk, the server binds 127.0.0.1, the only way in is his own
+tailnet, a device needs a one-time pairing code, and ten bad attempts turn remote off. A lost
+phone is revoked from LOOK → REMOTE. The audit log records each console call by channel, never its
+contents, so prompts and terminal text stay out of it. Still refused from a device: settings,
+elevation, autostart, deleting, any desktop dialog, `console:showBoard`, `console:voice` and
+`console:openUrl`. Slice 2's channels (choices, the feed, the queue, uploads, groups, the kit,
+adding an agent) are a device's too.
+
 ## Remote devices (docs/08)
 
 A phone, tablet or second computer runs the same renderer in a browser and drives the app over a
@@ -141,7 +204,7 @@ than the first.
 | A phone cannot answer a desktop dialog | A remote call runs inside `runAsRemote` (AsyncLocalStorage). Every confirm and picker checks `refuseDialogWhenRemote` and fails with CONFIRM ON THE DESKTOP, instead of raising a modal William might dismiss by reflex when he gets home |
 | Phantoms stay William's | Actor `remote` is treated as `user` for phantom tick and cross: William on his phone is still William. It is never treated as `agent` |
 | An audit trail without contents | `userData/remote-audit.log` records each pairing and call: time, device id, channel and ok or error. It never records arguments, so prompts and paths stay out of it |
-| No files from the phone | `prompt:send` from a remote device carries no file paths; the phone's own files cannot reach the desktop's disk through it |
+| No files from the phone, to the Face | `prompt:send` from a remote device carries no file paths. (The console's `console:upload` is the one way a device's file reaches this disk: § The console) |
 
 The token lives in the phone browser's localStorage for that origin only. It is not a secret the
 repo, the board or the audit log ever sees.

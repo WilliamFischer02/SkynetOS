@@ -1,0 +1,24 @@
+# Fabric mods on Minecraft 26.x (Gradle + Loom)
+
+- Applies to TheStalker, PaceKeeper (MC 26.1.1, Loader 0.19.3, Fabric API 0.145.4+26.1.1) and ThereCouldBeGiants, MCCamOp, LociBook (MC 26.2, Loader 0.19.5, Fabric API 0.159.0/0.160.0+26.2). All Fabric; no Forge/NeoForge here.
+- Java 25 everywhere (`options.release = 25`, fabric.mod.json `java >=25`). This machine: `JAVA_HOME` = Temurin `jdk-25.0.4.101-hotspot`. `C:\Program Files\Java` only holds a Java 8 JRE; if Gradle picks it up the build fails, so fix `JAVA_HOME`, not the build script.
+- Build: `./gradlew build` in Git Bash, `.\gradlew.bat build` in PowerShell. Dev client: `./gradlew runClient`. Never use a global `gradle`; wrappers pin 9.7.1 (TheStalker, PaceKeeper, ThereCouldBeGiants) and 9.5.1 (MCCamOp, LociBook).
+- Tests: only MCCamOp has `src/test` (JUnit 5, `./gradlew test`, also run by `build`). The others have no tests; the gate is `build` plus a manual `runClient` check.
+- Output: `build/libs/<archives_base_name>-<mod_version>.jar`. Ship that one, never the `-sources.jar`. On success print the PowerShell `Copy-Item` line into the user's `mods` folder (repo rule).
+- TheStalker multi-version: `python tools/build-for.py 26.2` (or `--list`) resolves loader/API pins and writes `dist/thestalker-<ver>-mc<mc>.jar`; `-Pmc_range=...` sets the range expanded into fabric.mod.json.
+- 26.1+ is unobfuscated. There is NO `mappings` dependency line and no remap step. `loom.officialMojangMappings()` fails with "Failed to find official mojang mappings". Do not add Yarn, intermediary or `remapJar`.
+- Plugin id must be `net.fabricmc.fabric-loom` (Loom 1.17.19 / 1.17.20; LociBook uses `1.17-SNAPSHOT`). The legacy `fabric-loom` id demands a `mappings` configuration and dies with "Configuration 'mappings' has no dependencies".
+- Loader and Fabric API go on plain `implementation`, not `modImplementation`. Third-party mods (Mod Menu, Cloth Config) are `compileOnly` (+ `runtimeOnly`/`localRuntime` for the dev client) and are optional at runtime: never bundle them, reach them only via the `modmenu` entrypoint.
+- Use Mojang official names only. Pre-2026 tutorials and mod source (Yarn/SRG names) do not apply; verify each signature against the 26.x sources Loom downloads rather than recalling it.
+- Renames recorded in these repos: `ResourceLocation` -> `Identifier`, `GuiGraphics` -> `GuiGraphicsExtractor`, `Zombie` moved to `...monster.zombie.Zombie`, `HudRenderCallback` -> `HudElementRegistry`. Packages move between 26.1 and 26.2, so a jar is built per exact version.
+- Version pins live in `gradle.properties` only (`minecraft_version`, `loader_version`, `fabric_version` or `fabric_api_version`). Fabric API for 26.1.1 is frozen at 0.145.4; bumping it means bumping the game. Mod Menu 18.0.0 is the 26.1.x line; 19.x/20.x need >=26.2 (the 26.2 repos use 20.0.1).
+- `org.gradle.configuration-cache=false` (all but PaceKeeper) is deliberate (Loom issue 1349); leave it. LociBook also sets `org.gradle.parallel=false` and `-Xmx1400M`; do not raise them casually.
+- fabric.mod.json `version` (and TheStalker's `mc_range`) are `${...}` placeholders expanded by `processResources`; do not hard-code them. The `minecraft` range is exact-minor (`~26.2`) on purpose so a wrong-version jar is refused by Loader.
+- Never create GPU resources (DynamicTexture, NativeImage upload, buffers) in `onInitializeClient`; the render device does not exist yet. Defer to first render. This crash shipped once in TheStalker.
+- Architecture shared by TheStalker, PaceKeeper, ThereCouldBeGiants: `core/` (and PaceKeeper `timer/`) is pure Java with no Minecraft imports. Fix version drift only in `mc/` and the entrypoints; search for `ADAPTER-NOTE`.
+- Balance/route numbers are JSON resources with `config/<modid>/` overrides, not constants. Tuning is a JSON edit, not a recompile.
+- LociBook uses `splitEnvironmentSourceSets()`: client code lives in `src/client`, common in `src/main`. MCCamOp is client-only in `src/main` (`"environment": "client"`), no packets, must join vanilla servers.
+- Mixins (MCCamOp, LociBook, ThereCouldBeGiants): prefer Fabric API events; when needed use `@Inject`, never `@Overwrite`, and register in `<modid>.mixins.json`.
+- Not source: `build/`, `.gradle/`, `run/` (dev client world, logs, configs), `dist/`, and the `*.log` files in TheStalker's root. Do not edit or commit them. PaceKeeper already has `build/classes` tracked in git; do not add more.
+- No CI in any of these repos. Nothing verifies a push; run `build` locally before saying it works.
+- In-game `/` debug commands need cheats enabled (gamemaster permission) in the dev world.

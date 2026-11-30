@@ -109,7 +109,8 @@ export function insertSession(row: Omit<SessionRow, 'ended_at' | 'exit_code' | '
 export function endSession(id: string, exitCode: number | null, error?: string): void {
   getDb().prepare(
     'UPDATE sessions SET ended_at = ?, exit_code = ?, last_error = ? WHERE id = ?'
-  ).run(new Date().toISOString(), exitCode, error ?? null, id);
+  // `?? null`: a caller's undefined is "no code", and SQLite will not bind undefined.
+  ).run(new Date().toISOString(), typeof exitCode === 'number' && Number.isFinite(exitCode) ? Math.trunc(exitCode) : null, error ?? null, id);
 }
 
 export function setSessionPid(id: string, pid: number | null): void {

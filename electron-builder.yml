@@ -9,11 +9,10 @@ directories:
 files:
   - out/**/*
   - package.json
-  # electron-builder pulls in production dependencies' node_modules even when `files` does not
-  # list them. node-pty is declared for M3's embedded terminal, is not imported by anything yet,
-  # and is not even compiled here — so it would ship several megabytes of conpty binaries for a
-  # feature that does not exist. M3 removes this negation when the terminal actually lands.
-  - "!node_modules/node-pty/**"
+  # node-pty IS shipped since 2026-11-28: the console's embedded sessions run in it (docs/12).
+  # It is used from its own prebuilt binaries (prebuilds/win32-x64), so `npmRebuild: false` below
+  # still holds; `asarUnpack` keeps those binaries and conpty's helper executables as real files,
+  # because Windows cannot load a .node or start an .exe from inside app.asar.
 
 # ── Program files and starter data ───────────────────────────────────────────────────────────
 # An installed SkynetOS does NOT run from the board/ and codex/ below. They are a SEED: copied once
@@ -64,8 +63,18 @@ extraResources:
   # dependencies of its own on purpose, so it is the only file that needs to come along.
   - from: tools/skynet-mcp.mjs
     to: tools/skynet-mcp.mjs
+  # The console's comms server (docs/12 § Agent to agent): the same reason, the same shape.
+  - from: tools/skynet-comms-mcp.mjs
+    to: tools/skynet-comms-mcp.mjs
+  # The loadout (docs/12 § The loadout): the kit list, the knowledge packs, the skills plugin and
+  # the repo survey. Program files: Claude Code is handed these paths at launch, so they must be
+  # real files beside the executable, and an update is meant to replace them.
+  - from: loadout
+    to: loadout
 
 asar: true
+asarUnpack:
+  - node_modules/node-pty/**
 
 win:
   icon: build/icon.ico

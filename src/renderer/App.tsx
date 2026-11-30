@@ -28,6 +28,7 @@ import { SettingsPanel } from './ui/SettingsPanel.js';
 import { NotificationBell, NotificationCentre } from './ui/NotificationCentre.js';
 import { AboutBox } from './ui/AboutBox.js';
 import { FirstRunHints } from './ui/FirstRunHints.js';
+import { useVisibleInterval } from './ui/useVisibleInterval.js';
 import { Icon } from './ui/Icon.js';
 import { useChromeLayout } from './ui/useChromeLayout.js';
 import { useGesture } from './ui/useGesture.js';
@@ -200,12 +201,11 @@ export function App(): React.JSX.Element {
   /*
    * Usage drives the couriers, and usage moves on the scale of minutes — a scan reads every
    * conversation file on this disk. Polling it per frame would cost more than the freshness is
-   * worth, so this is deliberately slow and deliberately not tied to the render loop.
+   * worth, so this is deliberately slow and deliberately not tied to the render loop. It also
+   * sleeps while the window is minimised or hidden (roadmap 22): the couriers it feeds are painted
+   * for nobody, and it catches up the moment the window is shown again.
    */
-  useEffect(() => {
-    const timer = setInterval(() => { void refreshUsageRoutes(); }, 30_000);
-    return () => clearInterval(timer);
-  }, [refreshUsageRoutes]);
+  useVisibleInterval(() => { void refreshUsageRoutes(); }, 30_000);
 
   /*
    * Relink a broken node the moment the thing it points at appears.

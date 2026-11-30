@@ -1,6 +1,7 @@
 import { failureLine } from '@shared/ui-copy.js';
 import { useCallback, useEffect, useState } from 'react';
 import { formatCountdown, parseResetText, type FableStatus } from '@shared/model-availability.js';
+import { useVisibleInterval } from './useVisibleInterval.js';
 
 /**
  * Fable's state, inside the usage meter.
@@ -56,14 +57,15 @@ export function FableCores(): React.JSX.Element | null {
   const [note, setNote] = useState<string | null>(null);
 
   const pull = useCallback(() => {
-    void window.skynet['models:status']().then((next) => { setStatus(next); setNow(Date.now()); });
+    window.skynet['models:status']()
+      .then((next) => { setStatus(next); setNow(Date.now()); })
+      // A failed poll keeps the last state on screen and says so; the next poll corrects it.
+      .catch((err: unknown) => setNote(failureLine((err as Error).message, 'COULD NOT READ THE MODEL STATE', `it tries again every ${POLL_MS / 1000} s`)));
   }, []);
 
-  useEffect(() => {
-    pull();
-    const timer = setInterval(pull, POLL_MS);
-    return () => clearInterval(timer);
-  }, [pull]);
+  // Once on mount, then on the interval while the window is visible, and once when it is shown again.
+  useEffect(() => { pull(); }, [pull]);
+  useVisibleInterval(pull, POLL_MS);
 
   // One tick a second, and only while there is a countdown to show.
   const counting = status?.state === 'offline' && status.resetsAt !== null;

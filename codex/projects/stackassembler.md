@@ -1,6 +1,6 @@
 ---
-updated: 2026-10-26
-status: RETIRED 2026-10-26 — William: "Stack assembler is gone, I no longer want to develop it." Repo no longer on disk (neither C:/dev nor Z:/dev); github.com/Goob-Entertainment-Co/StackAssembler still exists, unarchived, last push 2026-10-17. Everything below is history. Was: ACTIVE — pre-alpha, no playable game yet. NOT previously in the codex index (found during an away-mode survey; JARVIS had no board visibility into this repo before today).
+updated: 2026-10-29
+status: RETIRED 2026-10-26 — William: "Stack assembler is gone, I no longer want to develop it." Repo was recorded as no longer on disk (neither C:/dev nor Z:/dev) as of 2026-10-26; github.com/Goob-Entertainment-Co/StackAssembler still exists, unarchived, last push 2026-10-17. CONTRADICTED 2026-10-29: an away-mode pass on this machine found `C:/dev/StackAssembler` still present, full checkout with `node_modules` and built Tauri debug/release artifacts (`src-tauri/target/`). Likely explanation (inferred, not confirmed): this is a different machine than the one the 2026-10-26 deletion happened on (see docs/06-ROADMAP.md's 2026-10-29 note on machine divergence), carrying a stale clone nobody's cleaned up — not evidence the retirement didn't happen. Flagged for William either way. Everything below is history. Was: ACTIVE — pre-alpha, no playable game yet. NOT previously in the codex index (found during an away-mode survey; JARVIS had no board visibility into this repo before today).
 purpose: What JARVIS needs to know about StackAssembler to route sessions and track state.
 ---
 

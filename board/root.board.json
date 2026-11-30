@@ -2325,6 +2325,22 @@
           "kind": "reads"
         }
       ]
+    },
+    {
+      "id": "ph_jamcrammer",
+      "kind": "store.repo",
+      "name": "JamCrammer",
+      "description": "Screen-only Animal Jam Classic automation (pixels in, OS input out; no memory/packet access). M0-M11 built, laptop bring-up done today (2026-10-29): fresh-clone bugs fixed, Best Guess + Jamaa Derby calibrated and gated, Den Planner navigation live. Real, actively-worked repo with zero board presence anywhere.",
+      "pos": {
+        "x": 149,
+        "y": 54
+      },
+      "proposedBy": "U3 JARVIS-PRIME (away)",
+      "proposedAt": "2026-10-29T13:14:46.149Z",
+      "fields": {
+        "path": "C:/dev/JamCrammer",
+        "openWith": "terminal"
+      }
     }
   ]
 }

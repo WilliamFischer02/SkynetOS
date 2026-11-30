@@ -17,6 +17,10 @@ import { onSessionsChanged, restoreSessions, sweepSessions } from './services/se
 import { onServicesChanged, stopAllServices, sweepServices } from './services/service-runner.js';
 import { onFileChanged, stopWatching } from './services/watchers.js';
 import { closeAllChatWindows } from './services/chat-window.js';
+import { consoleWindow, createConsoleWindow, toConsole, wireConsoleEvents } from './services/console-window.js';
+import { onGroupPost, onRequests, probeElevation, wireConsoleExtras } from './services/console-extras.js';
+import { stopAgentPtys } from './services/agent-pty.js';
+import { consoleSmokeRequested, runConsoleSmoke } from './services/console-smoke.js';
 import { setBoardWindow } from './services/main-window.js';
 import { startScheduler, stopScheduler } from './services/scheduler.js';
 import { startScheduleFeed, stopScheduleFeed } from './services/schedule-feed.js';
@@ -118,7 +122,7 @@ function neutralizeDisplayScaling(win: BrowserWindow): { scaleFactor: number; ap
   return { scaleFactor, appliedZoomFactor };
 }
 
-function createWindow(): BrowserWindow {
+function createWindow(showWhenReady = true): BrowserWindow {
   /*
    * Where the window was last left, if that place is still on a screen (services/window-state.ts).
    * Not in a smoke run: a capture needs a known size, and must not overwrite William's.
@@ -151,6 +155,8 @@ function createWindow(): BrowserWindow {
 
   win.once('ready-to-show', () => {
     neutralizeDisplayScaling(win);
+    // Behind the console (docs/12) the board stays hidden until asked for.
+    if (!showWhenReady) return;
     if (saved.maximized) win.maximize();
     win.show();
   });
@@ -1774,8 +1780,32 @@ app.whenReady().then(async () => {
   if (mcpConfig) console.log(`[mcp] skynet tools configured at ${mcpConfig}`);
   bootMark('control+mcp');
 
-  const win = createWindow();
+  /*
+   * The console is what opens (docs/12, 2026-11-28); the board is created hidden behind it and
+   * shown on request (the console's BOARD button, the tray). A smoke capture photographs the
+   * board, so it keeps the old arrangement: the board alone, shown.
+   */
+  const consoleFirst = !process.env['SKYNET_SMOKE_DIR'] && getSettings().console.primary;
+  const win = createWindow(!consoleFirst);
   bootMark('window-created');
+  wireConsoleEvents();
+  // Slice 2: group replies and queued agent messages ride on turn ends; posts go to every console.
+  wireConsoleExtras();
+  onGroupPost((post) => toConsole('console:group', post));
+  onRequests((list) => toConsole('console:requests', list));
+  probeElevation();
+  if (consoleFirst) {
+    const front = createConsoleWindow();
+    // The console is the program now: closing it quits. Closing the board only puts it away.
+    front.on('closed', () => app.quit());
+    let quitting = false;
+    app.once('before-quit', () => { quitting = true; });
+    win.on('close', (event) => {
+      if (quitting) return;
+      event.preventDefault();
+      win.hide();
+    });
+  }
   /*
    * The tray icon (services/tray.ts, M13.5): a second home for the board and the JARVIS window.
    * Not during a smoke capture, which runs beside William's own copy and would put a second icon
@@ -1800,6 +1830,8 @@ app.whenReady().then(async () => {
   // Every push also goes to connected remote devices (a no-op while remote is off).
   onSessionsChanged((sessions) => {
     if (!win.isDestroyed()) win.webContents.send('sessions:changed', sessions);
+    // The console's tabs are these sessions (docs/12).
+    consoleWindow()?.webContents.send('sessions:changed', sessions);
     remoteBroadcast('sessions:changed', sessions);
   });
   onServicesChanged((services) => {
@@ -1808,6 +1840,7 @@ app.whenReady().then(async () => {
   });
   onFileChanged((event) => {
     if (!win.isDestroyed()) win.webContents.send('files:changed', event);
+    consoleWindow()?.webContents.send('files:changed', event);
     remoteBroadcast('files:changed', event);
   });
 
@@ -1966,6 +1999,8 @@ app.whenReady().then(async () => {
     closeAllFaces();
     // The JARVIS Voice window is ours too: close is minimise while we run, close for real now.
     closeHologramWindow();
+    // Embedded sessions live in terminals this process holds; they close with it (docs/12).
+    stopAgentPtys();
     // The tray icon, so Windows does not keep a dead one until the pointer passes over it.
     destroyTray();
     // The transcript tail and the pin atlas's pending write.
@@ -1999,7 +2034,16 @@ app.whenReady().then(async () => {
         console.log(`[renderer:${String(event.level)}] ${event.message}`);
       }
     });
-    win.once('ready-to-show', () => void runSmokeCapture(win, smokeDir));
+    if (consoleSmokeRequested()) {
+      // The console's own proof (services/console-smoke.ts): a real embedded session, photographed.
+      const front = createConsoleWindow();
+      front.webContents.on('console-message', (event) => {
+        if (String(event.level) !== 'info') console.log(`[console-renderer:${String(event.level)}] ${event.message}`);
+      });
+      front.once('ready-to-show', () => void runConsoleSmoke(front, smokeDir));
+    } else {
+      win.once('ready-to-show', () => void runSmokeCapture(win, smokeDir));
+    }
   }
 
   app.on('activate', () => {

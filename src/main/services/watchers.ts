@@ -34,6 +34,23 @@ let waitingMap = new Map<string, string[]>();
 let rearmTimer: ReturnType<typeof setTimeout> | null = null;
 const pendingNodes = new Set<string>();
 const REARM_MS = 600;
+const READY_WAIT_MS = 2000;
+
+/**
+ * `chokidar.watch()` returns before a single handle is open: the stat, readdir and `fs.watch` of
+ * each directory happen afterwards, on the thread pool. A directory deleted in that window is
+ * never reported (chokidar swallows the ENOENT and watches nothing), which is how `test/watch-plan`
+ * "survives gradlew clean" failed under a loaded `npm run verify` on 2026-10-29: the re-plan at the
+ * end of the first build resolved, the test deleted `build/` at once, and nothing was ever seen.
+ * So `watchBoard` resolves only once chokidar says ready. Bounded, because a watcher closed
+ * mid-scan (another `watchBoard` arrived) never says it.
+ */
+function whenReady(w: FSWatcher): Promise<void> {
+  return new Promise((resolve) => {
+    const timer = setTimeout(resolve, READY_WAIT_MS);
+    w.once('ready', () => { clearTimeout(timer); resolve(); });
+  });
+}
 
 export function onFileChanged(listener: WatchListener): () => void {
   listeners.add(listener);
@@ -180,6 +197,7 @@ export async function watchBoard(board: Board): Promise<{ watched: number; polle
   watcher.on('addDir', (p) => structural(p, 'added'));
   watcher.on('unlinkDir', (p) => structural(p, 'removed'));
   watcher.on('error', (err) => console.warn(`[watch] ${(err as Error).message}`));
+  await whenReady(watcher);
 
   const waiting = [...plan.waiting.values()].flat().length;
   console.log(

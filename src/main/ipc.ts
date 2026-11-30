@@ -1,4 +1,4 @@
-import { app, ipcMain, screen } from 'electron';
+import { app, ipcMain, screen, shell } from 'electron';
 import { CHANNELS, isAgentMethod, isConfirmMethod, isHologramAllowed, isRemoteMethod, isVisionMethod, isVisionShared, isVoiceMethod, isWindowMethod, type Channel, type SkynetApi } from '@shared/ipc.js';
 import { prepareRemoteCall } from '@shared/remote.js';
 import type { BoardNode } from '@shared/types.js';
@@ -8,6 +8,17 @@ import { findNode, listBoards, loadBoard, loadBoardByFile } from './services/boa
 import { apply, historyStatus, redo, undo } from './services/command-bus.js';
 import { pick } from './services/pickers.js';
 import { boardWindow } from './services/main-window.js';
+import { consoleRoster, isConsoleSender, runConsoleVoice } from './services/console-window.js';
+import { agentBuffer, agentStatuses, markAgentSeen, resizeAgent, sendToAgent, writeAgent } from './services/agent-pty.js';
+import { showBoard } from './services/tray.js';
+import { agentFeed } from './services/agent-pty.js';
+import { browseFolders, consolePrefs, loadoutView } from './services/console-prefs.js';
+import {
+  agentCandidates, agentRequest, restartAgent, agentRosterForAgents, agentSend, answerRequest, openRequests, setFoldersFor, chooseForAgent, ciFor, consoleEnv, groupFeed, groupReadForAgent,
+  isCandidate, postToGroup, receiveUpload, removeGroup, saveGroup, setMainAgent
+} from './services/console-extras.js';
+import { agentNameFor, isGithubUrl } from '@shared/console.js';
+import { basename } from 'node:path';
 import { addWeeklyReadings, getSettings, setFableResetsAt, setUsagePlan } from './services/settings.js';
 import { lastClaudeSessionId } from './services/db.js';
 import { resumeCommandLine } from './services/launch-args.js';
@@ -161,6 +172,30 @@ function addNode(
   });
   if (!result.ok) return { ok: false, error: result.error };
   return { ok: true, nodeId: node.id };
+}
+
+/**
+ * A new agent for a folder, from the console's ADD AGENT (docs/12).
+ *
+ * Bound to reality before it exists: the folder must be one `agentCandidates` lists (directly
+ * under a dev root, on disk, not already an agent's). The node goes on the root board through the
+ * command bus like any other, so the board validates it, snapshots first, and Ctrl+Z there removes it.
+ */
+function addAgentNode(path: string): { ok: boolean; error?: string; boardId?: string; nodeId?: string } {
+  if (!isCandidate(path)) return { ok: false, error: 'THAT FOLDER IS NOT UNDER A DEV ROOT, OR ALREADY HAS AN AGENT' };
+  const load = loadBoard('root');
+  if (!load.ok) return { ok: false, error: load.error };
+  const node = makeNode(load.board, 'agent.code', { x: 6, y: 6 });
+  node.name = agentNameFor(basename(path.replace(/\\/g, '/')));
+  node.id = freeNodeId(load.board, 'agent.code', node.name);
+  node.cwd = path.replace(/\\/g, '/');
+  node.launch = 'popout';
+  const free = findFreeSpaceOnBoard(load.board, node.footprint ?? DEFAULT_FOOTPRINT['agent.code'], node.pos);
+  if (!free) return { ok: false, error: 'NO FREE GRID SPACE ON THE ROOT BOARD' };
+  node.pos = free;
+  const result = applyCommand({ command: { type: 'node.create', boardId: 'root', node }, actor: 'user', label: `add agent ${node.name}` });
+  if (!result.ok) return { ok: false, error: result.error };
+  return { ok: true, boardId: 'root', nodeId: node.id };
 }
 
 /**
@@ -453,6 +488,58 @@ const handlers: Handlers = {
     }),
 
   'session:stop': (sessionId) => stopSession(sessionId),
+
+  // The console (docs/12). Always embedded; a task for a session already running is sent into it.
+  'console:roster': () => consoleRoster(),
+  'console:status': () => agentStatuses(),
+  'console:start': (boardId, nodeId, options) =>
+    startSession(boardId, nodeOrThrow(boardId, nodeId), {
+      embedded: true,
+      deliver: true,
+      fresh: options?.fresh ?? false,
+      ...(options?.prompt ? { prompt: options.prompt } : {})
+    }),
+  'console:buffer': (sessionId) => agentBuffer(String(sessionId)),
+  'console:write': (sessionId, data) => writeAgent(String(sessionId), data),
+  'console:send': (sessionId, text) => sendToAgent(String(sessionId), text),
+  'console:resize': (sessionId, cols, rows) => resizeAgent(String(sessionId), Number(cols), Number(rows)),
+  'console:seen': (sessionId) => { markAgentSeen(String(sessionId)); return { ok: true }; },
+  'console:showBoard': () => { showBoard(); return { ok: true }; },
+  'console:voice': (op) => runConsoleVoice(op),
+
+  // Slice 2 (services/console-extras.ts, services/console-prefs.ts).
+  'console:env': () => consoleEnv(),
+  'console:prefs': () => consolePrefs(),
+  'console:choose': (boardId, nodeId, patch) => { nodeOrThrow(boardId, nodeId); return chooseForAgent(boardId, nodeId, patch); },
+  'console:setMain': (boardId, nodeId) => setMainAgent(boardId, nodeId),
+  'console:feed': (sessionId) => agentFeed(String(sessionId)),
+  'console:ci': (boardId, nodeId, force) =>
+    ciFor(consoleRoster().find((a) => a.boardId === boardId && a.nodeId === nodeId), force === true),
+  'console:upload': (chunk) => receiveUpload(chunk),
+  'console:groupSave': (group) => saveGroup(group),
+  'console:groupRemove': (groupId) => removeGroup(String(groupId)),
+  'console:groupPost': (groupId, text) => postToGroup(String(groupId), text),
+  'console:groupFeed': (groupId) => groupFeed(String(groupId)),
+  'console:candidates': () => agentCandidates(),
+  'console:addAgent': (path) => addAgentNode(String(path)),
+  'console:loadout': (boardId, nodeId) =>
+    loadoutView(consoleRoster().find((a) => a.boardId === boardId && a.nodeId === nodeId)?.cwd ?? null),
+  'console:setFolders': (boardId, nodeId, change) => { nodeOrThrow(boardId, nodeId); return setFoldersFor(boardId, nodeId, change ?? {}); },
+  'console:restart': (boardId, nodeId) => { nodeOrThrow(boardId, nodeId); return restartAgent(boardId, nodeId); },
+  'console:browse': (path) => browseFolders(path),
+  'console:requests': () => openRequests(),
+  'console:answerRequest': (id, grant, note) => answerRequest(id, grant, note),
+  'console:openUrl': (url) => {
+    if (!isGithubUrl(String(url))) return { ok: false, error: 'ONLY github.com PAGES ARE OPENED FROM THE QUEUE' };
+    void shell.openExternal(String(url));
+    return { ok: true };
+  },
+
+  // Agent to agent: reached through callAsAgent only (the sender check below refuses a window).
+  'agent:send': (to, message, fromSession) => agentSend(to, message, fromSession),
+  'agent:roster': (fromSession) => agentRosterForAgents(fromSession),
+  'group:read': (fromSession) => groupReadForAgent(fromSession),
+  'agent:request': (kind, what, why, fromSession) => agentRequest(kind, what, why, fromSession),
 
   'session:list': () => listSessions(),
 
@@ -867,6 +954,20 @@ export function registerIpc(): void {
         // The end of a turn is reported by the window that acted on it: the board, and nobody else.
         if ((channel === 'turn:report' || channel === 'board:context' || channel === 'schedule:calendar') && event.sender !== boardWindow()?.webContents) {
           throw new Error(`"${channel}" MAY ONLY BE CALLED BY THE BOARD WINDOW`);
+        }
+        // The console window's own frame is the OS's; it has no use for the board's frame controls.
+        // An agent's door: the pipe (callAsAgent), never a window. A page claiming to be a session is refused.
+        if (channel === 'agent:send' || channel === 'agent:roster' || channel === 'group:read' || channel === 'agent:request') {
+          throw new Error(`"${channel}" IS FOR AGENTS, THROUGH skynet-comms`);
+        }
+        if (channel === 'console:openUrl' && !isConsoleSender(event.sender)) {
+          throw new Error(`"${channel}" MAY ONLY BE CALLED BY THE CONSOLE WINDOW`);
+        }
+        if (channel === 'console:voice' && event.sender !== boardWindow()?.webContents) {
+          throw new Error(`"${channel}" MAY ONLY BE CALLED BY THE BOARD WINDOW`);
+        }
+        if (channel === 'console:showBoard' && !isConsoleSender(event.sender) && event.sender !== boardWindow()?.webContents) {
+          throw new Error(`"${channel}" MAY ONLY BE CALLED BY A SKYNETOS WINDOW ON THIS DESK`);
         }
         if (isWindowMethod(channel) && event.sender !== boardWindow()?.webContents) {
           throw new Error(`"${channel}" MAY ONLY BE CALLED BY THE BOARD WINDOW`);

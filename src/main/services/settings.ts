@@ -180,6 +180,13 @@ export interface Settings {
   tray: TraySettings;
 
   /**
+   * The console (docs/12-CONSOLE.md). `primary`, default true: the console is the window that opens
+   * and the board waits hidden behind it. False restores the old arrangement, the board alone.
+   * File-only; no channel writes it.
+   */
+  console: { primary: boolean };
+
+  /**
    * Where an INSTALLED SkynetOS keeps its boards and codex. Null means: the repo the build was
    * made from if it is on this machine, else `%USERPROFILE%/SkynetOS`. Ignored by a dev build,
    * whose home is the repo it runs from. File-only, like `devRoots`: the home is a trusted root,
@@ -257,7 +264,8 @@ const DEFAULTS: Settings = {
   speech: { ...DEFAULT_SPEECH },
   converse: { ...DEFAULT_CONVERSE },
   desktop: { ...DEFAULT_DESKTOP },
-  tray: { ...DEFAULT_TRAY }
+  tray: { ...DEFAULT_TRAY },
+  console: { primary: true }
 };
 
 let cached: Settings | null = null;
@@ -306,6 +314,8 @@ export function getSettings(): Settings {
       converse: { ...DEFAULTS.converse, ...(parsed.converse ?? {}) },
       desktop: { ...DEFAULTS.desktop, ...(parsed.desktop ?? {}) },
       tray: normaliseTraySettings(parsed.tray),
+      // Anything but a literal `false` is the default: a typo must not bring the old window back.
+      console: { primary: parsed.console?.primary !== false },
       // Checked field by field rather than merged: a hand-edited reading that does not parse is
       // dropped, and an unusable anchor field falls back to Monday 20:00 Denver's.
       usage: sanitizeWeeklyUsage(parsed.usage),
