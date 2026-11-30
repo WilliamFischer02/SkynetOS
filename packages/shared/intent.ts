@@ -61,6 +61,7 @@ import {
 import type { HologramControl, HologramControlId, HologramDropdown, HologramPanel } from './hologram-control.js';
 import { pageOrNode } from './phrasebook.js';
 import { teachStartLine } from './teach.js';
+import { parseConsoleCommand, type AgentName, type ConsoleOp } from './console-voice.js';
 
 /** What the resolver is allowed to know: one room, and what is selected in it. */
 export interface IntentContext {
@@ -93,6 +94,11 @@ export interface IntentContext {
   inRoom?: boolean;
   /** A read-back board edit is waiting for "go" or "no" (src/renderer/ui/boardVoice.ts). */
   pendingEdit?: boolean;
+  /**
+   * 2026-11-28, the console by voice (console-voice.ts): every agent on every board, by name.
+   * Absent or empty means no sentence is read as a console command.
+   */
+  agents?: readonly AgentName[];
 }
 
 /** Things that change the view rather than the board. No undo entry, nothing written. */
@@ -162,6 +168,11 @@ export type Intent =
   | { kind: 'dictate'; request: DictateTargetRequest; say: string }
   /** 2026-09-27: a chip's terminal left on monitor one, JARVIS beside it (`hologram:split`). */
   | { kind: 'split'; request: HologramSplitRequest; say: string }
+  /**
+   * 2026-11-28: the console (docs/12): who needs him, switch to an agent's tab, what one is
+   * waiting on, a prompt for one, start or stop one. Runs through the user-only `console:voice`.
+   */
+  | { kind: 'console'; op: ConsoleOp; say: string }
   /** Two or more nodes fit the words equally well. Ask, do not guess. */
   | { kind: 'ambiguous'; say: string; candidates: { id: string; name: string }[] }
   /**
@@ -786,6 +797,18 @@ export function resolveIntent(heard: string, ctx: IntentContext): Intent {
   // ── 2026-09-27: dictation into a named window, "send it", and the split beside it ─────────
   const aimed = dictationIntent(text);
   if (aimed) return aimed;
+
+  // ── 2026-11-28: the console's agents, by name (console-voice.ts; docs/12 § JARVIS) ────────
+  // Before the window's own "go to" and the board's "open": "switch to the stalker agent" names
+  // an agent in so many words, and a sentence that names none falls straight through.
+  if (ctx.agents?.length) {
+    const consoleCommand = parseConsoleCommand(text, heard, ctx.agents);
+    if (consoleCommand) {
+      return 'refuse' in consoleCommand
+        ? unknown(heard, consoleCommand.refuse, true)
+        : { kind: 'console', op: consoleCommand.op, say: consoleCommand.say };
+    }
+  }
 
   // ── 2026-09-27: inside a room, "go back" and "up" climb out (before the window's "go back") ─
   if (ctx.inRoom && /^(?:go back|back|go up|up|back up|up a level)$/.test(text)) {

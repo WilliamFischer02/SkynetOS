@@ -75,6 +75,14 @@ function awayBridge(): boolean {
   return typeof (window.skynet as unknown as Record<string, unknown>)['away:status'] === 'function';
 }
 
+/** Sleep now, from Shift+Z or the button. A refusal and a rejected call both reach the toast. */
+function sleepNow(toast: (level: 'warn', text: string) => void): void {
+  const say = (error: string | undefined): void => toast('warn', failureLine(error, 'COULD NOT SLEEP', 'try again in a moment'));
+  window.skynet['away:sleepNow']()
+    .then((r) => { if (!r.ok) say(r.error); })
+    .catch((err: unknown) => say((err as Error).message));
+}
+
 /* ────────────────────────── the sleeping chip ────────────────────────── */
 
 const HEAD = [
@@ -219,7 +227,7 @@ export function AwayScreen(): React.JSX.Element | null {
       if (!event.shiftKey || event.ctrlKey || event.altKey || event.code !== 'KeyZ' || useAway.getState().view !== 'hidden') return;
       event.preventDefault();
       if (!awayBridge()) { toast('warn', 'RESTART SKYNETOS: AWAY MODE ARRIVED AFTER THIS WINDOW OPENED'); return; }
-      void window.skynet['away:sleepNow']().then((r) => { if (!r.ok) toast('warn', r.error ?? 'COULD NOT SLEEP'); });
+      sleepNow(toast);
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
@@ -395,7 +403,7 @@ export function AwaySettings(): React.JSX.Element {
         />
       </label>
       <div className="look-row">
-        <button type="button" className="btn tiny" title="Put SkynetOS into away mode now instead of waiting for the idle timer (Shift+Z)" onClick={() => void window.skynet['away:sleepNow']().then((r) => { if (!r.ok) toast('warn', r.error ?? 'COULD NOT SLEEP'); })}>
+        <button type="button" className="btn tiny" title="Put SkynetOS into away mode now instead of waiting for the idle timer (Shift+Z)" onClick={() => sleepNow(toast)}>
           Sleep now (Shift+Z)
         </button>
       </div>

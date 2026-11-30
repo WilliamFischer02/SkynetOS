@@ -128,8 +128,7 @@ describe('watchBoard sees a first build', () => {
     const first = await watchBoard(board);
     expect(first).toMatchObject({ watched: 0, waiting: 1 });
 
-    // Let chokidar finish its initial scan before the build starts.
-    await new Promise((r) => setTimeout(r, 300));
+    // No pause: `watchBoard` resolves once chokidar's handles are open (see the test below).
     mkdirSync(join(repo, 'build', 'libs'), { recursive: true });
     writeFileSync(join(repo, 'build', 'libs', 'timeserved-1.2.0.jar'), 'jar');
 
@@ -160,4 +159,28 @@ describe('watchBoard sees a first build', () => {
     off();
     expect(reasons.length).toBeGreaterThan(0);
   }, 25_000);
+
+  /**
+   * The fault behind roadmap "Known issues" 19. `chokidar.watch()` returns before its handles are
+   * open; a directory deleted in that window is never reported. The test above used to lose this
+   * race under a loaded `npm run verify` (2026-09-26, 2026-10-29): the re-plan after the first build
+   * resolved, `build/` was deleted at once, and `removed` never came. `watchBoard` now resolves only
+   * once chokidar is ready, so a change made the instant it returns is seen. Before that change this
+   * failed on every run, not one in six.
+   */
+  it('sees a deletion made the instant watchBoard resolves, with no settling pause', async () => {
+    const { onFileChanged, watchBoard } = await import('../src/main/services/watchers.js');
+    const reasons: string[] = [];
+    const off = onFileChanged((event) => { if (event.nodeIds.includes('a4_jar_time')) reasons.push(event.reason); });
+
+    // `build/libs` and the 1.2.1 jar are still there from the test above, so this watch is direct.
+    const again = await watchBoard(board);
+    expect(again).toMatchObject({ watched: 1, waiting: 0 });
+    rmSync(join(repo, 'build'), { recursive: true, force: true });
+
+    const deadline = Date.now() + 8000;
+    while (!reasons.includes('removed') && Date.now() < deadline) await new Promise((r) => setTimeout(r, 100));
+    off();
+    expect(reasons).toContain('removed');
+  }, 12_000);
 });

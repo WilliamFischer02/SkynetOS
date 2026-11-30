@@ -28,6 +28,10 @@ import { auditLaunchNode } from './drive-audit.js';
 import { obsidianBriefing } from './obsidian.js';
 import { pickHandsNode } from '@shared/face-brief.js';
 import { openTerminal, readLivePid, stagePrompt } from './terminal.js';
+import { embeddedAvailable, forgetAgent, isEmbeddedLive, killAgent, sendToAgent, startAgentPty } from './agent-pty.js';
+import { agentPrefs, commsConfig, loadoutArgs, withMachineFolders } from './console-prefs.js';
+import { controlFile } from './control-server.js';
+import { agentKey, applyChoice } from '@shared/console.js';
 import { resolveNodeTarget } from './target-resolver.js';
 import { getSettings, trustedRoots, normaliseRoot } from './settings.js';
 import { loadBoard } from './board-store.js';
@@ -49,6 +53,11 @@ interface Tracked {
   info: SessionInfo;
   /** The pid file the staged script maintains. Liveness comes from here, not from a child handle. */
   pidFile?: string;
+  /**
+   * An embedded session (services/agent-pty.ts): SkynetOS holds the terminal, so its exit is an
+   * event and the sweep leaves it alone.
+   */
+  embedded?: boolean;
 }
 
 const tracked = new Map<string, Tracked>();
@@ -178,15 +187,38 @@ export async function startSession(
    * command line is the one place where that becomes a quoting bug with a shell on the other end.
    * See services/launch-script.ts — the command line carries file paths and nothing else.
    */
-  options: { fresh?: boolean; prompt?: string } = {}
+  options: {
+    fresh?: boolean;
+    prompt?: string;
+    /**
+     * Open it in a terminal SkynetOS owns (the console, docs/12) whatever the node's `launch` says.
+     * The node's own mode is how a click on the BOARD opens it; the console always embeds.
+     */
+    embedded?: boolean;
+    /**
+     * With `prompt`, and a session already running embedded: send the task into it instead of
+     * refusing. Only the console's own start asks for this; an agent's `session:start` does not.
+     */
+    deliver?: boolean;
+  } = {}
 ): Promise<SessionStartResult> {
   // A drive audit is a chip rooted at a drive, launched by the same machinery. See drive-audit.ts.
   if (node.kind === 'agent.audit') node = auditLaunchNode(node);
   if (node.kind !== 'agent.code') {
     return { ok: false, error: `${node.kind} IS NOT A CLAUDE CODE AGENT` };
   }
+  // A console launch runs where William put this agent ON THIS MACHINE, when that is not where
+  // the board says (docs/12 § Folders). A board launch is the board's and is unchanged.
+  if (options.embedded) node = withMachineFolders(boardId, node);
 
   const existing = sessionForNode(boardId, node.id);
+  if (existing && !options.fresh && options.deliver && options.prompt?.trim() && isEmbeddedLive(existing.id)) {
+    // An embedded session CAN be handed a task: its input is ours to write to (docs/12).
+    const sent = sendToAgent(existing.id, options.prompt);
+    return sent.ok
+      ? { ok: true, session: existing, focused: true, note: 'SENT TO THE RUNNING SESSION' }
+      : { ok: false, error: sent.error ?? 'NOT SENT' };
+  }
   if (existing && !options.fresh) {
     /*
      * A running session cannot be handed a new task.
@@ -214,12 +246,13 @@ export async function startSession(
   const cwd = target.resolved ? win(target.resolved) : null;
   if (!cwd) return { ok: false, error: 'WORKING DIRECTORY DID NOT RESOLVE' };
 
-  const mode: LaunchMode = node.launch ?? 'popout';
+  const mode: LaunchMode = options.embedded ? 'embedded' : (node.launch ?? 'popout');
 
   if (mode === 'embedded') {
-    // Being honest beats pretending: node-pty has no working build on this machine and nothing
-    // imports it yet. The chip should say so rather than silently opening a popout instead.
-    return { ok: false, error: 'EMBEDDED TERMINAL NOT BUILT YET — SET LAUNCH TO POPOUT' };
+    // Built 2026-11-28 (services/agent-pty.ts). Said plainly when this machine cannot do it,
+    // rather than opening a popout in its place.
+    const available = embeddedAvailable();
+    if (!available.ok) return { ok: false, error: available.reason ?? 'EMBEDDED TERMINAL UNAVAILABLE' };
   }
   if (mode === 'headless') {
     return { ok: false, error: 'HEADLESS SESSIONS ARRIVE WITH THE SUPERVISION LOOP — SET LAUNCH TO POPOUT' };
@@ -392,9 +425,30 @@ export async function startSession(
   // elevated launch sitting on a UAC prompt looks like what it is instead of like a hang.
   notify();
 
-  const primeSteps = primeStepsFor(node.prelaunch);
+  const primeSteps = mode === 'embedded' ? [] : primeStepsFor(node.prelaunch);
 
-  const result = await openTerminal({
+  /*
+   * An embedded launch carries what William chose in the console (docs/12): this agent's model and
+   * effort over the node's or the availability rule's, its loadout (knowledge packs, the skills
+   * plugin, connectors), and the comms server every console session gets. A popout launch is
+   * unchanged: it is the board's, and the board's rules have not moved.
+   */
+  let embeddedArgs: string[] = invocation.args;
+  let extraArgs: string[] = [];
+  if (mode === 'embedded') {
+    const prefs = agentPrefs(boardId, node.id);
+    embeddedArgs = applyChoice(invocation.args, prefs);
+    const kit = loadoutArgs(key, prefs, cwd);
+    extraArgs = [...kit.args];
+    const comms = commsConfig();
+    if (comms) extraArgs.push('--mcp-config', comms);
+    if (kit.skipped.length) console.warn(`[loadout] ${node.name}: skipped ${kit.skipped.join(', ')} (files missing)`);
+    if (node.prelaunch === undefined || node.prelaunch.includes('git-fetch')) backgroundFetch(cwd);
+  }
+
+  const result = mode === 'embedded'
+    ? await startEmbedded(rowId, key, cwd, embeddedArgs, promptFile, boardId, node, extraArgs)
+    : await openTerminal({
     key,
     cwd,
     elevated: mode === 'popout-elevated',
@@ -422,10 +476,12 @@ export async function startSession(
   }
 
   const entry = tracked.get(rowId);
-  if (entry) {
+  // An embedded session that died while starting has already been marked by its exit handler.
+  if (entry && entry.info.state === 'starting') {
     entry.info.state = 'running';
     entry.info.pid = result.pid;
-    entry.pidFile = result.pidFile;
+    if (result.pidFile) entry.pidFile = result.pidFile;
+    if (mode === 'embedded') entry.embedded = true;
   }
   setSessionPid(rowId, result.pid);
   recordEvent(boardId, node.id, 'session.start', 2, { mode, resumed: invocation.resumed });
@@ -459,6 +515,13 @@ export async function startSession(
 export function stopSession(sessionId: string): { ok: boolean; error?: string } {
   const entry = tracked.get(sessionId);
   if (!entry) return { ok: false, error: 'NO SUCH SESSION' };
+
+  if (entry.embedded) {
+    // The exit handler in startEmbedded does the bookkeeping when the process actually goes.
+    if (!killAgent(sessionId)) { entry.info.state = 'exited'; endSession(sessionId, null, 'no process'); notify(); }
+    else recordEvent(entry.info.boardId, entry.info.nodeId, 'session.stop', 1);
+    return { ok: true };
+  }
 
   const pid = entry.info.pid;
   if (pid === null) {
@@ -495,7 +558,7 @@ export function stopSession(sessionId: string): { ok: boolean; error?: string } 
 export function sweepSessions(): void {
   let changed = false;
   for (const [id, entry] of tracked) {
-    if (entry.info.state !== 'running') continue;
+    if (entry.info.state !== 'running' || entry.embedded) continue;
     const alive = entry.pidFile
       ? readLivePid(entry.pidFile) !== null
       : entry.info.pid !== null && isProcessAlive(entry.info.pid);
@@ -515,6 +578,9 @@ export function sweepSessions(): void {
 export function restoreSessions(): number {
   let restored = 0;
   for (const row of liveSessions()) {
+    // An embedded session lived inside the SkynetOS that started it and went with it. A pid that
+    // happens to be alive now belongs to something else.
+    if (row.kind === 'embedded') { endSession(row.id, null, 'SkynetOS closed'); continue; }
     if (row.pid === null || !isProcessAlive(row.pid)) continue;
     tracked.set(row.id, {
       info: {
@@ -536,6 +602,70 @@ export function restoreSessions(): number {
   }
   if (restored) console.log(`[sessions] re-adopted ${restored} still-running session(s)`);
   return restored;
+}
+
+/**
+ * Start an embedded session and wire its exit back into the tracked list.
+ *
+ * Shaped like `openTerminal`'s result so the caller's success and failure paths are the same for
+ * both kinds of terminal. There is no pid file: the process is a child of this one.
+ */
+async function startEmbedded(
+  rowId: string,
+  key: string,
+  cwd: string,
+  args: readonly string[],
+  promptFile: string | undefined,
+  boardId: string,
+  node: BoardNode,
+  extraArgs: readonly string[]
+): Promise<{ ok: true; pid: number; pidFile?: string } | { ok: false; error?: string }> {
+  const nodeId = node.id;
+  return startAgentPty({
+    sessionId: rowId,
+    key,
+    cwd,
+    args,
+    extraArgs,
+    // Who this session is, for the comms tools. Names, not secrets.
+    // And WHICH SkynetOS started it: the comms and board servers it spawns read this to find the
+    // pipe of this copy, not whichever copy last wrote the default control file.
+    env: {
+      SKYNET_SESSION_ID: rowId,
+      SKYNET_AGENT_KEY: agentKey(boardId, nodeId),
+      SKYNET_AGENT_NAME: node.name,
+      SKYNET_CONTROL_FILE: controlFile()
+    },
+    ...(promptFile ? { promptFile } : {}),
+    onExit: (code) => {
+      const entry = tracked.get(rowId);
+      if (!entry || entry.info.state === 'exited' || entry.info.state === 'error') return;
+      entry.info.state = 'exited';
+      entry.info.exitCode = code;
+      endSession(rowId, code, code === 0 || code === null ? 'closed' : `exit code ${code}`);
+      recordEvent(boardId, nodeId, 'session.exit', 1);
+      // Kept a while so the tab can still be read: what it last said is why it closed.
+      setTimeout(() => { tracked.delete(rowId); forgetAgent(rowId); notify(); }, 10 * 60_000).unref?.();
+      notify();
+    }
+  });
+}
+
+/**
+ * `git fetch`, beside an embedded launch rather than before it.
+ *
+ * A popout runs its prelaunch steps in its own shell, where William watches them. An embedded
+ * session has no shell in front of Claude Code, so the one step that matters (knowing what the
+ * remote has) runs here, quietly, bounded, and never holds the launch up. A folder that is not a
+ * repository, or a machine with no network, fails in silence: the agent's own `git status` says so.
+ */
+function backgroundFetch(cwd: string): void {
+  try {
+    const child = spawn('git', ['fetch', '--quiet', '--all', '--prune'], { cwd, stdio: 'ignore', windowsHide: true });
+    const timer = setTimeout(() => { try { child.kill(); } catch { /* gone */ } }, 30_000);
+    child.on('exit', () => clearTimeout(timer));
+    child.on('error', () => clearTimeout(timer));
+  } catch { /* git is not installed: nothing to fetch with */ }
 }
 
 /** The room's display name, for the briefing's first line. Falls back to the id. */

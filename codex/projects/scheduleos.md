@@ -1,5 +1,5 @@
 ---
-updated: 2026-11-06
+updated: 2026-11-28
 status: active — room not yet built; drop installed by Prime in Phase 1
 owner-node: CC-SECRETARY (ScheduleOS room), U3 until Phase 7
 ---
@@ -92,6 +92,23 @@ catch attention at a glance.
   `🍽 DINNER 60` 19:00 back to back, `🧠 SKYNET 60` 22:45–23:45. Flagged to William, nothing moved.
   `schedule/pbs-shifts.json` was NOT written (it still holds the webhook URL), so `week.html` and both
   calendar panes still do not show these shifts; the change log is the only local record.
+
+## 2026-11-28 — December shifts, by the Hands (U3, William present, laptop WF_LaptopMain)
+
+- William could not reach CC-SECRETARY and asked U3 to add his December PBS shifts from Audrey
+  Schied's "December Athletics Crew Lists" email (2026-11-19). He is on six of thirteen events:
+  Dec 10 Replay, Dec 13 XPression, Dec 15 Commencement Setup, Dec 18 Graphics (commencement),
+  Dec 19 Camera 3 (FB playoff, TENTATIVE, call TBD), Dec 20 Camera 4.
+- Five timed rows written to `schedule/pbs-shifts.json` (recreated on the laptop); Dec 19 left out
+  (no call time) and recorded as an all-day marker + a proposals line. Six `changes.log.jsonl` lines.
+- **The calendar write did not happen from this session.** The Google Calendar connector refused
+  auth ("Incompatible auth server: does not support dynamic client registration"), Reclaim's MCP was
+  not loaded, Chrome was not connected. Two ICS files in `schedule/cache/` carry the shifts and the
+  30 chain events with the 2026-10-17 titles and reminders; William imports them into `Work – Shifts`
+  and `Work – Prep Blocks`. Until he does, Reclaim and the live calendars do not have December.
+- Stream rule: no overlap with any cast, no EXDATE. Quiet rule: Dec 10 decompress ends 22:45.
+- Open: the same secretary sessions that worked 10/17–10/30 used this connector; whether the auth
+  failure is this session only or a plugin regression is unknown. The secretary's own tab would tell.
 
 ## Blockers
 

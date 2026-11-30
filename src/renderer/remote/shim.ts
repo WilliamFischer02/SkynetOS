@@ -66,6 +66,56 @@ export class RemoteClient {
   private readonly stateListeners = new Set<() => void>();
   private retry = 0;
   private retryTimer: ReturnType<typeof setTimeout> | null = null;
+  /** When the PC was last heard from: any message at all. A socket that says nothing is not proof of life. */
+  private lastHeard = 0;
+  private beat: ReturnType<typeof setInterval> | null = null;
+  private reconnections = 0;
+
+  /**
+   * Drop whatever connection there is and make a new one now.
+   *
+   * William, 2026-11-28, on the iPhone: "it occasionally says the connection was disconnected and
+   * the only way to reestablish it is to fully close the app". iOS freezes a home-screen app in
+   * the background: its timers stop, so the retry that was scheduled never fires, and its socket
+   * is often killed without a `close` event, so the page still believes it is connected. This is
+   * the one door back in, used by the RECONNECT button, by the page waking up, and by a heartbeat
+   * that got no answer.
+   */
+  reconnect(): void {
+    if (!readToken()) { this.setState('pairing'); return; }
+    if (this.retryTimer) { clearTimeout(this.retryTimer); this.retryTimer = null; }
+    const old = this.ws;
+    this.ws = null;
+    if (old) {
+      // Detached first: its late `close` must not schedule a second connection or fail new calls.
+      old.onopen = null; old.onmessage = null; old.onclose = null; old.onerror = null;
+      try { old.close(); } catch { /* already gone */ }
+    }
+    for (const [id, p] of this.pending) { clearTimeout(p.timer); p.reject(new Error('CONNECTION TO SKYNETOS LOST')); this.pending.delete(id); }
+    this.retry = 0;
+    this.connect();
+  }
+
+  /** Is the link really up? Ask, and reconnect if the PC does not answer within `ms`. */
+  check(ms = 4000): void {
+    if (this.state === 'pairing' || this.state === 'refused') return;
+    if (this.state !== 'connected' || !this.ws || this.ws.readyState !== WebSocket.OPEN) { this.reconnect(); return; }
+    const asked = Date.now();
+    try { this.ws.send(JSON.stringify({ t: 'ping' } satisfies ClientMessage)); } catch { this.reconnect(); return; }
+    setTimeout(() => { if (this.lastHeard < asked && this.state === 'connected') this.reconnect(); }, ms);
+  }
+
+  /** Listen for the page coming back, and keep asking while it is in front. Once. */
+  watch(): void {
+    if (this.beat) return;
+    const wake = (): void => { if (!document.hidden) this.check(); };
+    document.addEventListener('visibilitychange', wake);
+    window.addEventListener('pageshow', wake);
+    window.addEventListener('focus', wake);
+    window.addEventListener('online', () => this.reconnect());
+    // Every 20 s in front: a dead link is noticed within half a minute, not at the next tap.
+    this.beat = setInterval(() => { if (!document.hidden) this.check(8000); }, 20_000);
+  }
 
   onState(listener: () => void): () => void {
     this.stateListeners.add(listener);
@@ -103,9 +153,12 @@ export class RemoteClient {
     this.setState('connecting');
     const ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws`);
     this.ws = ws;
-    ws.addEventListener('open', () => ws.send(JSON.stringify({ t: 'auth', token } satisfies ClientMessage)));
-    ws.addEventListener('message', (event) => this.onMessage(String(event.data)));
-    ws.addEventListener('close', (event) => this.onClose(event.code));
+    // Assigned, not added: `reconnect` detaches a socket by clearing exactly these.
+    ws.onopen = () => ws.send(JSON.stringify({ t: 'auth', token } satisfies ClientMessage));
+    ws.onmessage = (event) => { if (this.ws === ws) this.onMessage(String(event.data)); };
+    ws.onclose = (event) => { if (this.ws === ws) this.onClose(event.code); };
+    // A socket that never opens (the PC asleep, Tailscale off) can hang for a minute. Ten seconds is enough.
+    setTimeout(() => { if (this.ws === ws && ws.readyState === WebSocket.CONNECTING) { try { ws.close(); } catch { /* gone */ } } }, 10_000);
   }
 
   /** Forget this device's pairing (the PC can also revoke it). */
@@ -118,13 +171,17 @@ export class RemoteClient {
   private onMessage(raw: string): void {
     let message: ServerMessage;
     try { message = JSON.parse(raw) as ServerMessage; } catch { return; }
+    this.lastHeard = Date.now();
     if (message.t === 'auth') {
       if (message.ok) {
         this.retry = 0;
+        const again = this.everConnected;
         this.everConnected = true;
         this.deviceName = message.device.name;
         this.setState('connected');
         for (const queued of this.queue.splice(0)) this.ws?.send(JSON.stringify(queued));
+        // Everything pushed while the link was down was missed. Tell the page to read it all again.
+        if (again) { this.reconnections++; window.dispatchEvent(new Event('skynet:reconnected')); }
       } else {
         writeToken(null);
         this.setState('refused', message.error);
@@ -207,5 +264,8 @@ export function installRemoteBridge(): RemoteClient {
   document.documentElement.dataset['remote'] = '1';
   document.documentElement.classList.add('remote');
   if (client.state !== 'pairing') client.connect();
+  client.watch();
+  // The console's own RECONNECT button and link light read this (src/renderer/ui/ConsoleApp.tsx).
+  (window as unknown as { skynetLink?: RemoteClient }).skynetLink = client;
   return client;
 }

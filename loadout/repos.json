@@ -1,0 +1,201 @@
+{
+  "surveyedAt": "2026-11-28",
+  "repos": {
+    "TheStalker": {
+      "path": "C:/dev/TheStalker",
+      "exists": true,
+      "stacks": ["minecraft-gradle"],
+      "build": "./gradlew build",
+      "test": null,
+      "ci": [],
+      "selfHostedCi": null,
+      "notes": "Fabric, MC 26.1.1, Loader 0.19.3, Fabric API 0.145.4+26.1.1, Loom 1.17.19, Gradle 9.7.1, Java 25; no mappings line (unobfuscated); tools/build-for.py <mc> builds per-version jars into dist/."
+    },
+    "PaceKeeper": {
+      "path": "C:/dev/PaceKeeper",
+      "exists": true,
+      "stacks": ["minecraft-gradle"],
+      "build": "./gradlew build",
+      "test": null,
+      "ci": [],
+      "selfHostedCi": null,
+      "notes": "Fabric, MC 26.1.1, Loader 0.19.3, Fabric API 0.145.4+26.1.1 (frozen branch), Loom 1.17.19, Gradle 9.7.1, Java 25, Mod Menu 18.0.0; build/classes is tracked in git."
+    },
+    "ThereCouldBeGiants": {
+      "path": "C:/dev/ThereCouldBeGiants",
+      "exists": true,
+      "stacks": ["minecraft-gradle"],
+      "build": "./gradlew build",
+      "test": null,
+      "ci": [],
+      "selfHostedCi": null,
+      "notes": "Fabric, MC 26.2, Loader 0.19.5, Fabric API 0.159.0+26.2, Loom 1.17.20, Gradle 9.7.1, Java 25, has mixins; no GPU resources in onInitializeClient."
+    },
+    "TimeServed": { "path": "C:/dev/TimeServed", "exists": false, "stacks": [], "build": null, "test": null, "ci": [], "selfHostedCi": null, "notes": "Folder not present on this machine." },
+    "JohnWickMobs": { "path": "C:/dev/JohnWickMobs", "exists": false, "stacks": [], "build": null, "test": null, "ci": [], "selfHostedCi": null, "notes": "Folder not present on this machine." },
+    "Hurtcraft": { "path": "C:/dev/Hurtcraft", "exists": false, "stacks": [], "build": null, "test": null, "ci": [], "selfHostedCi": null, "notes": "Folder not present on this machine." },
+    "TheBlobs": { "path": "C:/dev/TheBlobs", "exists": false, "stacks": [], "build": null, "test": null, "ci": [], "selfHostedCi": null, "notes": "Folder not present on this machine." },
+    "MCCamOp": {
+      "path": "C:/dev/MCCamOp",
+      "exists": true,
+      "stacks": ["minecraft-gradle"],
+      "build": "./gradlew build",
+      "test": "./gradlew test",
+      "ci": [],
+      "selfHostedCi": null,
+      "notes": "Fabric client-only mod, MC 26.2, Loader 0.19.5, Fabric API 0.160.0+26.2, Loom 1.17.20, Gradle 9.5.1, Java 25, JUnit 5.11.4; Mod Menu 20.0.1 and Cloth Config 26.2.155 are compileOnly."
+    },
+    "LociBook": {
+      "path": "C:/dev/LociBook",
+      "exists": true,
+      "stacks": ["minecraft-gradle"],
+      "build": "./gradlew build",
+      "test": null,
+      "ci": [],
+      "selfHostedCi": null,
+      "notes": "Fabric, MC 26.2, Loader 0.19.5, Fabric API 0.159.0+26.2, Loom 1.17-SNAPSHOT, Gradle 9.5.1, Java 25; splitEnvironmentSourceSets (src/main + src/client); parallel=false, -Xmx1400M."
+    },
+    "Just1Nudge": { "path": "C:/dev/Just1Nudge", "exists": false, "stacks": [], "build": null, "test": null, "ci": [], "selfHostedCi": null, "notes": "Folder not present on this machine." },
+    "GalacticImmersionMod": {
+      "path": "C:/dev/GalacticImmersionMod",
+      "exists": true,
+      "stacks": ["python-win"],
+      "build": null,
+      "test": null,
+      "ci": [],
+      "selfHostedCi": null,
+      "notes": "Not Minecraft: Battlefront II (2017) HUD mod built by hand in Frosty Editor 1.0.6.3; only scripted part is the py src\\tools\\*.py asset pipeline (check_crisp.py is the texture gate)."
+    },
+    "TruthQuestRetro": {
+      "path": "C:/dev/TruthQuestRetro",
+      "exists": true,
+      "stacks": ["cpp-cmake"],
+      "build": "cmake --preset win-debug && cmake --build --preset win-debug --parallel 2",
+      "test": "ctest --preset win-debug",
+      "ci": ["ci.yml"],
+      "selfHostedCi": false,
+      "notes": "C++20 engine + Forge editor, CMake >=3.28, MSVC; wrap heavy runs in build-slot.ps1; Forge is forge/ at the repo root (tools/forge does not exist); CLAUDE.md mentions self-hosted runners only on branch ci/self-hosted-runners, not main."
+    },
+    "FormatPhantom": {
+      "path": "C:/dev/FormatPhantom",
+      "exists": true,
+      "stacks": ["web-site"],
+      "build": "npm run build",
+      "test": "npm test -- --run",
+      "ci": ["ci.yml", "main-heartbeat.yml"],
+      "selfHostedCi": true,
+      "notes": "Web app, not an Adobe plugin: React 19 + Vite 8 + TS 6 on Cloudflare Pages + Functions + Supabase; ci.yml defaults to [self-hosted, linux] unless vars.CI_RUNS_ON is set; main-heartbeat.yml is GitHub-hosted; Node 22 in CI."
+    },
+    "AE-Phantom_Suite": { "path": "C:/dev/AE-Phantom_Suite", "exists": false, "stacks": [], "build": null, "test": null, "ci": [], "selfHostedCi": null, "notes": "Folder not present on this machine." },
+    "JamCrammer": {
+      "path": "C:/dev/JamCrammer",
+      "exists": true,
+      "stacks": ["python-win"],
+      "build": null,
+      "test": "pytest",
+      "ci": [],
+      "selfHostedCi": null,
+      "notes": "PySide6 desktop app, requires-python >=3.11, repo venv at .venv (3.14); gate is ruff check . + mypy + pytest; config/profiles are gitignored machine state."
+    },
+    "RenderDeck": {
+      "path": "C:/dev/RenderDeck",
+      "exists": true,
+      "stacks": ["adobe-extensions"],
+      "build": "yarn build",
+      "test": "yarn test",
+      "ci": [],
+      "selfHostedCi": null,
+      "notes": "After Effects CEP panel on Bolt CEP (vite-cep-plugin 2.2, Vite 6, React 19, TS 5.8); CLAUDE.md says yarn but pnpm-lock.yaml and yarn.lock both exist; AE-side behaviour cannot be verified by a build."
+    },
+    "ComicCaster": {
+      "path": "C:/dev/ComicCaster",
+      "exists": true,
+      "stacks": [],
+      "build": null,
+      "test": null,
+      "ci": [],
+      "selfHostedCi": null,
+      "notes": "No build: numbered PowerShell setup scripts and config templates for a Komga + Tailscale Serve comic server."
+    },
+    "StatPopperLIVE": {
+      "path": "C:/dev/StatPopperLIVE",
+      "exists": true,
+      "stacks": ["web-site", "python-win"],
+      "build": "python tools/build_site.py",
+      "test": "python tools/build_site.py --check && node test/replay.test.js && node test/basketball.test.js && python test/e2e_site.py",
+      "ci": ["check.yml"],
+      "selfHostedCi": false,
+      "notes": "No package.json; site/ and vercel.json are generated by tools/build_site.py and committed, never hand-edited; Vercel serves site/ as-is; CI uses Python 3.12 + Node 20."
+    },
+    "BitRunners": {
+      "path": "C:/dev/BitRunners",
+      "exists": true,
+      "stacks": ["web-site"],
+      "build": "pnpm build",
+      "test": "pnpm test",
+      "ci": ["ci.yml", "deploy-server.yml"],
+      "selfHostedCi": false,
+      "notes": "pnpm 10.33 + Turborepo monorepo (apps/web, apps/server, packages/*), Node >=22, Biome; CI runs lint + typecheck + build but not tests; push to main deploys Cloudflare Pages and Fly."
+    },
+    "BitRunners-Hub": {
+      "path": "C:/dev/BitRunners-Hub",
+      "exists": true,
+      "stacks": ["web-site"],
+      "build": "npm run build",
+      "test": null,
+      "ci": [],
+      "selfHostedCi": null,
+      "notes": "Cloudflare Worker (static assets + Hono API + D1 + KV + cron), Vite 6, React 18, wrangler 4; .dev.vars holds local secrets; npm run deploy is production."
+    },
+    "GoobEntertainmentSite": {
+      "path": "C:/dev/GoobEntertainmentSite",
+      "exists": true,
+      "stacks": ["web-site"],
+      "build": "npm run build",
+      "test": null,
+      "ci": [],
+      "selfHostedCi": null,
+      "notes": "Astro 7 static site served by a Cloudflare Worker (wrangler 4); npm run check (astro check) is the only verification; trailingSlash always, assetsInlineLimit 0 for the CSP."
+    },
+    "XRealMultiview": {
+      "path": "C:/dev/XRealMultiview",
+      "exists": true,
+      "stacks": ["cpp-cmake"],
+      "build": "powershell -ExecutionPolicy Bypass -File scripts/build.ps1",
+      "test": "ctest --preset msvc-debug",
+      "ci": [],
+      "selfHostedCi": null,
+      "notes": "C++20 Win32/D3D app, CMake >=3.28, preset msvc pins Visual Studio 17 2022 (build.ps1 switches to VS 18 2026 when that is what is installed, and runs the doctest suite); GPL-3.0."
+    },
+    "DirtyPlush": {
+      "path": "C:/dev/DirtyPlush",
+      "exists": true,
+      "stacks": ["web-site"],
+      "build": "npm run build",
+      "test": null,
+      "ci": [],
+      "selfHostedCi": null,
+      "notes": "Vite 6 + React 18 + Tailwind 4 single-page app (plain JS) that reads/writes an Obsidian vault folder; no tests or lint."
+    },
+    "MacStudio2": {
+      "path": "C:/dev/MacStudio2",
+      "exists": true,
+      "stacks": [],
+      "build": null,
+      "test": null,
+      "ci": [],
+      "selfHostedCi": null,
+      "notes": "Not code: five STL model files, no manifest."
+    },
+    "SkynetOS": {
+      "path": "C:/dev/SkynetOS",
+      "exists": true,
+      "stacks": ["electron-ts"],
+      "build": "npm run pack",
+      "test": "npm run verify",
+      "ci": ["build.yml"],
+      "selfHostedCi": false,
+      "notes": "Electron 44 + electron-vite 2 + TS 5.9 + PixiJS 8, Node >=22.5 (CI Node 24, windows-latest); npm run build is the full NSIS installer (dist), npm run pack is the fast unpacked exe in release/win-unpacked."
+    }
+  }
+}

@@ -61,7 +61,8 @@ export function FableCores(): React.JSX.Element | null {
     // next poll asks again. Before, the rejection was unhandled and the block showed nothing.
     void window.skynet['models:status']()
       .then((next) => { setStatus(next); setNow(Date.now()); })
-      .catch(() => undefined);
+      // A failed poll keeps the last state on screen and says so; the next poll corrects it.
+      .catch((err: unknown) => setNote(failureLine((err as Error).message, 'COULD NOT READ THE MODEL STATE', `it tries again every ${POLL_MS / 1000} s`)));
   }, []);
 
   // Once on mount, then on the poll only while the window is visible (docs/06 item 22).

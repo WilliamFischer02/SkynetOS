@@ -255,6 +255,14 @@ Until now the board's `closed` was `app.quit()`, so this window lived exactly as
   board and all, and the new copy exits. Any other second launch hands over as before.
 - No channel was added. This window keeps exactly `HOLOGRAM_ALLOWED`, board or no board. Rules:
   docs/07 § JARVIS Voice, the Voice-only row.
+- **With the console (docs/12-CONSOLE.md; the two were built on two machines and merged 2026-11-30,
+  docs/DECISIONS.md).** Where this section and § The tray icon say "the board" as the window that
+  opens, `console.primary` (default true) now puts the console in front and the board hidden behind
+  it. `--voice-only` opens neither. The tray's left click shows the console when there is one, else
+  the board. With the console in front, **JARVIS Voice only** hides the board rather than closing
+  it (the hidden board still acts on sentences, so `actWithoutBoard` is not reached), the console
+  stays, and closing the console quits SkynetOS whether or not this window is open or voice is on:
+  the console's own rule (docs/12-CONSOLE.md § The window), not `shouldQuitOnClose`.
 
 ---
 

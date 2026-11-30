@@ -51,8 +51,14 @@ After Effects yet** — the AE run list is the single biggest lever William has.
 1. **William: the AE run list.** Highest-leverage single action available on any project right now —
    unblocks five plugins' worth of stalled agent work in one sitting.
 2. **William: the 11 BOARD.md decisions**, most answerable with the director's own `Rec:`.
-3. **Propose `ph_ae_phantom_suite` on `root`** (store.repo, same shape as BitRunners/MagicTrainer) the
-   next pass that finds a root slot open.
-4. Once a slot opens, this repo's own `ops/BOARD.md` is the thing worth linking to — it is more
-   current and more detailed than anything a codex file would duplicate; treat it as this project's
-   board of record and re-read it each pass rather than mirroring its contents here.
+3. **`ph_renderdeck` already proposed, on `phantomos` not `root`** (an away-mode pass, 2026-10-30
+   02:46Z): `RenderDeck` turned out to have its own standalone checkout at `C:/dev/RenderDeck`
+   (Phase 0, cloud-built/typechecked/tested, nothing opened in After Effects yet) distinct from the
+   suite monorepo this file describes, and `phantomos` — the AE-Phantom_Suite room itself — had an
+   open slot where `root` does not. Awaiting William's tick/dismiss; this supersedes the old plan
+   to wait for a `root` slot for RenderDeck specifically. The suite's main repo (this file) still has
+   no board presence anywhere and is still waiting on a `root` slot, same blocker as BitRunners/
+   MagicTrainer.
+4. Once a `root` slot opens, this repo's own `ops/BOARD.md` is the thing worth linking to — it is
+   more current and more detailed than anything a codex file would duplicate; treat it as this
+   project's board of record and re-read it each pass rather than mirroring its contents here.

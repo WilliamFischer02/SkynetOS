@@ -2,7 +2,7 @@
 
 You are building SkynetOS: a Windows desktop app that renders an overhead pixel-art motherboard, where every visual component is bound to a real agent, repo, folder, or file on this machine.
 
-Read `docs/01-ARCHITECTURE.md` through `docs/07-SECURITY.md` before writing code. `docs/09-RELEASE.md` is the installed program: where its data lives, and how it updates. They are normative, not suggestions. `docs/08-REMOTE.md` is the design for iPhone remote control (M9): normative for how it must be built, and not yet built. `docs/10-EMAIL.md` is the mail hub (M12). `docs/11-JARVIS-VOICE.md` is JARVIS Voice (M13): the hologram window, speech, voice profiles and desktop control, with its rules in docs/07 § JARVIS Voice.
+Read `docs/01-ARCHITECTURE.md` through `docs/07-SECURITY.md` before writing code. `docs/09-RELEASE.md` is the installed program: where its data lives, and how it updates. They are normative, not suggestions. `docs/08-REMOTE.md` is the design for iPhone remote control (M9): normative for how it must be built, and not yet built. `docs/10-EMAIL.md` is the mail hub (M12). `docs/11-JARVIS-VOICE.md` is JARVIS Voice (M13): the hologram window, speech, voice profiles and desktop control, with its rules in docs/07 § JARVIS Voice. `docs/12-CONSOLE.md` is the console (M14): the window that opens at launch, every agent as a tab in a terminal SkynetOS owns, with its rules in docs/07 § The console.
 
 ---
 
@@ -35,6 +35,7 @@ npm run verify          # typecheck && validate:board && assets:bake && validate
 npm run validate:board  # every board/*.json against schema/board.schema.json
 npm run assets:bake     # vendor sheets + manifest -> assets/atlas/
 npm run validate:assets # pixel purity check on the baked atlas + authored sprites + license trail
+npm run smoke:console   # proof run: the console with one real embedded Claude Code session (docs/12)
 npm run pack            # fast: unpacked release/win-unpacked/SkynetOS.exe, no installer
 npm run release         # bump the version, verify, build the NSIS installer (docs/09-RELEASE.md)
 npm run build           # the same build for the current version (alias of npm run dist)
@@ -54,4 +55,8 @@ npm run build           # the same build for the current version (alias of npm r
 - **`Start-Process -Verb RunAs`** triggers a UAC prompt every launch. Default agent nodes to non-elevated. `elevated: true` is opt-in per node and must be visibly indicated on the sprite.
 - **File watchers on network/OneDrive paths** are unreliable. Fall back to polling with a 5s interval when the path is not on a local fixed disk.
 - **`claude --resume <id>`** is how an agent node reattaches to its prior conversation. Persist the session id per node in `sessions.db`, not in the board JSON.
+- **A session started from under Claude Code** inherits `CLAUDE_CODE_CHILD_SESSION` and then never saves its conversation. Embedded launches scrub it (`childEnv`, packages/shared/agent-state.ts); anything else that spawns `claude` must too.
+- **node-pty gives `undefined`, not `null`, as the exit code of a killed process.** Bound to SQLite it is an uncaught exception in main (2026-11-28, on STOP). Coerce at the edge.
+- **A bracketed paste reaches Claude Code as `<pasted_content>`**, which an agent rightly reads with more suspicion than typed words. The console types a one-line prompt and pastes only what has a newline (`typable`).
+- **An occluded window stops painting**, and `capturePage` then returns its last frame. A smoke run that photographs a second window has to bring it to the front first (services/console-smoke.ts).
 - **PixiJS + non-integer camera position** produces shimmer. Round camera x/y to whole device pixels every frame before render.

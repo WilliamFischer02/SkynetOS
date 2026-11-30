@@ -105,7 +105,7 @@ Four launch modes, chosen per node:
 |---|---|
 | `popout` | `Start-Process wt.exe -ArgumentList "-d <cwd> pwsh -NoExit -Command claude ..."` (Windows Terminal if present, else `pwsh`) |
 | `popout-elevated` | same, `-Verb RunAs`. UAC prompt each time. Opt-in only. |
-| `embedded` | `node-pty` spawn → xterm.js tab inside SkynetOS — **not built**; `node-pty` has no working node-gyp build on this machine and nothing imports it. The chip says so rather than silently opening a popout instead. |
+| `embedded` | `node-pty` spawn → xterm.js tab in the console window. **Built 2026-11-28** (docs/12-CONSOLE.md, `services/agent-pty.ts`). node-pty 1.1.0 runs from its own prebuilt binaries, so no node-gyp build is needed; that this machine "has no working build" was true of compiling it and never of running it. The console always launches embedded, whatever the node's `launch` says. |
 | `headless` | `claude -p --output-format stream-json` for supervision/automation, no UI |
 
 Resume behavior: on first launch, capture the Claude Code session id from the stream-json `system/init` event; store it in `sessions`; subsequent launches use `claude --resume <id>` so a chip always reopens *its* conversation, not a fresh one. Docs: <https://code.claude.com/docs/en/headless>.

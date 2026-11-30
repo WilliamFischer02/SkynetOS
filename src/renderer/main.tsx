@@ -5,6 +5,7 @@ import { App } from './App.js';
 import { AvatarApp } from './ui/AvatarApp.js';
 import { HologramApp } from './ui/HologramApp.js';
 import { ConfirmApp } from './ui/ConfirmApp.js';
+import { ConsoleApp } from './ui/ConsoleApp.js';
 import { installRemoteBridge, isRemotePage } from './remote/shim.js';
 import { RemoteGate } from './remote/RemoteGate.js';
 import './styles.css';
@@ -61,6 +62,23 @@ if (isAvatar || isHologram || isConfirm) {
  */
 const remoteClient = !isAvatar && !isHologram && !isConfirm && isRemotePage() ? installRemoteBridge() : null;
 
+/*
+ * A sixth, at `#console`: the console (src/main/services/console-window.ts, docs/12), the window
+ * that opens at launch. A paired device gets the console too, since 2026-11-28: it is what William
+ * reaches for from a phone. `#board` on a device still gives the board.
+ */
+const wantsBoard = window.location.hash.startsWith('#board');
+const isConsole = window.location.hash.startsWith('#console') || (remoteClient !== null && !wantsBoard);
+if (isConsole) {
+  document.body.classList.add('console-mode');
+  const params = new URLSearchParams(window.location.hash.split('?')[1] ?? '');
+  const ui = Number(params.get('ui')) || 1;
+  const sf = Number(params.get('sf')) || 1;
+  document.documentElement.style.setProperty('--ui-scale', String(Math.min(3, Math.max(1, Math.round(ui)))));
+  // The terminal's text follows the display's real scale, not the chrome's whole-number one.
+  document.documentElement.style.setProperty('--term-scale', String(Math.min(4, Math.max(1, sf))));
+}
+
 // The compact layout (ui/mobile.css): small windows, and any touch-first screen.
 const compactQuery = window.matchMedia('(max-width: 820px), (pointer: coarse)');
 const applyCompact = (): void => { document.documentElement.classList.toggle('compact', compactQuery.matches); };
@@ -69,6 +87,8 @@ compactQuery.addEventListener('change', applyCompact);
 
 createRoot(host).render(
   <StrictMode>
-    {isAvatar ? <AvatarApp /> : isHologram ? <HologramApp /> : isConfirm ? <ConfirmApp /> : remoteClient ? <RemoteGate client={remoteClient}><App /></RemoteGate> : <App />}
+    {isAvatar ? <AvatarApp /> : isHologram ? <HologramApp /> : isConfirm ? <ConfirmApp />
+      : remoteClient ? <RemoteGate client={remoteClient}>{isConsole ? <ConsoleApp /> : <App />}</RemoteGate>
+      : isConsole ? <ConsoleApp /> : <App />}
   </StrictMode>
 );

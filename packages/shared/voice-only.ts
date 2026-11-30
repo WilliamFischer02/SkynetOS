@@ -131,6 +131,12 @@ export function routeWithoutBoard(intent: Intent): NoBoardRoute {
     case 'ambiguous':
       // Edits, wires, rooms, selections, read-backs, and "which one?" between nodes: all the board's.
       return { via: 'say', line: NO_BOARD };
+    case 'console':
+      // The console's agents by voice (docs/12 § JARVIS) are the board window's too: `console:voice`
+      // is refused from anywhere else, and a "tell" puts words into an agent's session, which is
+      // the kind of thing nothing here may reach. Not reached today: main's context without a board
+      // carries no roster (`IntentContext.agents`), so no sentence resolves to this. 2026-11-30 merge.
+      return { via: 'say', line: NO_BOARD };
     case 'view':
       switch (intent.action.type) {
         case 'stop': return { via: 'stop', line: intent.say };

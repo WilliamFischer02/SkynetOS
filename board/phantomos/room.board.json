@@ -313,5 +313,23 @@
       "width": 1,
       "color": "copper-dark"
     }
+  ],
+  "phantoms": [
+    {
+      "id": "ph_renderdeck",
+      "kind": "store.repo",
+      "name": "RenderDeck",
+      "description": "A sellable AE CEP plugin (Lemon Squeezy licensing), sibling to the Phantom Suite agents but its own product: a minimal render-queue panel. Real repo, Phase 0, cloud-built/typechecked/tested, but every AE-side behavior is still \"needs desktop verification\" — nobody has opened it in After Effects yet. Zero board presence; room has capacity.",
+      "pos": {
+        "x": 140,
+        "y": 93
+      },
+      "proposedBy": "U3 JARVIS-PRIME (away)",
+      "proposedAt": "2026-10-30T02:46:08.480Z",
+      "fields": {
+        "path": "C:/dev/RenderDeck",
+        "openWith": "terminal"
+      }
+    }
   ]
 }
