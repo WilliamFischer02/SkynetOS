@@ -11,7 +11,8 @@ import {
   type TurnReport,
   type TurnState
 } from '@shared/turn.js';
-import type { VoiceHeard } from '@shared/voice.js';
+import type { MicKind } from '@shared/turn.js';
+import type { VoiceHeard, VoiceMicState } from '@shared/voice.js';
 import { markTurn, observeTiming } from './turn-timing.js';
 
 /**
@@ -86,8 +87,52 @@ function syncTicker(): void {
   }
 }
 
+/*
+ * When JARVIS last spoke, from the sidecar's own START and DONE/STOPPED (every line reaches the turn,
+ * even one that changes nothing on screen). voice.ts asks before a wake capture, so the pre-roll it
+ * starts with never reaches back into his own voice (`preRollFor`, packages/shared/voice-capture.ts).
+ */
+let speaking = false;
+let spokeAt = 0;
+
+/** How long JARVIS has been silent: 0 while a line plays, Infinity if he has not spoken this run. */
+export function speechQuietMs(now: number = Date.now()): number {
+  if (speaking) return 0;
+  return spokeAt ? Math.max(0, now - spokeAt) : Number.POSITIVE_INFINITY;
+}
+
+/**
+ * The capture window's tracks (`voice:mic`, through voice.ts), as the turn shows them: `open` is
+ * LISTENING, `speech` is HEARING YOU, `closed` ends it. `standby` is the pre-roll ring: its tracks
+ * are open, but no sentence is being heard, so it is shown exactly as `closed` and never lights
+ * anything (docs/07 § Voice). False for a phase it does not know.
+ */
+export function reportMic(phase: VoiceMicState['phase'] | string | undefined, opened: { kind: MicKind; continuation?: boolean; detail?: string } = { kind: 'press' }): boolean {
+  switch (phase) {
+    case 'open':
+      dispatch({ type: 'micOpened', kind: opened.kind, ...(opened.continuation ? { continuation: true } : {}), ...(opened.detail ? { detail: opened.detail } : {}) });
+      return true;
+    case 'speech':
+      dispatch({ type: 'speechStarted' });
+      return true;
+    case 'closed':
+      dispatch({ type: 'micClosed' });
+      return true;
+    case 'standby':
+      if (state.mic !== 'closed') dispatch({ type: 'micClosed' });
+      return true;
+    default:
+      return false;
+  }
+}
+
 /** One event, now. Pushes the new state if it differs, then runs the rules that follow a change. */
 export function dispatch(event: TurnEvent, now: number = Date.now()): TurnState {
+  if (event.type === 'speakStart') speaking = true;
+  else if (event.type === 'speakEnd') {
+    speaking = false;
+    spokeAt = now;
+  }
   const prev = state;
   const next = turnReduce(prev, event, now);
   if (sameTurn(prev, next)) return state;

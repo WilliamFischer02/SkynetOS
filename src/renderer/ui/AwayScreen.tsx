@@ -202,11 +202,14 @@ export function AwayScreen(): React.JSX.Element | null {
 
   useEffect(() => {
     if (!awayBridge()) return;
-    void window.skynet['away:status']().then((s) => setStatus(s, true));
+    // docs/06 item 23: a rejected read used to be unhandled and silent. Say so once; main's pushes
+    // still arrive, so the screen catches up at the next state change.
+    void window.skynet['away:status']().then((s) => setStatus(s, true))
+      .catch((err: unknown) => toast('warn', failureLine((err as Error).message, 'COULD NOT READ AWAY MODE', 'IT UPDATES AT THE NEXT CHANGE')));
     const offState = window.skynet.on('away:state', (s) => setStatus(s));
     const offLog = window.skynet.on('away:log', appendLog);
     return () => { offState(); offLog(); };
-  }, [setStatus, appendLog]);
+  }, [setStatus, appendLog, toast]);
 
   // Shift+Z: sleep now. For trying it without waiting half an hour.
   useEffect(() => {
@@ -236,7 +239,9 @@ export function AwayScreen(): React.JSX.Element | null {
       if (woke || performance.now() - shownAt < 800) return;
       woke = true;
       if (awayBridge()) {
-        void window.skynet['away:wake']().then((s) => setStatus(s));
+        // A wake that fails must not leave the away screen up with no word (docs/06 item 23).
+        void window.skynet['away:wake']().then((s) => setStatus(s))
+          .catch((err: unknown) => { setView('report'); toast('warn', failureLine((err as Error).message, 'COULD NOT WAKE', 'PRESS ESC TO CLOSE THIS SCREEN')); });
       } else {
         setView('report');
       }
@@ -256,7 +261,7 @@ export function AwayScreen(): React.JSX.Element | null {
       window.removeEventListener('wheel', swallow, true);
       window.removeEventListener('pointermove', onMove, true);
     };
-  }, [view, setStatus, setView]);
+  }, [view, setStatus, setView, toast]);
 
   // The report: Space (or Enter, or Esc) returns to the board; every other key stays here.
   useEffect(() => {
@@ -319,14 +324,20 @@ export function AwaySettings(): React.JSX.Element {
   const [minutes, setMinutes] = useState('');
   const [model, setModel] = useState('');
 
+  const [readError, setReadError] = useState<string | null>(null);
   useEffect(() => {
-    if (!status && awayBridge()) void window.skynet['away:status']().then((s) => setStatus(s, true));
+    if (!status && awayBridge()) {
+      void window.skynet['away:status']().then((s) => setStatus(s, true))
+        .catch((err: unknown) => setReadError((err as Error).message || 'NO ANSWER'));
+    }
   }, [status, setStatus]);
   useEffect(() => {
     if (status) { setMinutes(String(status.afterMinutes)); setModel(status.model); }
   }, [status?.afterMinutes, status?.model]); // eslint-disable-line react-hooks/exhaustive-deps
 
   if (!awayBridge()) return <div className="look-note">Restart SkynetOS: away mode arrived after this window opened.</div>;
+  // docs/06 item 23: "Reading…" used to stand forever when the read rejected.
+  if (!status && readError) return <div className="look-note">{failureLine(readError, 'COULD NOT READ AWAY MODE', 'CLOSE AND REOPEN THE PANEL TO TRY AGAIN')}</div>;
   if (!status) return <div className="look-note">Reading…</div>;
 
   const save = async (patch: { mode?: AwayMode; afterMinutes?: number; model?: string }): Promise<void> => {

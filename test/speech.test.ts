@@ -7,7 +7,9 @@ import {
   chooseVoice,
   clampWarmWait,
   isLoopbackUrl,
+  isServerBackend,
   speechRoute,
+  voiceStudioSettings,
   newProfile,
   nextUnrecorded,
   normaliseProfile,
@@ -179,5 +181,26 @@ describe('voice profiles', () => {
     expect(p.server).toBe('http://127.0.0.1:1');
     expect(normaliseProfile('garbage', 'test', 's').lines.length).toBe(40);
     expect(nextUnrecorded(p)?.id).toBe('l02');
+  });
+});
+
+describe('the voicestudio backend (docs/12 § Part A, 2026-11-11)', () => {
+  const vs = { backend: 'voicestudio' as const, warmWaitMs: 120_000 };
+  it('routes like the server backend: waits while up but cold, speaks once warm, falls back when the wait expires', () => {
+    expect(speechRoute({ ...vs, serverUp: true, warm: false, starting: false, waitedMs: 1_000 })).toBe('wait');
+    expect(speechRoute({ ...vs, serverUp: true, warm: true, starting: false, waitedMs: 0 })).toBe('server');
+    expect(speechRoute({ ...vs, serverUp: false, warm: false, starting: false, waitedMs: 5_000 })).toBe('sapi');
+    expect(speechRoute({ ...vs, serverUp: true, warm: false, starting: false, waitedMs: 120_000 })).toBe('sapi');
+  });
+  it('is a server backend; sapi is not', () => {
+    expect(isServerBackend('voicestudio')).toBe(true);
+    expect(isServerBackend('server')).toBe(true);
+    expect(isServerBackend('sapi')).toBe(false);
+    expect(isServerBackend(undefined)).toBe(false);
+  });
+  it('reads speech.voicestudio with defaults and trimming', () => {
+    expect(voiceStudioSettings({})).toEqual({ url: 'http://127.0.0.1:3900', voice: '', engine: '' });
+    expect(voiceStudioSettings({ voicestudio: { voice: ' 4762841b ', engine: 'indextts2' } })).toEqual({ url: 'http://127.0.0.1:3900', voice: '4762841b', engine: 'indextts2' });
+    expect(voiceStudioSettings({ voicestudio: { url: '  ' } }).url).toBe('http://127.0.0.1:3900');
   });
 });

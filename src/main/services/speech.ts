@@ -7,7 +7,9 @@ import {
   chooseVoice,
   clampWarmWait,
   isLoopbackUrl,
+  isServerBackend,
   speechRoute,
+  voiceStudioSettings,
   newProfile,
   normaliseProfile,
   parseSpeechLine,
@@ -23,6 +25,7 @@ import {
   type SpeechState,
   type SpeechStatus,
   type SpeechVia,
+  type SpeechWord,
   type VoiceProfile,
   type VoiceProfileSummary
 } from '@shared/speech.js';
@@ -35,6 +38,7 @@ import { splitFirstSentence } from '@shared/ack.js';
 import { ONE_MOMENT } from '@shared/turn.js';
 import { decodeWav, type DecodedAudio } from '@shared/aiff.js';
 import { LEVEL_FFT, LEVEL_HOP_MS, SILENT_BANDS, analyseTimeline, levelsAt, normaliseTimeline, syntheticLevels, type AudioLevels } from '@shared/speech-levels.js';
+import { wordOnsetsFromLevels } from '@shared/holo-caption.js';
 
 /**
  * JARVIS talks back (docs/11-JARVIS-VOICE.md § Speech), and voice profiles (§ Voice profiles).
@@ -141,6 +145,14 @@ let levelsStartedAt = 0;
 let levelsTimeline: AudioLevels[] | null = null;
 let sapiLevel = 0;
 let sapiWord = 0;
+/**
+ * The Windows line's word boundaries so far, ms from its START on the levels clock, forwarded in
+ * `speech:state` (`words`) for the hologram's word-by-word caption (2026-11-11). A server line's
+ * onsets are estimated from its levels timeline instead (`wordOnsetsFromLevels`), in `pump`.
+ */
+let sapiMarks: SpeechWord[] = [];
+/** A line is at most MAX_SPEECH_CHARS (400), so this is never reached by a real line. */
+const MAX_WORD_MARKS = 200;
 
 function stopLevels(): void {
   if (levelsTimer) { clearInterval(levelsTimer); levelsTimer = null; }
@@ -257,7 +269,25 @@ function refreshModel(): void {
 async function fetchModel(): Promise<string | null> {
   const s = getSettings().speech;
   const profile = s.profile.trim();
-  if (s.backend !== 'server' || !profile || !isLoopbackUrl(s.server)) return null;
+  if (!isServerBackend(s.backend) || !profile) return null;
+  if (s.backend === 'voicestudio') {
+    // VoiceStudio: the engine that speaks is the "model"; the bank is keyed by it as by a checkpoint.
+    const vs = voiceStudioSettings(s);
+    if (!isLoopbackUrl(vs.url)) return null;
+    try {
+      const res = await fetch(`${vs.url.replace(/\/$/, '')}/engines`, { signal: AbortSignal.timeout(3000) });
+      if (!res.ok) { modelByProfile.delete(profile); return null; }
+      const body = (await res.json().catch(() => ({}))) as { active?: unknown };
+      const engine = vs.engine || (typeof body.active === 'string' ? body.active : '');
+      if (!engine) { modelByProfile.delete(profile); return null; }
+      const model = `voicestudio:${engine}:${vs.voice || 'default'}`;
+      modelByProfile.set(profile, model);
+      return model;
+    } catch {
+      return modelByProfile.get(profile) ?? null;
+    }
+  }
+  if (!isLoopbackUrl(s.server)) return null;
   try {
     const res = await fetch(`${s.server.replace(/\/$/, '')}/profile/${encodeURIComponent(profile)}`, { signal: AbortSignal.timeout(3000) });
     if (!res.ok) { modelByProfile.delete(profile); return null; }
@@ -280,7 +310,7 @@ const bankDeps: AckBankDeps = {
   busy: () => speaking || queue.length > 0 || saysInFlight > 0,
   stillWanted: (profile) => {
     const s = getSettings().speech;
-    return s.enabled && s.backend === 'server' && s.profile.trim() === profile && serverUp && warm;
+    return s.enabled && isServerBackend(s.backend) && s.profile.trim() === profile && serverUp && warm;
   }
 };
 
@@ -291,7 +321,7 @@ const bankDeps: AckBankDeps = {
 async function refreshBank(): Promise<void> {
   const s = getSettings().speech;
   const profile = s.profile.trim();
-  if (!s.enabled || s.backend !== 'server' || !profile) return;
+  if (!s.enabled || !isServerBackend(s.backend) || !profile) return;
   const model = await fetchModel();
   if (!model) return;
   try { await buildAckBank(bankDeps, profile, model); } catch (err) { console.warn('[speech] the acknowledgement bank failed:', (err as Error).message); }
@@ -301,7 +331,7 @@ async function refreshBank(): Promise<void> {
 function bankedLine(text: string): string | null {
   const s = getSettings().speech;
   const profile = s.profile.trim();
-  if (s.backend !== 'server' || !profile) return null;
+  if (!isServerBackend(s.backend) || !profile) return null;
   try { return bankedWav(bankDeps, profile, modelByProfile.get(profile) ?? null, text); } catch { return null; }
 }
 
@@ -315,8 +345,14 @@ async function levelsFor(file: string, cacheIt: boolean): Promise<AudioLevels[] 
 
 /** Why the server is down, in William's words when it cannot be started at all, rather than a fetch error. */
 function serverDownWhy(server: string): string {
-  if (serverDown && /^(NO SYNTHESIS|tools\/speech-server)/.test(serverDown)) return serverDown;
+  if (serverDown && /^(NO SYNTHESIS|tools\/speech-server|VOICESTUDIO)/.test(serverDown)) return serverDown;
   return `SERVER NOT RUNNING AT ${server}`;
+}
+
+/** The synthesis endpoint the current server-style backend talks to: ours, or VoiceStudio's. */
+function serverUrl(): string {
+  const s = getSettings().speech;
+  return (s.backend === 'voicestudio' ? voiceStudioSettings(s).url : s.server).replace(/\/$/, '');
 }
 
 export function speechStatus(): SpeechStatus {
@@ -325,13 +361,17 @@ export function speechStatus(): SpeechStatus {
   // (no audio, no microphone) so the window can say which Windows voice would speak.
   if (s.enabled && !child && !fatal) void ensureSidecar();
   const base: SpeechStatus = { enabled: s.enabled, backend: s.backend, available: ready, voice: current, voices: [...voices], speaking, warm: serverUp && warm };
-  if (s.backend === 'server') {
+  if (isServerBackend(s.backend)) {
     base.profile = s.profile;
     const model = modelByProfile.get(s.profile.trim());
-    if (model) base.model = model;
+    if (model) base.model = s.backend === 'voicestudio' ? model.replace(/^voicestudio:/, '').replace(/:[^:]*$/, '') : model;
   }
   if (fatal) return { ...base, error: fatal };
-  if (s.backend === 'server') {
+  if (s.backend === 'voicestudio') {
+    const vs = voiceStudioSettings(s);
+    if (!isLoopbackUrl(vs.url)) return { ...base, error: `VOICESTUDIO MUST BE ON 127.0.0.1 — ${vs.url} IS NOT` };
+    if (serverDown && warming === null) return { ...base, error: `VOICESTUDIO NOT RUNNING AT ${vs.url} — OPEN VOICESTUDIO (SPEAKING WITH WINDOWS' VOICE MEANWHILE)` };
+  } else if (s.backend === 'server') {
     if (!isLoopbackUrl(s.server)) return { ...base, error: `THE SYNTHESIS SERVER MUST BE ON 127.0.0.1 — ${s.server} IS NOT` };
     // While the server is starting or loading its model it is WARMING, not down.
     const starting = serverStarting !== null || warming !== null;
@@ -445,12 +485,14 @@ function onLine(raw: string, mine: number, settle: (ok: boolean, why?: string) =
       return;
     case 'start':
       speakingChars = line.chars || speakingText.length || 1;
-      push({ speaking: true, text: speakingText, progress: 0, level: 1, via: speakingVia });
+      sapiMarks = [];
+      push({ speaking: true, text: speakingText, progress: 0, level: 1, via: speakingVia, words: [] });
       startLevels(null);
       if (speakingVia !== 'recording') lineStarted(speakingText, speakingVia);
       return;
     case 'word':
-      push({ speaking: true, text: speakingText, progress: Math.min(1, (line.position + line.length) / speakingChars), level: 1, via: speakingVia });
+      if (sapiMarks.length < MAX_WORD_MARKS) sapiMarks.push({ at: Math.max(0, Date.now() - levelsStartedAt), position: line.position, length: line.length });
+      push({ speaking: true, text: speakingText, progress: Math.min(1, (line.position + line.length) / speakingChars), level: 1, via: speakingVia, words: sapiMarks.slice() });
       sapiLevel = 1;
       sapiWord++;
       return;
@@ -513,7 +555,9 @@ function pump(): void {
   speakingText = next.text;
   speakingVia = next.via;
   if (next.wav) {
-    push({ speaking: true, text: next.text, progress: 0, level: 1, via: next.via });
+    // Every word's onset, estimated from the timeline before it plays, for the hologram's caption.
+    const words = next.levels && next.via !== 'recording' ? wordOnsetsFromLevels(next.text, next.levels) : undefined;
+    push({ speaking: true, text: next.text, progress: 0, level: 1, via: next.via, ...(words ? { words } : {}) });
     if (!sendToSidecar({ play: next.wav })) { speaking = false; lineEnded(); stopLevels(); push({ speaking: false }); return; }
     // A server line reports nothing until PLAYED: it has started the moment the file is sent.
     if (next.via !== 'recording') lineStarted(next.text, next.via, next.bank === true);
@@ -536,8 +580,55 @@ function pump(): void {
  * One line through the server, as WAV bytes (or null, with `serverDown` saying why). Used by `say`
  * and by the acknowledgement bank's build.
  */
+/**
+ * VoiceStudio (docs/12 § Part A): `POST /generate` as a form, with the VoiceStudio voice and engine
+ * from the settings, answered as a WAV, or as JSON naming where the WAV is. Loopback only; nothing
+ * else about the request leaves this function, and no file is written here.
+ */
+async function synthesiseVoiceStudio(text: string): Promise<Uint8Array | null> {
+  const vs = voiceStudioSettings(getSettings().speech);
+  if (!isLoopbackUrl(vs.url)) { serverDown = 'not loopback'; return null; }
+  const base = vs.url.replace(/\/$/, '');
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), SERVER_TIMEOUT_MS);
+  try {
+    const form = new FormData();
+    form.set('text', text);
+    form.set('effect_preset', 'raw');
+    if (vs.voice) form.set('profile_id', vs.voice);
+    if (vs.engine) form.set('engine', vs.engine);
+    const res = await fetch(`${base}/generate`, { method: 'POST', body: form, signal: controller.signal });
+    if (!res.ok) {
+      const detail = (await res.text().catch(() => '')).slice(0, 160);
+      serverDown = res.status === 403 && /licen[cs]e/i.test(detail) ? 'VOICESTUDIO: ACCEPT THE MODEL LICENCE IN ITS MODEL CATALOGUE' : `answered ${res.status}`;
+      return null;
+    }
+    let bytes: Uint8Array;
+    if ((res.headers.get('content-type') ?? '').includes('audio')) bytes = new Uint8Array(await res.arrayBuffer());
+    else {
+      const body = (await res.json().catch(() => ({}))) as { audio_url?: unknown; url?: unknown; path?: unknown };
+      const where = [body.audio_url, body.url, body.path].find((v): v is string => typeof v === 'string' && v.length > 0);
+      if (!where) { serverDown = 'did not answer with audio'; return null; }
+      const audio = await fetch(where.startsWith('http') ? where : `${base}${where.startsWith('/') ? '' : '/'}${where}`, { signal: controller.signal });
+      if (!audio.ok) { serverDown = `audio answered ${audio.status}`; return null; }
+      bytes = new Uint8Array(await audio.arrayBuffer());
+    }
+    if (bytes.byteLength < 44 || String.fromCharCode(bytes[0]!, bytes[1]!, bytes[2]!, bytes[3]!) !== 'RIFF') { serverDown = 'did not answer with a WAV'; return null; }
+    serverDown = null;
+    serverUp = true;
+    return bytes;
+  } catch (err) {
+    serverDown = (err as Error).message;
+    serverUp = false;
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 async function synthesiseBytes(text: string, profile?: string): Promise<Uint8Array | null> {
   const s = getSettings().speech;
+  if (s.backend === 'voicestudio') return synthesiseVoiceStudio(text);
   if (!isLoopbackUrl(s.server)) { serverDown = 'not loopback'; return null; }
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), SERVER_TIMEOUT_MS);
@@ -616,6 +707,8 @@ function serverPort(): number {
  * from here (that is `npm run speech:install`, William's command, because it downloads).
  */
 export async function startSynthServer(): Promise<boolean> {
+  // VoiceStudio is William's program: opened by him, never started or installed from here.
+  if (getSettings().speech.backend === 'voicestudio') { serverDown = 'VOICESTUDIO NOT RUNNING — OPEN VOICESTUDIO'; return false; }
   if (server && server.exitCode === null) return true;
   if (serverStarting) return serverStarting;
   const py = synthPython();
@@ -657,6 +750,15 @@ function warmServer(): Promise<boolean> {
   if (warm && serverUp) return Promise.resolve(true);
   warming = (async () => {
     try {
+      if (getSettings().speech.backend === 'voicestudio') {
+        // No warm-up route: VoiceStudio loads its engine on the first synthesis, which is the first
+        // bank line, synthesised in the background by `refreshBank` right after this.
+        if (!(await checkServer())) return false;
+        warm = true;
+        console.log('[speech] VoiceStudio answered; its engine loads on the first line');
+        void refreshBank();
+        return true;
+      }
       const res = await fetch(`${getSettings().speech.server.replace(/[/]$/, '')}/warm`, { signal: AbortSignal.timeout(180_000) });
       if (!res.ok) { console.log(`[speech] model warm-up answered ${res.status}`); return false; }
       const body = (await res.json().catch(() => ({}))) as { seconds?: number; device?: string };
@@ -679,7 +781,7 @@ function warmServer(): Promise<boolean> {
  * are set. Nothing is spoken; nothing is installed (a missing venv is only reported).
  */
 export function startSpeechAtBoot(): void {
-  if (getSettings().speech.backend !== 'server') return;
+  if (!isServerBackend(getSettings().speech.backend)) return;
   void (async () => {
     if (await checkServer()) { void warmServer(); return; }
     await startSynthServer();
@@ -693,12 +795,16 @@ function stopSynthServer(): void {
 }
 
 /** Which voice: Windows' own, or a profile through the server. Writes the setting and acts on it. */
-export async function setSpeechBackend(req: { backend: 'sapi' | 'server'; profile?: string }): Promise<SpeechStatus> {
-  const backend = req?.backend === 'server' ? 'server' : 'sapi';
+export async function setSpeechBackend(req: { backend: 'sapi' | 'server' | 'voicestudio'; profile?: string }): Promise<SpeechStatus> {
+  const backend = req?.backend === 'server' ? 'server' : req?.backend === 'voicestudio' ? 'voicestudio' : 'sapi';
   const profile = typeof req?.profile === 'string' ? req.profile.trim() : getSettings().speech.profile;
   const written = writeSpeechBackend(backend, profile);
   if (!written.ok) throw new Error(written.error ?? 'COULD NOT SAVE THE SPEECH SETTING');
-  if (backend === 'server') {
+  // A backend switch is a different server: forget the old one's state before asking the new one.
+  serverUp = false;
+  warm = false;
+  serverDown = null;
+  if (isServerBackend(backend)) {
     if (await checkServer()) { refreshModel(); void warmServer().then((ok) => { if (ok) void refreshBank(); }); }
     else await startSynthServer();
   }
@@ -708,10 +814,12 @@ export async function setSpeechBackend(req: { backend: 'sapi' | 'server'; profil
 /** Is the server up? Cheap, cached in `serverDown`, for the status line. */
 export async function checkServer(): Promise<boolean> {
   const s = getSettings().speech;
-  if (s.backend !== 'server') return false;
-  if (!isLoopbackUrl(s.server)) { serverDown = 'not loopback'; return false; }
+  if (!isServerBackend(s.backend)) return false;
+  const url = serverUrl();
+  if (!isLoopbackUrl(url)) { serverDown = 'not loopback'; return false; }
   try {
-    const res = await fetch(`${s.server.replace(/\/$/, '')}/health`, { signal: AbortSignal.timeout(2000) });
+    const probe = s.backend === 'voicestudio' ? '/.well-known/voicestudio-speech' : '/health';
+    const res = await fetch(`${url}${probe}`, { signal: AbortSignal.timeout(2000) });
     serverDown = res.ok ? null : `answered ${res.status}`;
     serverUp = res.ok;
     if (!res.ok) warm = false;
@@ -807,7 +915,7 @@ async function sayCounted(req: SpeechRequest, text: string): Promise<{ ok: boole
     pump();
     return true;
   };
-  if (s.backend === 'server') {
+  if (isServerBackend(s.backend)) {
     // A banked acknowledgement plays at once, in the profile's voice, with no synthesis at all.
     const banked = bankedLine(text);
     if (banked) {
@@ -830,7 +938,7 @@ async function sayCounted(req: SpeechRequest, text: string): Promise<{ ok: boole
         const file = bankedPart ?? (await synthesiseOnServer(part));
         if (epoch !== speechEpoch) return { ok: true };
         if (!file) {
-          console.log(`[speech] server ${s.server} failed the synthesis (${serverDown}) — speaking with Windows' voice`);
+          console.log(`[speech] server ${serverUrl()} failed the synthesis (${serverDown}) — speaking with Windows' voice`);
           enqueue({ text: parts.slice(i).join(' '), via: 'sapi' });
           return { ok: true };
         }
@@ -840,7 +948,7 @@ async function sayCounted(req: SpeechRequest, text: string): Promise<{ ok: boole
       return { ok: true };
     }
     if (!serverUp && !server && !serverStarting) {
-      console.log(`[speech] server ${s.server} unavailable (${serverDown}) — speaking with Windows' voice`);
+      console.log(`[speech] server ${serverUrl()} unavailable (${serverDown}) — speaking with Windows' voice`);
     }
   }
   enqueue({ text, via: 'sapi' });

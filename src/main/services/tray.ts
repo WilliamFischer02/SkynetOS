@@ -18,11 +18,14 @@ import { setVoiceEnabled } from './voice.js';
  * `desktop:setEnabled`, `app:setAutostart`, `hologram:open`), never `callAsAgent` or
  * `callAsRemote`. The tray is on William's taskbar; only his pointer can press it.
  *
- *   left click   the board, shown, restored and focused
+ *   left click   the board, shown, restored and focused; opened again if it was closed
+ *                (2026-11-11, Voice only: the board can be closed while JARVIS runs)
  *   right click  the menu (packages/shared/tray.ts `trayMenuTemplate`), built fresh each time so
  *                the ticks are the state now rather than the state at start
- *   Quit         `app.quit()`: before-quit, every window closes, will-quit. The same path as
- *                closing the board window (index.ts quits when the board closes).
+ *   JARVIS Voice only
+ *                the JARVIS window forward, then the board closed (index.ts `enterVoiceOnly`)
+ *   Quit         `app.quit()`: before-quit, every window closes, will-quit. Closing the last
+ *                window ends the same way unless voice is on (index.ts, `shouldQuitOnClose`).
  *
  * `tray.minimizeToTray` (settings.json, default false): minimising the board hides it instead, and
  * the tray brings it back. Only while the tray actually exists, so a missing icon can never leave
@@ -30,6 +33,15 @@ import { setVoiceEnabled } from './voice.js';
  */
 
 let tray: Tray | null = null;
+/**
+ * What only index.ts can do: build a board window (its wiring lives there) and switch to Voice
+ * only. Handed in by `initTray`; without them "Open board" shows an existing board and nothing more.
+ */
+export interface TrayHooks {
+  openBoard(): void;
+  voiceOnly(): void;
+}
+let hooks: TrayHooks | null = null;
 /** The Run value, read in the background: a reg.exe query is too slow to hold a click on. */
 let autostart: { supported: boolean; enabled: boolean } | null = null;
 
@@ -65,10 +77,14 @@ function loadIcon(): NativeImage {
   return image;
 }
 
-/** The board: shown if hidden to the tray, restored if minimised, and given focus. */
+/** The board: shown if hidden to the tray, restored if minimised, and given focus; built if closed. */
 export function showBoard(): void {
   const win = boardWindow();
-  if (!win) { console.warn('[tray] there is no board window to show'); return; }
+  if (!win) {
+    if (hooks) hooks.openBoard();
+    else console.warn('[tray] there is no board window to show');
+    return;
+  }
   // Shown first: a board hidden by minimise-to-tray is still minimised underneath, and restore()
   // is what brings it back to its place.
   if (!win.isVisible()) win.show();
@@ -94,6 +110,10 @@ function act(action: TrayAction, checked: boolean): void {
         break;
       case 'openHologram':
         openHologram();
+        break;
+      case 'voiceOnly':
+        if (hooks) hooks.voiceOnly();
+        else console.warn('[tray] JARVIS Voice only is not wired in this copy');
         break;
       case 'toggleVoice':
         // The service's switch: writes `voice.enabled` and starts or hard-mutes, and pushes
@@ -134,8 +154,9 @@ function buildMenu(): Menu {
   return Menu.buildFromTemplate(items);
 }
 
-/** At app ready, after the board window exists. Never throws: a tray that fails is logged. */
-export function initTray(): void {
+/** At app ready. Never throws: a tray that fails is logged. */
+export function initTray(next?: TrayHooks): void {
+  if (next) hooks = next;
   if (tray) return;
   void refreshAutostart();
   try {
@@ -164,6 +185,11 @@ export function attachMinimizeToTray(win: BrowserWindow): void {
     if (!tray || tray.isDestroyed() || !getSettings().tray.minimizeToTray) return;
     win.hide();
   });
+}
+
+/** The icon exists: with voice on, SkynetOS may run on in the tray with no window (index.ts). */
+export function trayUp(): boolean {
+  return tray !== null && !tray.isDestroyed();
 }
 
 /** At will-quit: Windows leaves a dead icon in the tray until hovered unless it is destroyed. */

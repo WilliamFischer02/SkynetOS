@@ -137,6 +137,9 @@ export function DragBadges({ board, artifacts, cameraRef }: DragBadgesProps): Re
               event.preventDefault();
               void window.skynet['drag:startFile'](boardId, node.id).then((result) => {
                 if (!result.ok) toast('warn', failureLine(result.error, 'COULD NOT START THE DRAG', 'open the file from its node instead'));
+              }).catch((err: unknown) => {
+                // The call itself failed (main threw, or the bridge is gone): the same line, the same way out.
+                toast('warn', failureLine((err as Error).message, 'COULD NOT START THE DRAG', 'open the file from its node instead'));
               });
             }}
           >

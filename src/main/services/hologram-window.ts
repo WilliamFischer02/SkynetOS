@@ -19,6 +19,7 @@ import { getSettings, setHologramDesk as writeHologramDesk, setHologramEnabled a
 import { desktopStatus, haltPlan } from './desktop.js';
 import { stopSpeaking } from './speech.js';
 import { setVoiceEnabled } from './voice.js';
+import { prewarmAllClaude } from './headless-claude.js';
 
 /**
  * JARVIS Voice: the hologram window (docs/11-JARVIS-VOICE.md).
@@ -38,6 +39,12 @@ import { setVoiceEnabled } from './voice.js';
  *     `hologram.enabled: false`. Never the computer, never SkynetOS.
  * The OS-level close (Alt+F4) still minimises, as before.
  *
+ * Voice only, since 2026-11-11 (William: "allow the JARVIS Voice program to run independently of
+ * SkynetOS's main board being open"): this window no longer lives and dies with the board. It opens
+ * on its own with `--voice-only` (`showHologram`, which writes no setting), and whether SkynetOS
+ * quits when it closes is index.ts's call (`onHologramClosed`, `shouldQuitOnClose` in
+ * packages/shared/voice-only.ts). Its grant is unchanged: HOLOGRAM_ALLOWED, board or no board.
+ *
  * DESK layout (`hologram:setDesk`): the window moves to monitor one, full work-area height at the
  * right edge, 0.6 wide per tall; off, it goes back to the square bottom-right of the primary
  * display. Monitor numbering is `packages/shared/desktop.ts`'s, read through `desktopStatus()`.
@@ -56,6 +63,20 @@ const SIZE_SAVE_DEBOUNCE_MS = 300;
 
 let win: BrowserWindow | null = null;
 let quitting = false;
+/** A smoke capture (smoke-hologram.ts) owns this window: nothing it does is saved. */
+let smoke = false;
+let quitHooked = false;
+/**
+ * The OS close is minimise until the app is going. Hooked by whichever comes first, `initHologramWindow`
+ * or the first window: since 2026-11-11 the tray, a second `--voice-only` launch or Voice only can
+ * open the window before the deferred `initHologramWindow` has run, and without this a quit would be
+ * stopped by the window minimising itself instead of closing.
+ */
+function hookQuit(): void {
+  if (quitHooked) return;
+  quitHooked = true;
+  app.once('before-quit', () => { quitting = true; });
+}
 let saveTimer: ReturnType<typeof setTimeout> | null = null;
 let sizeTimer: ReturnType<typeof setTimeout> | null = null;
 let sizeMigrated = false;
@@ -71,6 +92,8 @@ const laidOut = (): boolean => desk || split !== null;
 let sceneOff: (() => void) | null = null;
 /** The last scene pushed, replayed to a window that was still loading when it arrived. */
 let lastScene: HoloScene | null = null;
+/** Told when the window has closed for real (not a minimise, not the app quitting): index.ts decides whether to quit. */
+const closedListeners = new Set<() => void>();
 
 function stateFile(): string {
   return join(app.getPath('userData'), 'hologram-window.json');
@@ -117,6 +140,7 @@ function initialBounds(size: HologramSize): { x: number; y: number; width: numbe
 /** The only writer of `hologram.size`: the window's size 300 ms after it last changed, never in DESK. */
 function saveSize(): void {
   sizeTimer = null;
+  if (smoke) return;
   if (!win || win.isDestroyed() || win.isMinimized() || laidOut()) return;
   const b = win.getBounds();
   const next = clampHologramSize({ w: b.width, h: b.height });
@@ -147,6 +171,7 @@ function constrain(target: BrowserWindow, forDesk: { width: number; height: numb
 }
 
 function savePlace(): void {
+  if (smoke) return;
   if (!win || win.isDestroyed() || win.isMinimized() || laidOut()) return;
   const b = win.getBounds();
   try {
@@ -164,6 +189,7 @@ function neutralize(target: BrowserWindow): void {
 }
 
 function create(): BrowserWindow {
+  hookQuit();
   const settings = getSettings();
   const size = savedSize();
   const bounds = initialBounds(size);
@@ -239,7 +265,13 @@ function create(): BrowserWindow {
     const b = created.getBounds();
     resizeTo(stepHologramSize({ w: b.width, h: b.height }, step));
   });
-  created.on('closed', () => { if (win === created) win = null; });
+  created.on('closed', () => {
+    if (win === created) win = null;
+    if (quitting) return;
+    for (const listener of closedListeners) {
+      try { listener(); } catch (err) { console.warn('[hologram] a closed listener threw:', (err as Error).message); }
+    }
+  });
 
   // SKYNET_PERF=1 starts the window with its frame-time readout on (Ctrl+Shift+P toggles it there).
   const hash = `hologram?ui=${ui}&w=${size.w}&h=${size.h}${settings.streamMode ? '&stream=1' : ''}${process.env['SKYNET_PERF'] ? '&perf=1' : ''}`;
@@ -365,12 +397,37 @@ export function openHologram(): HologramStatus {
     if (!written.ok) throw new Error(written.error ?? 'COULD NOT SAVE THE HOLOGRAM SETTING');
   }
   open();
+  // The planner and conversation processes start now, so the first sentence does not pay the CLI start.
+  prewarmAllClaude();
   if (win && !win.isDestroyed()) {
     if (win.isMinimized()) win.restore();
     win.show();
     win.focus();
   }
   return hologramStatus();
+}
+
+/**
+ * Open (or restore) the window WITHOUT writing `hologram.enabled`: `--voice-only` at launch, a second
+ * `--voice-only` launch, and the tray's "JARVIS Voice only". A launch flag changes nothing in
+ * settings.json, so the next ordinary start opens the window only if William switched it on.
+ * `focus` brings it forward (a second launch, the tray); at launch it is shown without focus.
+ */
+export function showHologram(focus: boolean): HologramStatus {
+  open();
+  prewarmAllClaude();
+  if (focus && win && !win.isDestroyed()) {
+    if (win.isMinimized()) win.restore();
+    win.show();
+    win.focus();
+  }
+  return hologramStatus();
+}
+
+/** index.ts: called each time the window closes for real (CLOSE, SHUT DOWN, the switch). */
+export function onHologramClosed(listener: () => void): () => void {
+  closedListeners.add(listener);
+  return () => closedListeners.delete(listener);
 }
 
 export function minimizeHologram(): { ok: boolean } {
@@ -390,7 +447,8 @@ export function closeHologram(): { ok: boolean } {
 /**
  * "Jarvis, shut yourself down": the JARVIS Voice program, never the machine. Microphone off (the
  * hard mute), nothing more said, any desktop plan halted, the window closed and not reopened at the
- * next start. SkynetOS itself is untouched.
+ * next start. SkynetOS itself is untouched while the board is open; with no board open (Voice only)
+ * nothing is left running, so index.ts quits it (`shouldQuitOnClose`).
  */
 export function shutdownHologram(): { ok: boolean } {
   try { haltPlan(); } catch { /* no plan */ }
@@ -437,7 +495,7 @@ export function attachHologramScene(subscribe: (cb: (scene: HoloScene) => void) 
 
 /** At app.whenReady: the window comes up with the app when William has switched it on. */
 export function initHologramWindow(): void {
-  app.once('before-quit', () => { quitting = true; });
+  hookQuit();
   // DESK layout as it was left (hologram.desk); `open()` applies it to the new window.
   desk = getSettings().hologram.desk === true;
   if (getSettings().hologram.enabled) open();
@@ -487,4 +545,27 @@ export function setHologramSplit(bounds: { x: number; y: number; width: number; 
 
 export function hologramSplitActive(): boolean {
   return split !== null;
+}
+
+/* ────────────────────────── smoke capture (src/main/smoke-hologram.ts) ────────────────────────── */
+
+/**
+ * Open the window for a smoke capture and hand it over. Writes nothing: `hologram.enabled` is not
+ * touched, no Claude process is pre-warmed, and the size and place savers are off for the run.
+ * `close()` destroys the window without saving where it was.
+ */
+export function openHologramForSmoke(): { win: BrowserWindow; close: () => void } {
+  smoke = true;
+  open();
+  const target = win;
+  if (!target) throw new Error('the hologram window did not open');
+  return {
+    win: target,
+    close: () => {
+      if (saveTimer) { clearTimeout(saveTimer); saveTimer = null; }
+      if (sizeTimer) { clearTimeout(sizeTimer); sizeTimer = null; }
+      close();
+      smoke = false;
+    }
+  };
 }

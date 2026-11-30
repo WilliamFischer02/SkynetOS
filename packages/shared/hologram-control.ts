@@ -52,7 +52,12 @@ export type HologramControl =
   | { op: 'desk'; on: boolean }
   | { op: 'press'; id: HologramControlId }
   | { op: 'dictate'; on: boolean }
-  | { op: 'train-action'; on: boolean }
+  /**
+   * TRAIN ACTION's light. With `name` (2026-11-12, "teach you to <name>"), main runs the lesson itself:
+   * the recording starts under that name, and the stop (`on: false` while a lesson is on) saves it,
+   * reads it back and asks whether to do it back (services/teach.ts). Without a name, the window's button.
+   */
+  | { op: 'train-action'; on: boolean; name?: string }
   | { op: 'minimise' }
   | { op: 'close' }
   /** Close the window AND stop the microphone and speech. Never the computer. */
@@ -72,7 +77,7 @@ export function describeControl(control: HologramControl): string {
     case 'desk': return `DESK ${control.on ? 'ON' : 'OFF'}`;
     case 'press': return control.id.replace(/^btn-/, '').replace(/-/g, ' ').toUpperCase();
     case 'dictate': return control.on ? 'DICTATING' : 'DICTATION OFF';
-    case 'train-action': return control.on ? 'RECORDING YOUR ACTIONS' : 'RECORDING STOPPED';
+    case 'train-action': return control.on ? (control.name ? `LEARNING ${control.name.toUpperCase()}` : 'RECORDING YOUR ACTIONS') : 'RECORDING STOPPED';
     case 'minimise': return 'MINIMISED';
     case 'close': return 'CLOSING';
     case 'shutdown': return 'SHUTTING DOWN JARVIS VOICE';

@@ -1,11 +1,16 @@
 import { describe, expect, it } from 'vitest';
 import {
+  CAROUSEL_AFTER,
+  CAROUSEL_SIZE,
   DIFF_MAX_LINES,
   MERGE_MS,
   WIRE_MAX_EDGES,
+  carouselPick,
   diffLines,
   folderFrom,
   isBinaryStl,
+  mediaKindOf,
+  mediaLabel,
   paperFrom,
   terminalFrom,
   wireFrom,
@@ -120,5 +125,60 @@ describe('folder', () => {
     const f = folderFrom([...entries, { name: 'zdir', kind: 'folder' }], 'root');
     expect(f.entries[0]).toEqual({ name: 'zdir', kind: 'folder' });
     expect(f.entries).toHaveLength(60);
+  });
+});
+
+describe('media (2026-11-11)', () => {
+  it('knows an image, a model and a video, a video also by its extension while the atlas files it as other', () => {
+    expect(mediaKindOf({ kind: 'image', name: 'a.png' })).toBe('image');
+    expect(mediaKindOf({ kind: 'model', name: 'a.obj' })).toBe('model');
+    expect(mediaKindOf({ kind: 'video', name: 'a.mp4' })).toBe('video');
+    expect(mediaKindOf({ kind: 'other', name: 'clip.MP4' })).toBe('video');
+    expect(mediaKindOf({ kind: 'other', path: 'C:\\clips\\take 2.webm', name: 'x' })).toBe('video');
+  });
+
+  it('is nothing for documents, code, folders, programs, or a TypeScript file', () => {
+    expect(mediaKindOf({ kind: 'doc', name: 'a.mp4' })).toBeNull();
+    expect(mediaKindOf({ kind: 'code', name: 'a.ts' })).toBeNull();
+    expect(mediaKindOf({ kind: 'other', name: 'index.ts' })).toBeNull();
+    expect(mediaKindOf({ kind: 'other', name: 'Makefile' })).toBeNull();
+    expect(mediaKindOf({ kind: 'folder', name: 'videos' })).toBeNull();
+  });
+
+  it('labels from the name alone', () => {
+    expect(mediaLabel('image', 'shot.PNG')).toBe('IMAGE · PNG');
+    expect(mediaLabel('model', 'noext')).toBe('MODEL');
+  });
+});
+
+describe('the program carousel (2026-11-11)', () => {
+  const catalogue = ['Firefox', 'Notepad', 'Blender', 'Audacity', 'Calculator', 'Discord', 'Excel', 'GIMP', 'Krita', 'OBS Studio', 'Paint', 'Steam', 'Word', 'Zoom'];
+
+  it('shows the target among its alphabetical neighbours, CAROUSEL_AFTER from the end', () => {
+    const pick = carouselPick(catalogue, 'Notepad');
+    expect(pick.names).toHaveLength(CAROUSEL_SIZE);
+    expect(pick.names[pick.target]).toBe('Notepad');
+    expect(pick.target).toBe(CAROUSEL_SIZE - 1 - CAROUSEL_AFTER);
+    const sorted = [...catalogue].sort((a, b) => a.toLowerCase().localeCompare(b.toLowerCase()));
+    const at = sorted.indexOf('Notepad');
+    expect(pick.names[pick.target - 1]).toBe(sorted[at - 1]);
+    expect(pick.names[pick.target + 1]).toBe(sorted[at + 1]);
+  });
+
+  it('wraps round the alphabet like a carousel, and never repeats a name', () => {
+    const pick = carouselPick(catalogue, 'Audacity');
+    expect(pick.names[pick.target]).toBe('Audacity');
+    expect(new Set(pick.names.map((n) => n.toLowerCase())).size).toBe(pick.names.length);
+    expect(pick.names[pick.target - 1]).toBe('Zoom');
+  });
+
+  it('copes with a tiny catalogue, duplicates, and a target the catalogue lacks', () => {
+    expect(carouselPick([], 'Firefox')).toEqual({ names: ['Firefox'], target: 0 });
+    const dup = carouselPick(['firefox', 'Firefox ', 'notepad'], 'Firefox');
+    expect(dup.names).toHaveLength(2);
+    expect(dup.names[dup.target]?.toLowerCase()).toBe('firefox');
+    const missing = carouselPick(catalogue, 'Inkscape');
+    expect(missing.names[missing.target]).toBe('Inkscape');
+    expect(carouselPick(catalogue, '   ')).toEqual({ names: [], target: -1 });
   });
 });

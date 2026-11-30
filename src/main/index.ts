@@ -17,17 +17,18 @@ import { onSessionsChanged, restoreSessions, sweepSessions } from './services/se
 import { onServicesChanged, stopAllServices, sweepServices } from './services/service-runner.js';
 import { onFileChanged, stopWatching } from './services/watchers.js';
 import { closeAllChatWindows } from './services/chat-window.js';
-import { setBoardWindow } from './services/main-window.js';
+import { boardWindow, setBoardWindow } from './services/main-window.js';
 import { startScheduler, stopScheduler } from './services/scheduler.js';
 import { startScheduleFeed, stopScheduleFeed } from './services/schedule-feed.js';
 import { onUpdateStatus, startUpdater, stopUpdater, updateStatus } from './services/updater.js';
-import { claimSingleInstance } from './services/instance.js';
+import { claimSingleInstance, onVoiceOnlyLaunch } from './services/instance.js';
 import { singleInstanceApplies } from '@shared/boot.js';
+import { hasVoiceOnlyFlag, shouldQuitOnClose, stayReason, type AppWindow, type CloseState } from '@shared/voice-only.js';
 import type { EventName } from '@shared/ipc.js';
 import { onAwayLog, onAwayState, startPresence, stopPresence } from './services/presence.js';
 import { ensureAvatarFolder, stopAvatarWatchers } from './services/avatar-frames.js';
 import { closeAllFaces, initAvatarWindows } from './services/avatar-window.js';
-import { attachHologramScene, closeHologramWindow, hologramWindow, initHologramWindow, sendToHologram } from './services/hologram-window.js';
+import { attachHologramScene, closeHologramWindow, hologramWindow, initHologramWindow, onHologramClosed, sendToHologram, showHologram } from './services/hologram-window.js';
 import { say, setSpeechHandlers, startSpeechAtBoot, stopSpeaking, whenSpeechIdle } from './services/speech.js';
 import { setTurnEffects, setTurnHandlers } from './services/turn.js';
 import { setTurnTimingFile } from './services/turn-timing.js';
@@ -41,15 +42,25 @@ import { loadWindowState, trackWindowState } from './services/window-state.js';
 import { watchWindowChanges } from './services/window-controls.js';
 import { denyAllPermissions } from './services/permissions.js';
 import { installVisionProtocol, registerVisionScheme, restoreVision, setVisionHandlers, stopVision } from './services/vision.js';
-import { restoreVoice, setVoiceHandlers, stopVoice } from './services/voice.js';
-import { attachMinimizeToTray, destroyTray, initTray } from './services/tray.js';
+import { restoreVoice, setVoiceHandlers, stopVoice, voiceStatus } from './services/voice.js';
+import { attachMinimizeToTray, destroyTray, initTray, trayUp } from './services/tray.js';
+import { actWithoutBoard } from './services/voice-only.js';
+import { clearBoardContext } from './services/board-context.js';
 
 /*
  * One SkynetOS at a time, newest wins: a copy started while another runs asks it to close and
  * takes over. Claimed here, at load, because the lock must be taken before any window exists. A
  * smoke run is exempt, so it never closes the copy William is using. See services/instance.ts.
  */
-const instanceClaim: Promise<boolean> = singleInstanceApplies(process.env) ? claimSingleInstance() : Promise.resolve(true);
+/*
+ * JARVIS Voice alone (docs/11 § The window → Voice only; William, 2026-11-11: "allow the JARVIS Voice
+ * program to run independently of SkynetOS's main board being open"). `--voice-only` on the
+ * executable, or `npm run voice` in dev, starts the hologram, the tray, voice, speech and the desktop
+ * helper and NO board window. Never in a smoke capture, which drives the board. A second copy
+ * started this way asks the running one to open JARVIS instead of replacing it (services/instance.ts).
+ */
+const voiceOnlyLaunch = hasVoiceOnlyFlag(process.argv) && !process.env['SKYNET_SMOKE_DIR'];
+const instanceClaim: Promise<boolean> = singleInstanceApplies(process.env) ? claimSingleInstance({ voiceOnly: voiceOnlyLaunch }) : Promise.resolve(true);
 
 const isDev = !app.isPackaged;
 
@@ -343,6 +354,12 @@ async function runSmokeCapture(win: BrowserWindow, outDir: string): Promise<void
         face.win.close();
       } catch (err) {
         console.log(`[smoke] face preview FAILED: ${(err as Error).message}`);
+      }
+
+      // The JARVIS window in every turn state (smoke-hologram.ts). SKYNET_SMOKE_HOLOGRAM=0 skips it.
+      if (process.env['SKYNET_SMOKE_HOLOGRAM'] !== '0') {
+        const { captureHologramStates } = await import('./smoke-hologram.js');
+        await captureHologramStates(outDir);
       }
 
       /*
@@ -1689,6 +1706,43 @@ async function runSmokeCapture(win: BrowserWindow, outDir: string): Promise<void
   }
 }
 
+/*
+ * When does SkynetOS quit? (2026-11-11, docs/11 § Voice only.) Until now the board's `closed` called
+ * `app.quit()`, so JARVIS lived exactly as long as the board. Now a window closing quits the app only
+ * if nothing else keeps it up: the other window (board or JARVIS), or voice listening in the tray
+ * (`shouldQuitOnClose`, packages/shared/voice-only.ts, test/voice-only.test.ts). The tray's Quit is
+ * still `app.quit()`, and the hologram's shutdown switches voice off before its window closes, so
+ * with no board open it ends here too.
+ */
+let appQuitting = false;
+app.on('before-quit', () => { appQuitting = true; });
+
+function closeState(closing: AppWindow | null): CloseState {
+  // Voice that cannot be read counts as off: the safe answer is to quit, never to run on unseen.
+  let voiceOn = false;
+  try {
+    const voice = voiceStatus();
+    voiceOn = voice.enabled && voice.phase !== 'off' && voice.phase !== 'unavailable';
+  } catch (err) {
+    console.warn('[app] could not read the voice state:', (err as Error).message);
+  }
+  return { closing, boardOpen: boardWindow() !== undefined, hologramOpen: hologramWindow() !== undefined, voiceOn, trayUp: trayUp() };
+}
+
+/** Quit if that was the last thing keeping SkynetOS up. True when it is quitting. */
+function quitIfNothingLeft(closing: AppWindow | null): boolean {
+  if (appQuitting) return true;
+  const what = closing === 'board' ? 'the board' : closing === 'hologram' ? 'the JARVIS window' : 'the last window';
+  const state = closeState(closing);
+  if (!shouldQuitOnClose(state)) {
+    console.log(`[app] ${what} closed; SkynetOS stays up: ${stayReason(state)}`);
+    return false;
+  }
+  console.log(`[app] ${what} closed and nothing else keeps SkynetOS up — quitting`);
+  app.quit();
+  return true;
+}
+
 app.whenReady().then(async () => {
   // A copy that could not take over from a running one starts nothing, and goes.
   if (!(await instanceClaim)) { app.exit(0); return; }
@@ -1774,46 +1828,100 @@ app.whenReady().then(async () => {
   if (mcpConfig) console.log(`[mcp] skynet tools configured at ${mcpConfig}`);
   bootMark('control+mcp');
 
-  const win = createWindow();
-  bootMark('window-created');
   /*
-   * The tray icon (services/tray.ts, M13.5): a second home for the board and the JARVIS window.
-   * Not during a smoke capture, which runs beside William's own copy and would put a second icon
-   * beside his. Closing the board quits, the same `app.quit()` as the tray's Quit: without this, a
-   * hologram minimised by its own close (or any hidden window) kept `window-all-closed` from ever
-   * firing, and SkynetOS ran on with no board.
+   * The board window, now and whenever the tray asks for one again (2026-11-11, Voice only: it can
+   * be closed while JARVIS runs, and "Open board" builds a new one). Every push below goes through
+   * `toBoard`, which finds the board window that exists NOW, never the first one by reference.
    */
-  if (!process.env['SKYNET_SMOKE_DIR']) {
-    initTray();
-    attachMinimizeToTray(win);
+  const toBoard = (channel: EventName, payload: unknown): void => {
+    const board = boardWindow();
+    if (board) board.webContents.send(channel, payload);
+  };
+  /** Manual control drives the board: no board, no cameras. True while they wait for a board. */
+  let visionWaiting = false;
+  const wireBoard = (board: BrowserWindow): void => {
+    if (!process.env['SKYNET_SMOKE_DIR']) attachMinimizeToTray(board);
+    /*
+     * Closing the board used to be `app.quit()` outright (and before that, a hologram minimised by
+     * its own close kept `window-all-closed` from firing, so SkynetOS ran on with no board). Now it
+     * quits only if nothing else keeps SkynetOS up (`quitIfNothingLeft` above). Staying up, the
+     * cameras close until a board opens again.
+     */
+    board.on('closed', () => {
+      if (quitIfNothingLeft('board')) return;
+      stopVision();
+      visionWaiting = true;
+      // The conversation's BOARD block described what was on screen; nothing is now.
+      clearBoardContext();
+    });
+  };
+  const openBoard = (): BrowserWindow => {
+    const existing = boardWindow();
+    if (existing) {
+      if (!existing.isVisible()) existing.show();
+      if (existing.isMinimized()) existing.restore();
+      existing.focus();
+      return existing;
+    }
+    const created = createWindow();
+    wireBoard(created);
+    if (visionWaiting) { visionWaiting = false; restoreVision(); }
+    return created;
+  };
+  /** The tray's "JARVIS Voice only": JARVIS forward FIRST, so closing the board leaves a window up. */
+  const enterVoiceOnly = (): void => {
+    showHologram(true);
+    boardWindow()?.close();
+  };
+  // Whether a closed JARVIS window was the last thing keeping SkynetOS up (its CLOSE, its SHUT DOWN).
+  onHologramClosed(() => { quitIfNothingLeft('hologram'); });
+  // A second copy started `--voice-only` opens JARVIS here and goes (services/instance.ts).
+  onVoiceOnlyLaunch(() => { showHologram(true); });
+
+  /*
+   * The tray icon (services/tray.ts, M13.5): a second home for the board and the JARVIS window, and
+   * since 2026-11-11 the way back to either when both are closed and voice runs on. Not during a
+   * smoke capture, which runs beside William's own copy and would put a second icon beside his.
+   */
+  if (!process.env['SKYNET_SMOKE_DIR']) initTray({ openBoard: () => { openBoard(); }, voiceOnly: enterVoiceOnly });
+
+  const win = voiceOnlyLaunch ? undefined : openBoard();
+  if (win) {
+    bootMark('window-created');
+    win.once('ready-to-show', () => bootMark('ready-to-show'));
+    win.webContents.once('did-start-loading', () => bootMark('did-start-loading'));
+    win.webContents.once('dom-ready', () => bootMark('dom-ready'));
+    win.webContents.once('did-fail-load', (_e, code, desc) => console.warn(`[boot] renderer failed to load: ${code} ${desc}`));
+    win.webContents.once('did-finish-load', () => { bootMark('did-finish-load'); setImmediate(runDeferred); });
+  } else {
+    // Voice only: JARVIS is the first window, whatever `hologram.enabled` says (nothing is written),
+    // and the deferred batch waits for it to load the way it waits for the board.
+    console.log('[app] voice only: JARVIS Voice without the board (docs/11 § Voice only)');
+    initHologramWindow();
+    showHologram(false);
+    hologramWindow()?.webContents.once('did-finish-load', () => setImmediate(runDeferred));
   }
-  win.on('closed', () => app.quit());
-  win.once('ready-to-show', () => bootMark('ready-to-show'));
-  win.webContents.once('did-start-loading', () => bootMark('did-start-loading'));
-  win.webContents.once('dom-ready', () => bootMark('dom-ready'));
-  win.webContents.once('did-fail-load', (_e, code, desc) => console.warn(`[boot] renderer failed to load: ${code} ${desc}`));
-  win.webContents.once('did-finish-load', () => { bootMark('did-finish-load'); setImmediate(runDeferred); });
   // A page served by the vite dev server takes about 6 s to load; the fallback must not beat it.
   setTimeout(runDeferred, 8000).unref?.();
 
   // Push live session and service state to the renderer. The dock must not have to poll.
   // Every push also goes to connected remote devices (a no-op while remote is off).
   onSessionsChanged((sessions) => {
-    if (!win.isDestroyed()) win.webContents.send('sessions:changed', sessions);
+    toBoard('sessions:changed', sessions);
     remoteBroadcast('sessions:changed', sessions);
   });
   onServicesChanged((services) => {
-    if (!win.isDestroyed()) win.webContents.send('services:changed', services);
+    toBoard('services:changed', services);
     remoteBroadcast('services:changed', services);
   });
   onFileChanged((event) => {
-    if (!win.isDestroyed()) win.webContents.send('files:changed', event);
+    toBoard('files:changed', event);
     remoteBroadcast('files:changed', event);
   });
 
   // The avatar's frames folder changed: the board redraws any logo that shows the avatar's face.
   void import('./services/avatar-frames.js').then(({ onAvatarChanged }) => {
-    onAvatarChanged((name) => { if (!win.isDestroyed()) win.webContents.send('avatar:changed', { name }); remoteBroadcast('avatar:changed', { name }); });
+    onAvatarChanged((name) => { toBoard('avatar:changed', { name }); remoteBroadcast('avatar:changed', { name }); });
   });
 
   /*
@@ -1827,18 +1935,19 @@ app.whenReady().then(async () => {
    * a hand in front of this desk's cameras is driving THIS screen.
    */
   setVisionHandlers({
-    onEvent: (event) => { if (!win.isDestroyed()) win.webContents.send('gesture:event', event); },
-    onStatus: (status) => { if (!win.isDestroyed()) win.webContents.send('gesture:state', status); }
+    onEvent: (event) => { toBoard('gesture:event', event); },
+    onStatus: (status) => { toBoard('gesture:state', status); }
   });
   // Manual control comes back on if it was on when the app closed, as remote does.
-  if (!process.env['SKYNET_SMOKE_DIR']) deferred.push({ name: 'vision', run: () => restoreVision() });
+  // Not without a board (Voice only): the cameras wait for one, and openBoard restores them then.
+  if (!process.env['SKYNET_SMOKE_DIR']) deferred.push({ name: 'vision', run: () => { if (boardWindow()) restoreVision(); else visionWaiting = true; } });
   /*
    * Voice, speech and desktop events go to the board AND to the JARVIS Voice window
    * (services/hologram-window.ts), which is a view over the same three streams (docs/11). The
    * board still does the acting; the hologram only shows it.
    */
   const toBoardAndHologram = (channel: EventName, payload: unknown): void => {
-    if (!win.isDestroyed()) win.webContents.send(channel, payload);
+    toBoard(channel, payload);
     const holo = hologramWindow();
     if (holo) holo.webContents.send(channel, payload);
   };
@@ -1866,7 +1975,11 @@ app.whenReady().then(async () => {
    */
   setTurnHandlers({
     onState: (state) => toBoardAndHologram('turn:state', state),
-    onSentence: (heard) => toBoardAndHologram('voice:heard', heard)
+    // With no board window to act on it (Voice only), main acts on it: services/voice-only.ts.
+    onSentence: (heard) => {
+      toBoardAndHologram('voice:heard', heard);
+      if (!boardWindow()) void actWithoutBoard(heard);
+    }
   });
   // Where each turn's time went, one JSON line per turn (services/turn-timing.ts; docs/11).
   setTurnTimingFile(join(app.getPath('userData'), 'turn-timing.jsonl'));
@@ -1881,8 +1994,8 @@ app.whenReady().then(async () => {
   // Voice, like manual control, comes back on only if it was on when the app closed.
   if (!process.env['SKYNET_SMOKE_DIR']) deferred.push({ name: 'voice', run: () => restoreVoice() });
 
-  onAwayState((status) => { if (!win.isDestroyed()) win.webContents.send('away:state', status); remoteBroadcast('away:state', status); });
-  onAwayLog((event) => { if (!win.isDestroyed()) win.webContents.send('away:log', event); remoteBroadcast('away:log', event); });
+  onAwayState((status) => { toBoard('away:state', status); remoteBroadcast('away:state', status); });
+  onAwayLog((event) => { toBoard('away:log', event); remoteBroadcast('away:log', event); });
   if (!process.env['SKYNET_SMOKE_DIR']) deferred.push({ name: 'presence', run: () => startPresence() });
 
   // A detached popout terminal can be closed in ways that never reach our 'exit' handler, so the
@@ -1906,7 +2019,7 @@ app.whenReady().then(async () => {
    * Program updates: an installed copy only, and never during a smoke run. Pushed to the board
    * window alone, not to remote devices: a phone can do nothing about an update (docs/07).
    */
-  onUpdateStatus(() => { if (!win.isDestroyed()) win.webContents.send('update:state', updateStatus()); });
+  onUpdateStatus(() => { toBoard('update:state', updateStatus()); });
   if (!process.env['SKYNET_SMOKE_DIR']) deferred.push({ name: 'updater', run: () => { void startUpdater(); } });
 
   /*
@@ -1917,7 +2030,7 @@ app.whenReady().then(async () => {
   ensureAvatarFolder();
   if (!process.env['SKYNET_SMOKE_DIR']) deferred.push({ name: 'faces', run: () => initAvatarWindows() });
   // The JARVIS Voice window, when William has switched it on (docs/11). Not during a smoke capture.
-  if (!process.env['SKYNET_SMOKE_DIR']) deferred.push({ name: 'hologram', run: () => initHologramWindow() });
+  if (!process.env['SKYNET_SMOKE_DIR'] && !voiceOnlyLaunch) deferred.push({ name: 'hologram', run: () => initHologramWindow() });
 
   /*
    * Head -> Prime. A message the Face flagged with `run:` starts a real session on the Hands node.
@@ -1939,7 +2052,7 @@ app.whenReady().then(async () => {
         const what = `"${result.subject}" (${result.file})`;
         if (result.ok) console.log(`[mail] autonomous run started on ${result.nodeId}: ${what}`);
         else console.warn(`[mail] did not run ${what}: ${result.error}`);
-        if (!win.isDestroyed()) win.webContents.send('mail:dispatched', result);
+        toBoard('mail:dispatched', result);
         remoteBroadcast('mail:dispatched', result);
       }
     });
@@ -1982,7 +2095,7 @@ app.whenReady().then(async () => {
   });
 
   const smokeDir = process.env['SKYNET_SMOKE_DIR'];
-  if (smokeDir) {
+  if (smokeDir && win) {
     // Renderer console output goes to the renderer's own devtools, which a headless capture run
     // never opens. Forwarding the lines we care about is how the smoke log can show that the
     // router actually re-ran after a node moved, rather than asserting that it must have.
@@ -2003,11 +2116,13 @@ app.whenReady().then(async () => {
   }
 
   app.on('activate', () => {
-    if (BrowserWindow.getAllWindows().length === 0) createWindow();
+    if (BrowserWindow.getAllWindows().length === 0) openBoard();
   });
 
-  // Nothing in this app has any business loading remote code into the main window.
-  win.webContents.session.webRequest.onBeforeRequest({ urls: ['http://*/*', 'https://*/*'] }, (details, cb) => {
+  // Nothing in this app has any business loading remote code into the main window. The board and
+  // the JARVIS window share the default session (neither has a partition), so this covers both, and
+  // is set whether or not a board is open (Voice only).
+  session.defaultSession.webRequest.onBeforeRequest({ urls: ['http://*/*', 'https://*/*'] }, (details, cb) => {
     const devServer = process.env['ELECTRON_RENDERER_URL'];
     if (isDev && devServer && details.url.startsWith(devServer)) return cb({});
     console.warn(`[security] blocked remote request from the main window: ${details.url}`);
@@ -2016,5 +2131,6 @@ app.whenReady().then(async () => {
 });
 
 app.on('window-all-closed', () => {
-  if (process.platform !== 'darwin') app.quit();
+  // Every window has gone: quit, unless voice is listening in the tray (`shouldQuitOnClose`).
+  if (process.platform !== 'darwin') quitIfNothingLeft(null);
 });

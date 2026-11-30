@@ -3,6 +3,7 @@ import { extensionOf, type PromptFileInfo } from '@shared/prompt.js';
 import { nextQuote, type QuoteStats } from '@shared/quotes.js';
 import { useBoardStore } from '../store/useBoardStore.js';
 import { Icon } from './Icon.js';
+import { useVisibleInterval } from './useVisibleInterval.js';
 import type { VoiceMoment } from '@shared/voice.js';
 import { turnOneLine, type TurnState } from '@shared/turn.js';
 
@@ -89,10 +90,9 @@ export function JarvisDock(): React.JSX.Element {
     setQuote((previous) => nextQuote(new Date().getHours(), statsRef.current, previous));
   }, []);
 
-  useEffect(() => {
-    const timer = setInterval(() => cycle(false), ROTATE_MS);
-    return () => clearInterval(timer);
-  }, [cycle]);
+  // Only while the window is visible (docs/06 item 22), and not the instant it is shown again: a
+  // line that changed under the eye as the window came back would read as a reaction to it.
+  useVisibleInterval(() => cycle(false), ROTATE_MS, { runOnVisible: false });
 
   // Typed on a character at a time, then the interval stops: nothing ticks while a line is at rest.
   useEffect(() => {

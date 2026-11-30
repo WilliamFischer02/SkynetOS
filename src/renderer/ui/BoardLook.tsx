@@ -93,6 +93,9 @@ export function BoardLook({ onClose }: { onClose: () => void }): React.JSX.Eleme
       setTileNote(result.ok
         ? { ok: true, text: `Square. Tiles at ${result.width} px${result.width === TILE_MAX_PX ? ' (reduced to the largest tile)' : ''}.` }
         : { ok: false, text: `${result.error}. The room's own substrate is shown instead.` });
+    }).catch((err: unknown) => {
+      // A read that rejects (main threw) gets the same line as a read that says no (docs/06 item 23).
+      if (live) setTileNote({ ok: false, text: `${(err as Error).message || 'Could not read the tile'}. The room's own substrate is shown instead.` });
     });
     return () => { live = false; };
   }, [boardId, saved.tileImage]);

@@ -36,13 +36,13 @@ function byLabel(items: TrayMenuItem[], label: string): Labelled {
 describe('the tray menu', () => {
   it('lists the items in order, with two separators', () => {
     const shape = trayMenuTemplate(ALL_OFF).map((i) => (i.type === 'separator' ? '---' : i.label));
-    expect(shape).toEqual(['Open board', 'JARVIS Voice', 'Voice', 'Desk control', '---', 'Start with Windows', '---', 'Quit']);
+    expect(shape).toEqual(['Open board', 'JARVIS Voice', 'JARVIS Voice only', 'Voice', 'Desk control', '---', 'Start with Windows', '---', 'Quit']);
   });
 
   it('makes the three switches checkboxes and the rest plain items', () => {
     const items = trayMenuTemplate(ALL_OFF);
     for (const label of ['Voice', 'Desk control', 'Start with Windows']) expect(byLabel(items, label).type).toBe('checkbox');
-    for (const label of ['Open board', 'JARVIS Voice', 'Quit']) expect(byLabel(items, label).type).toBe('normal');
+    for (const label of ['Open board', 'JARVIS Voice', 'JARVIS Voice only', 'Quit']) expect(byLabel(items, label).type).toBe('normal');
   });
 
   it('ticks each switch from its own state and no other', () => {
@@ -57,7 +57,7 @@ describe('the tray menu', () => {
 
   it('maps each item to its action', () => {
     const ids = trayMenuTemplate(ALL_OFF).flatMap((i) => (i.type === 'separator' ? [] : [i.id]));
-    expect(ids).toEqual(['openBoard', 'openHologram', 'toggleVoice', 'toggleDesktop', 'toggleAutostart', 'quit']);
+    expect(ids).toEqual(['openBoard', 'openHologram', 'voiceOnly', 'toggleVoice', 'toggleDesktop', 'toggleAutostart', 'quit']);
   });
 
   it('greys Start with Windows while its state is unread or unsupported, so a click never guesses', () => {

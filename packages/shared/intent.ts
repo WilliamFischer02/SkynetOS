@@ -24,7 +24,24 @@
 import type { BoardEdge, BoardNode, EdgeKind } from './types.js';
 import { EDGE_KINDS } from './types.js';
 import type { Actor, CommandRequest } from './commands.js';
-import { parseDesktopCommand, parseReachCommand, type AppEntry, type DesktopPlan, type DictateTargetRequest, type HologramSplitRequest } from './desktop.js';
+import {
+  CATALOGUE_ACT,
+  browserFor,
+  catalogueLabel,
+  catalogueStep,
+  matchApp,
+  matchCatalogue,
+  parseDesktopCommand,
+  parseOpenRequest,
+  parseReachCommand,
+  severalClauses,
+  siteCatalogue,
+  type AppEntry,
+  type CatalogueEntry,
+  type DesktopPlan,
+  type DictateTargetRequest,
+  type HologramSplitRequest
+} from './desktop.js';
 import {
   VOICE_DELETION,
   VOICE_DELETION_REFUSAL,
@@ -42,6 +59,8 @@ import {
   type RoomTarget
 } from './board-voice.js';
 import type { HologramControl, HologramControlId, HologramDropdown, HologramPanel } from './hologram-control.js';
+import { pageOrNode } from './phrasebook.js';
+import { teachStartLine } from './teach.js';
 
 /** What the resolver is allowed to know: one room, and what is selected in it. */
 export interface IntentContext {
@@ -58,6 +77,13 @@ export interface IntentContext {
    */
   apps?: readonly AppEntry[];
   monitors?: number;
+  /**
+   * 2026-11-11 (docs/11 § Desktop control → Bookmarks by voice): the merged catalogue, the named
+   * sites and William's bookmarks (`mergeCatalogue`, from services/bookmarks.ts). Absent: the named
+   * sites only, and a sentence that names a browser or says "bookmark" is handed to main, which
+   * holds the bookmarks, instead of to a board node.
+   */
+  catalogue?: readonly CatalogueEntry[];
   /**
    * 2026-09-27, the board by voice (packages/shared/board-voice.ts): every node on every board,
    * from the renderer's cached index. Absent means this room only, as before.
@@ -106,15 +132,15 @@ export type Intent =
   | { kind: 'command'; request: CommandRequest; say: string }
   /** Destructive. Needs a human's yes in this exchange; the request carries no approval. */
   | { kind: 'confirm'; request: CommandRequest; say: string; because: string }
-  /** Renderer only. */
-  | { kind: 'view'; action: ViewAction; say: string }
+  /** Renderer only. `confidence` (0..1, 2026-11-11): how well the words named the node, when one was named. */
+  | { kind: 'view'; action: ViewAction; say: string; confidence?: number }
   /**
    * The desktop, not the board: open a program on a monitor, place a window, open a site. Runs
    * through `desktop:run` (user-only), which refuses unless William has switched desktop control
    * on. Made only when the words name a program in the catalogue or a known site, so a board node
    * called the same thing as nothing installed still opens as a node.
    */
-  | { kind: 'desktop'; plan: DesktopPlan; say: string }
+  | { kind: 'desktop'; plan: DesktopPlan; say: string; confidence?: number }
   /**
    * A control in the JARVIS Voice window, by voice: a panel, a dropdown, a switch, a button. Sent
    * through the user-only `hologram:control`; the renderer presses the control with that id
@@ -131,7 +157,7 @@ export type Intent =
    * inspect or zoom to a node, a rename or a note READ BACK before it lands, or the "go" / "no"
    * that answers a read-back. Never destructive: `boardWrite` builds no DESTRUCTIVE command.
    */
-  | { kind: 'board'; op: BoardOp; say: string }
+  | { kind: 'board'; op: BoardOp; say: string; confidence?: number }
   /** 2026-09-27: aim dictation at a window, press Enter there, or stop (`dictate:setTarget`). */
   | { kind: 'dictate'; request: DictateTargetRequest; say: string }
   /** 2026-09-27: a chip's terminal left on monitor one, JARVIS beside it (`hologram:split`). */
@@ -226,7 +252,7 @@ function countOf(text: string | undefined): number | undefined {
  * or "stocker". So this scores on tokens rather than characters, ignores filler, and knows a
  * designator when it hears one.
  */
-export function scoreNode(phrase: string, node: BoardNode): number {
+export function scoreNode(phrase: string, node: Pick<BoardNode, 'name' | 'designator' | 'id' | 'tags'>): number {
   const query = words(phrase).filter((w) => !FILLER.has(w));
   if (!query.length) return 0;
   const nameWords = words(node.name).filter((w) => !FILLER.has(w));
@@ -307,6 +333,83 @@ const MANUAL_OFF: RegExp[] = [
 
 const nameOf = (node: BoardNode): string => (node.designator ? `${node.designator} ${node.name}` : node.name);
 
+/**
+ * How sure the resolver is of an intent, 0..1 (2026-11-11, docs/11 § Desktop control → The ask).
+ * A path that scored its match says so (`confidence`: a node's `scoreNode`, a bookmark's
+ * `scoreCatalogue`, over 100); a fixed phrase of the grammar is certain; an ambiguity is a coin
+ * toss; a sentence not understood is nothing.
+ */
+export function intentConfidence(intent: Intent): number {
+  if ('confidence' in intent && typeof intent.confidence === 'number') return Math.max(0, Math.min(1, intent.confidence));
+  if (intent.kind === 'unknown') return intent.understood ? 0.5 : 0;
+  if (intent.kind === 'ambiguous') return 0.5;
+  return 1;
+}
+
+/*
+ * ── Bookmarks and named sites by voice (2026-11-11; docs/11 § Desktop control) ─────────────────
+ *
+ * docs/12 Part C, fact 3: "open my stream manager in firefox" opened a board node, because the
+ * board's own "open" matched a node by one shared word before any rule knew the sentence named a
+ * browser. So, before the desktop and board rules:
+ *
+ *   - a sentence that names a browser ("in firefox", "in my browser"), says "bookmark", or names a
+ *     bookmark folder is the browser's and NEVER a board node's. With the bookmark in
+ *     `ctx.catalogue` it is a `url` plan; without (the renderer may not hold the bookmarks) it is
+ *     handed to main as `plannable`, where services/phrasebook.ts reads the catalogue, opens it,
+ *     or asks which one;
+ *   - a sentence that names a bookmark and nothing else ("open stream manager") opens the bookmark
+ *     when it fits clearly better than any node here; a node that fits clearly better keeps it; a
+ *     tie is handed to main, which asks ("Which one: the Stream Manager bookmark, or the
+ *     Streamerbot node?") and remembers the answer (packages/shared/phrasebook.ts);
+ *   - a program of that name, and the named sites, keep the rule they always had (parseDesktopCommand).
+ */
+function catalogueIntent(text: string, heard: string, ctx: IntentContext): Intent | null {
+  const apps = ctx.apps ?? [];
+  const catalogue = ctx.catalogue?.length ? ctx.catalogue : siteCatalogue();
+  const req = parseOpenRequest(text, { apps, catalogue });
+  if (!req || req.saysNode) return null;
+  const explicit = req.browserNamed || req.saysBookmark || !!req.folder;
+  // "go to", "take me to" and "show me" are the board's (rooms, the inspector) unless a browser or a bookmark is meant.
+  if (!explicit && /^(?:go to|take me to|show me|show)$/.test(req.verb)) return null;
+  const toMain = (say: string): Intent => ({ kind: 'unknown', say, heard, understood: true, plannable: true });
+  const missing = `I do not have a bookmark called "${req.thing}".`;
+  // With no Start Menu catalogue no sentence becomes a desktop plan here (IntentContext.apps); main decides.
+  if (!apps.length) return explicit ? toMain(missing) : null;
+  if (req.browserNamed && !req.browser && req.browserWord && !/browser$/.test(req.browserWord)) {
+    return unknown(heard, `${req.browserWord.replace(/\b[a-z]/g, (c) => c.toUpperCase())} is not in the Start Menu.`, true);
+  }
+  const hits = matchCatalogue(req.thing, catalogue, req.folder ? { folder: req.folder } : {});
+  const best = hits[0];
+  // "open stream manager and discord on two" is several requests: parseDesktopCommand's, below.
+  if (severalClauses(req.thing) && (!best || best.score < CATALOGUE_ACT)) return null;
+  if (!best) return explicit ? toMain(missing) : null;
+  if (!explicit) {
+    // The named sites and a program of that name keep the rule they always had (below).
+    if (best.entry.source === 'site') return null;
+    if (matchApp(req.thing, apps)) return null;
+    const node = matchNode(req.thing, ctx);
+    const nodeScore = node.node || node.candidates.length ? node.score : 0;
+    const weighed = pageOrNode(best.score, nodeScore);
+    if (weighed === 'node') return null;
+    // A loose match: the board's "open" goes on (another board's node, else the planner, whose prompt lists bookmark names).
+    if (best.score < CATALOGUE_ACT) return null;
+    if (weighed === 'ask' || hits.length > 1) {
+      return toMain(`Which one: ${catalogueLabel(best.entry)}, or something on the board?`);
+    }
+  } else if (hits.length > 1 || best.score < CATALOGUE_ACT) {
+    // Two bookmarks by that name, or a loose match: main asks which, and remembers.
+    return toMain(`Which one: ${hits.slice(0, 3).map((h) => catalogueLabel(h.entry, true)).join(', or ')}?`);
+  }
+  const step = catalogueStep(best.entry, req.browser ?? browserFor(best.entry, apps), req.monitor);
+  return {
+    kind: 'desktop',
+    plan: { source: ctx.actor === 'user' ? 'typed' : 'voice', heard, steps: [step] },
+    say: 'On it.',
+    confidence: best.score / 100
+  };
+}
+
 const unknown = (heard: string, say: string, understood = true): Intent => ({ kind: 'unknown', say, heard, understood });
 
 /*
@@ -385,7 +488,7 @@ export function sayForControl(control: HologramControl): string {
       return words[control.id] ?? `${control.id.replace(/^btn-/, '').replace(/-/g, ' ')}.`;
     }
     case 'dictate': return control.on ? 'Dictating. Speak, and I will type.' : 'Dictation off.';
-    case 'train-action': return control.on ? 'Watching. Show me.' : 'Recording stopped. Name it, or discard it.';
+    case 'train-action': return control.on ? (control.name ? teachStartLine(control.name) : 'Watching. Show me.') : 'Recording stopped. Name it, or discard it.';
     case 'minimise': return 'Minimised.';
     case 'close': return 'Closing.';
     case 'shutdown': return 'Shutting down. Goodnight, sir.';
@@ -417,11 +520,22 @@ function hologramIntent(text: string, heard: string): Intent | null {
     return hologram({ op: 'dictate', on: false });
   }
 
+  // ── teach by voice (2026-11-12; docs/11 § Teach by voice): a lesson with a name ───────────
+  // "teach you to set up the stream", "i want to teach you how to export", "watch me open obs",
+  // "learn this as morning setup". The name is what he will say later ("do the morning setup").
+  {
+    const lesson = /^(?:(?:i (?:want|would like|d like) to |let me |can i |i ll |i will )?teach you (?:how )?(?:to )?|learn (?:how )?to |(?:i ll |i will |let me )?show you how to |watch me (?:as i |while i )?|learn this as |remember this as )(.+?)(?: (?:now|please))?$/.exec(text);
+    if (lesson) {
+      const name = lesson[1]!.trim().replace(/^(?:how to |to )/, '');
+      if (name && !/^(?:it|this|that|something|anything|things|stuff|do it|do this|do that|closely|carefully|now|work|go)$/.test(name)) return hologram({ op: 'train-action', on: true, name });
+    }
+  }
   // ── train action: watch what William does ────────────────────────────────────────────────
   if (/^(?:train (?:an? |the )?actions?|train me|watch (?:what i do|me|this|closely)|start watching|record (?:my |an? |this |the )?actions?|record what i do|learn (?:this|an? action|what i do)|action training)$/.test(text)) {
     return hologram({ op: 'train-action', on: true });
   }
-  if (/^(?:stop watching|stop recording(?: (?:my |the )?actions?)?|stop (?:the )?training|end (?:the )?(?:action|recording)|done watching|that s the action|finish (?:the )?action|action done)$/.test(text)) {
+  // The lesson's own end ("that's it", "I'm done") is here too: main answers "I am not recording" when nothing is.
+  if (/^(?:stop watching|stop recording(?: (?:my |the )?actions?)?|stop (?:the )?training|end (?:the )?(?:action|recording)|done watching|that s the action|finish (?:the )?action|action done|that s it|that s it(?: for now)?|i m done|i am done|done teaching|that s how (?:you|i|it s) (?:do it|done)|lesson over|end (?:of )?(?:the )?lesson)$/.test(text)) {
     return hologram({ op: 'train-action', on: false });
   }
   if (/^(?:save (?:the |that |this )?action|keep (?:the |that |this )?action|save it|save that|remember (?:that|this|it))$/.test(text)) {
@@ -730,10 +844,14 @@ export function resolveIntent(heard: string, ctx: IntentContext): Intent {
     return { kind: 'desktop', plan: { ...reach.plan, source: ctx.actor === 'user' ? 'typed' : 'voice' }, say: 'On it.' };
   }
 
+  // ── 2026-11-11: a bookmark or a named site; "in firefox" is never a board node ─────────────
+  const page = catalogueIntent(text, heard, ctx);
+  if (page) return page;
+
   // ── the desktop: a program, a site, a monitor (docs/11) ──────────────────────────────────
   // Before the board's own move/open rules, and only when a catalogue program or a site is named.
   if (ctx.apps?.length) {
-    const plan = parseDesktopCommand(text, { apps: ctx.apps, monitors: ctx.monitors ?? 1 });
+    const plan = parseDesktopCommand(text, { apps: ctx.apps, monitors: ctx.monitors ?? 1, ...(ctx.catalogue?.length ? { catalogue: ctx.catalogue } : {}) });
     if (plan) return { kind: 'desktop', plan: { ...plan, heard, source: ctx.actor === 'user' ? 'typed' : 'voice' }, say: 'On it.' };
   }
 
@@ -883,7 +1001,7 @@ export function resolveIntent(heard: string, ctx: IntentContext): Intent {
     if (target.candidates.length) return ambiguous(target.candidates);
     if (!target.node && ctx.boards?.length) return nodeOp('select', select[1]!, ctx, heard);
     if (!target.node) return unknown(heard, `I do not see anything here called "${select[1]}".`);
-    return { kind: 'view', action: { type: 'select', nodeId: target.node.id }, say: `${nameOf(target.node)}.` };
+    return { kind: 'view', action: { type: 'select', nodeId: target.node.id }, say: `${nameOf(target.node)}.`, confidence: target.score / 100 };
   }
 
   /*
@@ -904,7 +1022,7 @@ export function resolveIntent(heard: string, ctx: IntentContext): Intent {
       if (far.hit) return { kind: 'board', op: { type: 'open', hit: far.hit }, say: `Opening ${hitName(far.hit)} in ${far.hit.room}.` };
     }
     if (!target.node) return { kind: 'unknown', say: `I do not see anything here called "${open[1]}".`, heard, understood: true, plannable: true };
-    return { kind: 'view', action: { type: 'open', nodeId: target.node.id }, say: `Opening ${nameOf(target.node)}.` };
+    return { kind: 'view', action: { type: 'open', nodeId: target.node.id }, say: `Opening ${nameOf(target.node)}.`, confidence: target.score / 100 };
   }
 
   return unknown(heard, `I did not understand "${text}".`, false);

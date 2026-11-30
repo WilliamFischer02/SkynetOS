@@ -75,3 +75,16 @@ describe('useVoiceAction: the toggle reads as what a press will do', () => {
     expect(useVoiceAction(status(), null)).toEqual({ backend: 'server', label: 'USE A PROFILE' });
   });
 });
+
+describe('the voicestudio backend label (2026-11-11)', () => {
+  it('names VoiceStudio, the SkynetOS profile and the engine, and says when it is down', () => {
+    expect(voiceLabel(status({ backend: 'voicestudio', profile: 'jarvis', warm: false }))).toBe('VOICESTUDIO jarvis · WARMING');
+    expect(voiceLabel(status({ backend: 'voicestudio', profile: 'jarvis', warm: true }))).toBe('VOICESTUDIO jarvis · READY');
+    expect(voiceLabel(status({ backend: 'voicestudio', profile: 'jarvis', warm: true, model: 'omnivoice' }))).toBe('VOICESTUDIO jarvis · READY (omnivoice)');
+    expect(voiceLabel(status({ backend: 'voicestudio', profile: 'jarvis', warm: true, error: 'VOICESTUDIO NOT RUNNING' }))).toBe('VOICESTUDIO jarvis · UNAVAILABLE — WINDOWS VOICE · Microsoft David Desktop');
+    expect(voiceLabel(status({ backend: 'voicestudio', profile: 'jarvis', warm: true }), 'sapi')).toBe('WINDOWS VOICE · Microsoft David Desktop — VOICESTUDIO jarvis NOT READY');
+  });
+  it('offers Windows\' voice while VoiceStudio speaks the chosen profile', () => {
+    expect(useVoiceAction(status({ backend: 'voicestudio', profile: 'jarvis' }), 'jarvis')).toEqual({ backend: 'sapi', label: 'USE WINDOWS VOICE' });
+  });
+});

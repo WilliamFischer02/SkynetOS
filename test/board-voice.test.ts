@@ -15,6 +15,7 @@ import {
   type BoardHit
 } from '../packages/shared/board-voice.js';
 import { resolveIntent, scoreNode, type Intent, type IntentContext } from '../packages/shared/intent.js';
+import { mergeCatalogue } from '../packages/shared/desktop.js';
 
 /*
  * The board by voice across every room (docs/11 § Reaching into windows, the board, and a
@@ -259,5 +260,23 @@ describe('dictation into a window and the split, as intents', () => {
     expect(resolveIntent('take dictation', ctx())).toMatchObject({ kind: 'hologram', control: { op: 'dictate', on: true } });
     expect(resolveIntent('send', ctx())).toMatchObject({ kind: 'hologram', control: { op: 'press', id: 'btn-send' } });
     expect(resolveIntent('transcribe this', ctx())).toMatchObject({ kind: 'hologram', control: { op: 'dictate', on: true } });
+  });
+});
+
+describe('the board by voice beside the bookmarks (2026-11-11, docs/11 § Desktop control)', () => {
+  const apps = [{ name: 'Firefox', path: 'C:/sm/Firefox.lnk', source: 'startmenu' as const }];
+  const catalogue = mergeCatalogue([
+    { name: 'TIMESERVED NOTES', url: 'https://notes.example.com/timeserved', source: 'firefox', folder: 'WORK' },
+    { name: 'Story outline', url: 'https://docs.example.com/story', source: 'firefox', folder: 'WORK' }
+  ]);
+
+  it('a node on another board by its whole name stays the board\'s; "in firefox" makes it the bookmark', () => {
+    expect(op(resolveIntent('open timeserved jar', atRoot({ apps, catalogue })))).toMatchObject({ type: 'open', hit: { node: { id: 's_timeserved' } } });
+    const page = resolveIntent('open timeserved notes in firefox', atRoot({ apps, catalogue }));
+    expect(page.kind === 'desktop' && page.plan.steps[0]).toMatchObject({ kind: 'url', url: 'https://notes.example.com/timeserved', browser: 'Firefox' });
+  });
+
+  it('a room by name is still a room', () => {
+    expect(resolveIntent('go to the story room', atRoot({ apps, catalogue }))).toMatchObject({ kind: 'view', action: { type: 'descend', nodeId: 'r_story' } });
   });
 });

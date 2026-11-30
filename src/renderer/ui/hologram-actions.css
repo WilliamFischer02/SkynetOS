@@ -1,0 +1,412 @@
+/*
+ * JARVIS acting it out (2026-11-11): the action layer over the globe (src/renderer/hologram/actions.ts).
+ * The carousel of programs, the typing box, the image / video / model holograms, and the centre's
+ * ghost and brackets. hologram.css's rule holds, amended for motion as docs/02 was for the board's
+ * zoom: no filter and no blur anywhere; flat palette colours with hard edges; every moving value is
+ * set from script at whole device pixels; an icon is scaled nearest-neighbour by a whole number at
+ * rest. Opacity and transform are the only things that animate.
+ *
+ * The chrome (later on 2026-11-11): every colour, face, tracking and duration here is a token from
+ * the top of hologram.css (`.holo-fx` lives inside `.holo-root`), so the overlays read as the same
+ * system as the bar, the strip and the caption: the same field and raised surface, the same
+ * 2-pixel accent (a head's left edge, a locked card's foot, as the strip's edge and a switch that is
+ * on), the same tracked display labels. Sizes and positions are unchanged: actions.ts lays the
+ * carousel out against them (a card 40 px wide on a 48 px pitch, x --holo-scale).
+ */
+
+.holo-fx {
+  position: absolute;
+  overflow: hidden;
+  pointer-events: none;
+  contain: layout paint;
+  --fx-ink: var(--c-ink, #48c8f0);
+  --fx-dim: var(--c-line, #12466e);
+  --fx-bright: var(--c-bright, #b8f4ff);
+  --fx-bg: var(--c-bg, #04090f);
+  --fx-raise: var(--c-raise, #0b1e36);
+  --fx-p: var(--p, 1px);
+  --fx-f: var(--type-label, 11px);
+  --fx-track: var(--track-label, 1px);
+  --fx-accent: var(--accent, 2px);
+  font-family: var(--font-display, "Departure Mono", ui-monospace, monospace);
+}
+.holo-fx > * { position: absolute; box-sizing: border-box; }
+.holo-fx .failed,
+.holo-fx-type.failed,
+.holo-fx-carousel.failed { --fx-ink: var(--amber-4, #f0be46); --fx-dim: var(--amber-2, #6e4412); --fx-bright: var(--amber-5, #ffe9b8); --fx-raise: var(--amber-1, #3a2208); }
+
+/* ── the corner brackets the reticle, the ghost and the arriving panel share ── */
+.holo-fx-corner {
+  position: absolute;
+  width: calc(8 * var(--fx-p));
+  height: calc(8 * var(--fx-p));
+  border: 0 solid var(--fx-bright);
+}
+.holo-fx-corner.tl { left: 0; top: 0; border-left-width: calc(2 * var(--fx-p)); border-top-width: calc(2 * var(--fx-p)); }
+.holo-fx-corner.tr { right: 0; top: 0; border-right-width: calc(2 * var(--fx-p)); border-top-width: calc(2 * var(--fx-p)); }
+.holo-fx-corner.bl { left: 0; bottom: 0; border-left-width: calc(2 * var(--fx-p)); border-bottom-width: calc(2 * var(--fx-p)); }
+.holo-fx-corner.br { right: 0; bottom: 0; border-right-width: calc(2 * var(--fx-p)); border-bottom-width: calc(2 * var(--fx-p)); }
+
+/* ── the program carousel ── */
+.holo-fx-carousel {
+  z-index: 5;
+  left: 0;
+  right: 0;
+  top: calc(50% - 26 * var(--fx-p));
+  height: calc(100 * var(--fx-p));
+  opacity: 0;
+  transform-origin: 50% calc(26 * var(--fx-p));
+  will-change: opacity, transform;
+}
+.holo-fx-band {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: calc(-30 * var(--fx-p));
+  height: calc(126 * var(--fx-p));
+  background: var(--fx-bg);
+  box-shadow: inset 0 var(--fx-p) 0 0 var(--fx-dim), inset 0 calc(-1 * var(--fx-p)) 0 0 var(--fx-dim);
+  opacity: 0.78;
+}
+.holo-fx-rail {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: calc(26 * var(--fx-p));
+  height: var(--fx-p);
+  background: var(--fx-dim);
+}
+.holo-fx-strip {
+  position: absolute;
+  left: 0;
+  top: 0;
+  height: calc(52 * var(--fx-p));
+  will-change: transform;
+}
+.holo-fx-card {
+  position: absolute;
+  top: 0;
+  width: calc(40 * var(--fx-p));
+  height: calc(52 * var(--fx-p));
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: calc(2 * var(--fx-p));
+  padding-top: calc(3 * var(--fx-p));
+  border: var(--fx-p) solid var(--fx-dim);
+  background: var(--fx-bg);
+  transform-origin: 50% 50%;
+  will-change: transform, opacity;
+}
+.holo-fx-card.target { border-color: var(--fx-ink); }
+.holo-fx-carousel.locked .holo-fx-card.target {
+  border-color: var(--fx-bright);
+  background: var(--fx-raise);
+  /* The accent of a switch that is on (hologram.css): this is the one it chose. */
+  box-shadow: inset 0 calc(-1 * var(--fx-accent)) 0 0 var(--fx-bright);
+}
+.holo-fx-icon {
+  display: block;
+  flex: 0 0 auto;
+  width: calc(32 * var(--fx-p));
+  height: calc(32 * var(--fx-p));
+  image-rendering: pixelated;
+}
+.holo-fx-glyph {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  border: var(--fx-p) solid var(--fx-dim);
+  color: var(--fx-ink);
+  font-size: var(--fx-f);
+}
+.holo-fx-card-name {
+  width: 100%;
+  padding: 0 var(--fx-p);
+  box-sizing: border-box;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: clip;
+  text-align: center;
+  color: var(--fx-ink);
+  font-size: var(--fx-f);
+  line-height: calc(13 * var(--fx-p));
+}
+.holo-fx-carousel.locked .holo-fx-card.target .holo-fx-card-name { color: var(--fx-bright); }
+.holo-fx-reticle {
+  position: absolute;
+  left: calc(50% - 24 * var(--fx-p));
+  top: calc(-2 * var(--fx-p));
+  width: calc(48 * var(--fx-p));
+  height: calc(56 * var(--fx-p));
+  transform-origin: 50% 50%;
+  will-change: transform;
+}
+.holo-fx-reticle .holo-fx-corner { border-color: var(--fx-ink); }
+.holo-fx-carousel.locked .holo-fx-reticle .holo-fx-corner { border-color: var(--fx-bright); animation: holo-fx-lock var(--dur-flash, 600ms) var(--ease-step, steps(1)) infinite; }
+@keyframes holo-fx-lock { 50% { border-color: var(--fx-ink); } }
+.holo-fx-label {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: calc(84 * var(--fx-p));
+  text-align: center;
+  white-space: nowrap;
+  overflow: hidden;
+  color: var(--fx-bright);
+  font-size: var(--fx-f);
+  line-height: calc(13 * var(--fx-p));
+  letter-spacing: var(--fx-track);
+}
+
+/* ── the typing box ── */
+.holo-fx-type {
+  z-index: 6;
+  left: 10%;
+  right: 10%;
+  top: 68%;
+  opacity: 0;
+  will-change: opacity, transform;
+}
+.holo-fx-type-head {
+  display: flex;
+  justify-content: space-between;
+  padding: 0 calc(3 * var(--fx-p)) 0 calc(var(--fx-accent) + 3 * var(--fx-p));
+  background: var(--fx-dim);
+  box-shadow: inset var(--fx-accent) 0 0 0 var(--fx-bright);
+  color: var(--fx-bright);
+  font-size: var(--fx-f);
+  line-height: calc(13 * var(--fx-p));
+  letter-spacing: var(--fx-track);
+}
+.holo-fx-type-box {
+  position: relative;
+  height: calc(58 * var(--fx-p));
+  overflow: hidden;
+  box-sizing: border-box;
+  padding: calc(3 * var(--fx-p)) calc(4 * var(--fx-p));
+  border: var(--fx-p) solid var(--fx-ink);
+  border-top: 0;
+  background: var(--fx-bg);
+}
+.holo-fx-type-text {
+  position: relative;
+  color: var(--fx-ink);
+  font-size: var(--fx-f);
+  line-height: calc(13 * var(--fx-p));
+  white-space: pre-wrap;
+  will-change: transform;
+}
+.holo-fx-w { display: inline-block; white-space: nowrap; }
+.holo-fx-c {
+  display: inline-block;
+  opacity: 0;
+  transform: translate3d(0, calc(3 * var(--fx-p)), 0);
+  transition: opacity var(--dur-fast, 120ms) var(--ease-out, ease-out), transform var(--dur-fast, 120ms) var(--ease-out, ease-out);
+}
+.holo-fx-c.on { opacity: 1; transform: none; }
+.holo-fx-c.hot { color: var(--fx-bright); }
+.holo-fx-caret {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: calc(6 * var(--fx-p));
+  height: calc(11 * var(--fx-p));
+  background: var(--fx-bright);
+  animation: holo-fx-blink var(--dur-blink, 1000ms) var(--ease-step, steps(1)) infinite;
+  will-change: transform;
+}
+@keyframes holo-fx-blink { 50% { opacity: 0; } }
+.holo-fx-type-scan {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 0;
+  height: 100%;
+  border-top: var(--fx-p) solid var(--fx-bright);
+  opacity: 0.18;
+  animation: holo-fx-scan var(--dur-scan, 1800ms) linear infinite;
+}
+@keyframes holo-fx-scan { from { transform: translateY(-5%); } to { transform: translateY(100%); } }
+
+/* ── media: the picture card, the strip of frames, the orbit ── */
+.holo-fx-media {
+  z-index: 3;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border: var(--fx-p) solid var(--fx-ink);
+  background: var(--fx-bg);
+  opacity: 0;
+  transform-origin: 50% 50%;
+  will-change: opacity, transform;
+}
+.holo-fx-media-head,
+.holo-fx-media-name {
+  flex: 0 0 auto;
+  padding: 0 calc(3 * var(--fx-p));
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-size: var(--fx-f);
+  line-height: calc(13 * var(--fx-p));
+}
+.holo-fx-media-head {
+  padding-left: calc(var(--fx-accent) + 3 * var(--fx-p));
+  background: var(--fx-dim);
+  box-shadow: inset var(--fx-accent) 0 0 0 var(--fx-bright);
+  color: var(--fx-bright);
+  letter-spacing: var(--fx-track);
+}
+.holo-fx-media-name { color: var(--fx-ink); letter-spacing: var(--fx-track); }
+.holo-fx-media-body {
+  position: relative;
+  flex: 1 1 auto;
+  margin: calc(4 * var(--fx-p)) calc(8 * var(--fx-p));
+  overflow: hidden;
+  border: var(--fx-p) solid var(--fx-ink);
+  background: var(--fx-raise);
+}
+.holo-fx-layer { position: absolute; will-change: transform; }
+.holo-fx-sky {
+  inset: calc(-8 * var(--fx-p));
+  background:
+    repeating-linear-gradient(90deg, transparent 0 calc(11 * var(--fx-p)), var(--fx-dim) calc(11 * var(--fx-p)) calc(12 * var(--fx-p))),
+    repeating-linear-gradient(0deg, transparent 0 calc(11 * var(--fx-p)), var(--fx-dim) calc(11 * var(--fx-p)) calc(12 * var(--fx-p)));
+}
+.holo-fx-sun {
+  right: calc(18 * var(--fx-p));
+  top: calc(8 * var(--fx-p));
+  width: calc(18 * var(--fx-p));
+  height: calc(18 * var(--fx-p));
+  border-radius: 50%;
+  background: var(--fx-bright);
+}
+.holo-fx-hill { bottom: calc(-2 * var(--fx-p)); clip-path: polygon(0 100%, 50% 0, 100% 100%); }
+.holo-fx-hill.back { left: calc(-4 * var(--fx-p)); width: 66%; height: 72%; background: var(--fx-dim); }
+.holo-fx-hill.front { right: calc(-10 * var(--fx-p)); width: 60%; height: 54%; background: var(--fx-ink); }
+.holo-fx-pic-icon {
+  left: calc(6 * var(--fx-p));
+  top: calc(6 * var(--fx-p));
+  width: calc(32 * var(--fx-p));
+  height: calc(32 * var(--fx-p));
+  image-rendering: pixelated;
+}
+.holo-fx-scanlines {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: calc(-3 * var(--fx-p));
+  bottom: 0;
+  background: repeating-linear-gradient(180deg, transparent 0 calc(2 * var(--fx-p)), var(--fx-bg) calc(2 * var(--fx-p)) calc(3 * var(--fx-p)));
+  opacity: 0.55;
+  will-change: transform;
+}
+.holo-fx-film {
+  position: relative;
+  flex: 1 1 auto;
+  margin: calc(4 * var(--fx-p)) 0;
+  overflow: hidden;
+  background: var(--fx-dim);
+}
+.holo-fx-film::before,
+.holo-fx-film::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: calc(3 * var(--fx-p));
+  background: repeating-linear-gradient(90deg, var(--fx-bg) 0 calc(4 * var(--fx-p)), transparent calc(4 * var(--fx-p)) calc(9 * var(--fx-p)));
+}
+.holo-fx-film::before { top: calc(2 * var(--fx-p)); }
+.holo-fx-film::after { bottom: calc(2 * var(--fx-p)); }
+.holo-fx-film-track {
+  position: absolute;
+  left: 0;
+  top: calc(7 * var(--fx-p));
+  bottom: calc(7 * var(--fx-p));
+  will-change: transform;
+}
+.holo-fx-frame {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: var(--fx-p) solid var(--fx-ink);
+  background: var(--fx-raise);
+}
+.holo-fx-frame-icon {
+  width: calc(32 * var(--fx-p));
+  height: calc(32 * var(--fx-p));
+  image-rendering: pixelated;
+}
+.holo-fx-play { color: var(--fx-bright); font-size: var(--fx-f); line-height: 1; }
+.holo-fx-playline {
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  width: var(--fx-p);
+  background: var(--fx-bright);
+  will-change: transform;
+}
+.holo-fx-orbit { z-index: 3; opacity: 0; will-change: opacity; }
+.holo-fx-orbit-dot,
+.holo-fx-orbit-trail,
+.holo-fx-orbit-star {
+  position: absolute;
+  left: 0;
+  top: 0;
+  will-change: transform, opacity;
+}
+.holo-fx-orbit-dot { width: calc(2 * var(--fx-p)); height: calc(2 * var(--fx-p)); margin: calc(-1 * var(--fx-p)) 0 0 calc(-1 * var(--fx-p)); background: var(--fx-ink); }
+.holo-fx-orbit-trail { width: calc(3 * var(--fx-p)); height: calc(3 * var(--fx-p)); margin: calc(-1 * var(--fx-p)) 0 0 calc(-1 * var(--fx-p)); background: var(--fx-ink); }
+.holo-fx-orbit-star { width: calc(4 * var(--fx-p)); height: calc(4 * var(--fx-p)); margin: calc(-2 * var(--fx-p)) 0 0 calc(-2 * var(--fx-p)); background: var(--fx-bright); }
+.holo-fx-orbit-label {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: calc(-16 * var(--fx-p));
+  text-align: center;
+  white-space: nowrap;
+  overflow: hidden;
+  color: var(--fx-bright);
+  font-size: var(--fx-f);
+  line-height: calc(13 * var(--fx-p));
+  letter-spacing: var(--fx-track);
+}
+
+/* ── the centre: the old panel's ghost, the new panel's brackets and scan ── */
+.holo-fx-ghost {
+  z-index: 1;
+  image-rendering: pixelated;
+  transform-origin: 50% 50%;
+  will-change: opacity, transform;
+}
+.holo-fx-brackets .holo-fx-corner { border-color: var(--fx-ink); }
+.holo-fx-materialise {
+  z-index: 2;
+  transform-origin: 50% 50%;
+  will-change: opacity, transform;
+}
+.holo-fx-scanline {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 0;
+  height: var(--fx-p);
+  background: var(--fx-bright);
+  will-change: transform;
+}
+
+/* Reduced motion (the token layer has already collapsed the durations): the loops stop as well. */
+@media (prefers-reduced-motion: reduce) {
+  .holo-fx .holo-fx-caret,
+  .holo-fx .holo-fx-type-scan,
+  .holo-fx-carousel.locked .holo-fx-reticle .holo-fx-corner { animation: none; }
+}

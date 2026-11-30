@@ -5632,3 +5632,476 @@ case where the app is closed and the change is the removal of the agent's own su
 **Not done:** archiving the GitHub repo, which is outward-facing and his click; touching the six
 other codex files that mention StackAssembler only as a past example in the "GoobOS repos with no
 room" lists, which are dated remarks and still true of their dates.
+
+## 2026-11-01 — Weekly wordcount: the counting method is code now, and the ledger re-bases on it
+
+The second WEEKLY WORDCOUNT run (Sunday 20:00 slot, caught up 23:56 MST, unattended) found both
+manuscripts unchanged since the first run by mtime, `dcterms:modified` and `cp:revision`, and then
+could not reproduce the first run's word figures (5,307 and 8,988): that script lived in
+`prime/scratch/`, which is gitignored, and nine reconstructions of the prose method in the ledger
+each gave a different number. The paragraph counts matched exactly, so the documents are the same.
+
+**Decision:** pin the method as `prime/tools/wordcount.ts` (`npm run wordcount`), a dependency-free
+.docx reader (central directory walked by hand, `inflateRawSync`), and re-base the ledger on its
+figures (5,116 and 8,638) with the discrepancy stated in the week's section rather than carried
+silently. The one rule the prose left open is now explicit in the code: `<w:t>` runs concatenate
+with nothing between them, because Word splits single words across runs.
+
+**Alternatives rejected:** keeping last week's figures and reporting a delta of −191 and −350,
+which would be a method artefact dressed as lost text; writing the counter in Python, which
+`prime/README.md` rules out (tools are TypeScript, typechecked by `npm run verify`, no new
+dependencies); counting headers, footnotes and endnotes, which neither manuscript uses for prose.
+
+**Why it matters:** the task's only output is a subtraction, and a subtraction between two methods
+is noise. The next run's delta is the first one that means anything.
+
+
+## 2026-11-11 — The caption, word by word: the glow is a palette ring, and the onsets ride on speech:state
+
+William asked for the line JARVIS says to appear word by word as it is said, with a more dynamic
+entrance and a more holographic look (docs/11 § The window, "The caption, word by word").
+
+**The glow is a ring of whole-pixel shadows in the hologram's own blues, not a blur.** docs/02
+anti-mush rule 6 forbids blur and drop-shadow filters in CSS, and the board's pulse glow already
+set the precedent (2026-09-10: a palette shift, not a glow). The entrance is the same idea in
+time: four stepped frames of palette colours on whole pixels (ghost, white-hot with a fringe,
+bright, rest), never an opacity fade. Rejected: a soft `text-shadow` blur and an opacity ease,
+which would be the first off-palette pixels in the window.
+
+**No channel was added.** Windows' voice already reported word boundaries to main; main now
+forwards them inside `speech:state` (`words`). The server backends report nothing, so main
+estimates onsets from the levels timeline it already builds before the line plays, and sends them
+the same way. Rejected: a new `speech:words` event (test/jarvis-voice-contract.test.ts pins the
+channels), and sending the whole levels timeline to the window to estimate there (bigger, and the
+window would duplicate work main has the data for).
+
+**Mounted from TurnStrip, not the page.** HologramApp.tsx was being edited by another worker the
+same day; TurnStrip is rendered directly after the caption, so the word caption mounts there and
+the plain caption steps aside by CSS (`:has`). If the page ever renders `<HoloCaption>` in the
+caption's place, drop it from TurnStrip and the `:has` rule.
+
+## 2026-11-11 — The audio reaction: one ReactionFrame, signed bands, the HUD inside the dither
+
+William asked for "a more stylish, more advanced audio reaction system", cloned from the best
+open-source assistant orbs (docs/11 § The globe, "The audio reaction").
+
+**The microphone pulls the globe in through the globe's EXISTING inputs, as negative band values.**
+globe.ts belonged to another worker that day; its shader's `p.xz *= 1 + 0.24 h` already means "push
+this latitude", and a negative push is a pull (`distortSurface` agrees, so pins and tendril roots
+follow). Rejected: a new uniform in globe.ts, and a second deformation path.
+
+**Bass → radius goes in through the bands and rms, not the globe's `scale`.** The same day globe.ts
+began placing the moons, their trails and the tendrils from `scale` (`GlobeFrame`); a scale pumped by
+the bass would make them pump too and slide against the scene's icons.
+
+**The research's `scale = 1 + energy × 0.8` sizes the HUD's reach, not the orb.** An orb 80% larger
+at full voice leaves the window and is not "the same orb, sharper".
+
+**The research's per-band k (0.12 bass / 0.08 mids / 0.06 highs) is read as the RELEASE, attack three
+times that.** Read as the attack with a slower release, a syllable in 30 Hz levels would smear (a
+bass attack of ~130 ms).
+
+**THINKING is a fast low pulse (speed 4)**, as the brief gives it; docs/11's table said "the slow
+pulse" and now says so. The wisps and the rotation still slow while thinking.
+
+**Every new effect goes through the dither.** The HUD is GL_LINES into the intensity target; the
+Fresnel rim, the inward rim, the corona and the bloom are analytic terms in post.ts; the crackle
+changes a pixel's dither level. Nothing is off-palette and nothing is a blur (docs/02 anti-mush).
+Rejected: a canvas-2D HUD over the picture, and a blurred bloom.
+
+**One noise, CPU and GPU.** 3D simplex with a uint multiply-xorshift corner hash, in
+holo-reaction.ts and in hud.ts's vertex shader, so both pick the same gradients. Rejected: a
+permutation table, which the shader would need as a texture.
+
+**Brightness capped at 1.42** (LISTENING was 1.35): the reaction's intensity breathes the picture
+but never washes the LISTENING brightening out; the HUD and the bloom give way to the halo.
+
+## 2026-11-11 — The globe turns to face a pin; moons; trails; tendrils; near and far
+
+William: the globe is a mapped drive, so it should spin to face the item in focus; files that do
+not belong on the terrain go on moons; every orbit leaves a trail; JARVIS reaches out with a
+tendril of light and pulls the item in. Then, having seen the first cut: trails barely visible,
+moons too close, and no way to tell near from far.
+
+**Decisions.**
+- **The globe turns, not the camera code in renderer.ts.** The renderer (another agent's file)
+  still hands `Globe.use` its idle spin; `globe.ts` keeps an orientation (`Facing`, unit
+  quaternions in `gl.ts`) that slerps from wherever it is to the target, holds, and on release
+  slerps back to the idle spin plus the twist it already shows, so only the pole swings back and
+  the spin eases in. Rejected: yaw/pitch angles, because a southern pin with the 0.38 rad tilt ends
+  up on the far side with a yaw-only turn.
+- **"Faces the viewer" is dead centre, rolled north-up.** The shortest arc brings the pin to +z, then
+  a roll about +z puts the pole's screen lean back where the idle pole leans, so pin-to-pin journeys
+  never leave the map on its side. The panel then opens over the pin: the content rises out of it.
+- **Everything that orbits rides the turned orientation** (wisps, icons, moons, trails): a camera
+  flying round a world. The wisps change only in which rotation they are drawn with; how they move
+  is wisps.ts's.
+- **The pull starts after the turn.** The tendril reaches out from the pin as the turn settles
+  (300 ms, overlapping its last half), the pull follows (520 ms, swung round the globe so an item
+  on the far side comes round the limb), and the panel opens 250 ms after. Content shows about
+  1.5 s after a focus with a full turn, against 0.85 s before; the shortest focus is still 2.5 s.
+- **Moons by path, not by kind.** `moonOf` (pure, globe-atlas.ts): build output and dependencies,
+  downloads, the streaming rig, media roots. Only folder names count, so `docs/obs-notes.md` stays
+  home. A moon item keeps its remembered `coordFor` pin, read on its moon: nothing in
+  `globe-atlas.json` changes meaning. Four moons, always shown, so where things live is learnable.
+  Out at about 1.5 globe radii, as far as the square window allows (`moonExtent`, tested).
+- **Trails are analytic, not a ring buffer.** An orbit's angle is a function of time, so a trail
+  is the arc between where the item started (or came back from the centre) and where it is,
+  dashed at fixed angles of the orbit so dashes never crawl, drawn as screen-space quads into a
+  writer that is reset every frame: only vertices written this frame are drawn.
+- **Near and far.** One sight-line test (the eye at 1 / DEPTH on +z, where the projection's
+  perspective puts it) on the CPU for icons, trails and tendrils and in the shaders for the moons;
+  what is behind the globe keeps 14% as a ghost through the glass. The globe's own grid and the
+  wisps are not occluded: the globe is still the same transparent orb.
+
+**Rejected:** a depth buffer (the intensity pass is additive light, and icons are drawn after the
+dither); occluding the wisps (another agent's look).
+
+## 2026-11-11 — JARVIS acting it out: a DOM action layer over the globe
+
+William: "cinematic, game-like animations for what JARVIS is doing, a holographic representation of
+itself doing work". Built as `src/renderer/hologram/actions.ts` + `src/renderer/ui/hologram-actions.css`,
+a div on the globe's square in HologramApp, fed only by `desktop:state` and `hologram:scene`.
+
+- **Program carousel.** A `launch` or `focus` step of a catalogue program now carries `carousel` in
+  its `desktop:state` (no new channel): the program and its alphabetical Start Menu neighbours
+  (`carouselPick`, holo-content.ts), each with Electron's shell icon of its shortcut, read in main
+  the way a pin's icon is read, cached per path, fetched while the helper starts, 400 ms budget per
+  icon (a late one shows a glyph). The strip spins two turns, decelerates past the program, settles
+  back onto it, grows it to exactly 2x, holds while the step runs (at most 8 s) and collapses.
+- **Typing fill.** `desktop:state` also carries `startedAt` and `stepDelayMs`. A `keys {text}` step
+  fills a box at the helper's own pace (12 ms a character, `Type` in desktopScript; a test holds the
+  two equal) from the step's start, each character easing in, with a caret and a faint scan. Stream
+  mode shows only the text's shape (•). `previous: {index, ok}` on the next push says whether the
+  step worked, so a refused `keys` shows NOT TYPED in amber instead of the text as typed.
+- **Media holograms.** An image, a video or a model at the centre gets a brief hologram from its
+  name, icon and counts only: a picture card with scanlines and parallax, a strip of frames with a
+  play line, an orbiting highlight round the wireframe (for as long as the model is the focus). The
+  panel underneath is a still of the same window (`paintNone`). HoloKind gains `video` (appended);
+  until globe-atlas maps video extensions, `mediaKindOf` knows them by name.
+- **Centre transitions without touching scene.ts.** scene.ts drops the panel the moment the focus
+  moves on. The layer copies the panel as it last looked (content.ts records the last painted panel
+  by content key) and eases it down to a ghost (280 ms), holds it while the next item travels in,
+  and dissolves it (320 ms) as the next panel opens; the arriving panel gets corner brackets and a
+  scan (340 ms). "Opens" is the moment scene.ts first paints the new panel, which it does only once
+  it has begun to open, so the cross-fade follows the globe's variable turn; a wireframe, which has
+  no canvas, goes by the clock. `panelRect` mirrors scene.ts's geometry and a test holds the two.
+- **Pixels.** No filter and no blur. Opacity and transform only; positions rounded to device pixels;
+  icons nearest-neighbour at whole multiples at rest; the brief in-between scales are the docs/02
+  amendment's accepted tween. The layer requests frames only while something plays.
+
+**Rejected:** drawing these in WebGL inside scene.ts (another agent's file, mid-rewrite); a new IPC
+channel for icons (the existing payload carries them); sending every catalogue icon (299 shortcuts)
+when nine are on screen; a timecode or thumbnails on the video strip (they would be invented).
+
+## 2026-11-11 — Voice only: JARVIS runs without the board, and two judgement calls
+
+William: "allow the JARVIS Voice program to run independently of SkynetOS's main board being open."
+Built by an agent (see `packages/shared/voice-only.ts`, `src/main/services/voice-only.ts`, docs/11
+§ Voice only, docs/07 row). The quit policy is one pure rule, `shouldQuitOnClose`: SkynetOS stays up
+while the board or the JARVIS window is open; with neither open it stays up only while voice is ON
+and the tray icon exists; otherwise it quits. `--voice-only` on the exe (`npm run voice` in dev)
+opens JARVIS, tray and the main services with no board; the board can be closed and re-created from
+the tray; a second `--voice-only` launch brings JARVIS forward in the running copy instead of
+replacing it; without a board, sentences still reach desktop rules, the planner and conversation,
+and board-only commands are answered "The board is not open."
+
+**Two judgement calls, open for William:** (1) CLOSE on JARVIS with no board open and voice on leaves
+SkynetOS listening in the tray rather than quitting (consistent with the board rule; with no tray it
+always quits, so a live microphone is never left with nothing visible to quit from). (2) A second
+`--voice-only` launch deliberately does not hand over to the newer copy. Either can be flipped in
+`shouldQuitOnClose` / `instance.ts` in a line.
+
+## 2026-11-11 — Five agents on the hologram at once: file ownership instead of a merge
+
+Four Opus agents (caption, globe, action cinema, audio reaction) and a fifth (voice only) edited the
+hologram concurrently, each owning a disjoint file list, with shared contracts (`holo-scene.ts`,
+`desktop.ts`, `speech.ts`) changed append-only and every agent told to re-read before each edit and
+to report, not fix, errors in another's file. The session was cut off once mid-build; the agents were
+resumed by message and finished. Result: typecheck green, 2,570 of 2,572 tests green serially; the
+two failures are `perf-command` (p95 1.2–1.4 s against a 400 ms bound while the disk sat at 100 %
+busy with Roblox, Firefox and OneDrive; it passed before the day's work and the agents measured
+279 ms p95 when the machine was quiet) and `watch-plan` (file-watcher timing; passes alone). Nothing
+in either touches the files changed. The two cross-agent bugs found (a `globe.use` call that should
+have been `useModel` in scene.ts; the HUD ribbon clipping at the canvas bottom, which William saw as
+"lines pooling in a square") were routed to their owners by message and fixed.
+
+## 2026-11-11 — One warm Claude Code process per role, cleared after every turn
+
+docs/12 Part C, "Snappier turns" (4), proposed `claude -p --resume` for the planner so the CLI's
+start-up is paid once per session. Built instead: `WarmClaude` (src/main/services/headless-claude.ts,
+pure half in packages/shared/converse.ts, `test/headless-warm.test.ts`) keeps one
+`claude -p --input-format stream-json --output-format stream-json --verbose` alive per role (the
+planner, conversation), every other argument from `headlessClaudeArgs` unchanged (`stream: true`
+swaps only the formats). One user message per call, the answer from that turn's `result` event,
+the same timeout. Measured on William-Desktop the same hour, Haiku 4.5, the same arguments, ten
+model calls: the planner 3,715–4,035 ms one-shot → **1,031–1,214 ms** on turns 1–3 of a pre-warmed
+process (3,127 ms on a process the call itself started); conversation 3,591 ms → **691–819 ms**.
+Starting a process and clearing it: 2,082 ms, no model call. `/clear` between turns: 10–14 ms.
+Memory: ~223 MB per process while it is up.
+
+**Decisions.**
+- **`/clear` after every turn, not a session that accumulates.** Each prompt already carries its
+  own context (the planner's windows, programs and recent plans; conversation's last turns), so a
+  session that remembered would repeat it and make every call dearer on William's plan. Claude Code
+  2.1.322 runs `/clear` itself in stream-json mode (`conversation_reset`, then a `result` with no
+  turn and no token); input tokens stayed flat over three turns (2,091 / 2,143 / 2,119). A CLI that
+  sends `/clear` to the model instead is detected (`clearWorked`) and the process is then replaced
+  after every turn.
+- **Recycled after 20 turns or 15 minutes anyway** (hygiene, not tokens), checked when a turn ends,
+  the replacement started and cleared in the background so no call waits for it; killed after 10
+  minutes without a call and at quit (and it ends by itself if SkynetOS dies, when its stdin closes).
+- **Pre-warmed when the microphone opens for a sentence** (wake word or follow-up), from an
+  `onTurn` listener in services/converse.ts, each role only if it could be asked. Voice ON, the
+  hologram opening and voice OFF are better moments still, but those hooks are in voice.ts and
+  hologram-window.ts, which this change did not own: `prewarmAllClaude()` and `stopWarmClaude()`
+  (headless-claude.ts, so neither file has to import converse.ts) are exported for them, one line
+  each.
+- **One call at a time per process; anything it cannot do goes one-shot** (`once`, unchanged) in
+  the time left: a second call while one is in flight, a process that died, a prompt starting with
+  "/" (it would run as a command), arguments the CLI rejects. Rejected arguments or three deaths in
+  a row turn the warm process off for the run. A timeout kills the process, as it killed the
+  one-shot call.
+
+**Rejected:** `--resume <id>` per call (still a CLI start per call: it keeps the conversation, not
+the process); one process for both roles (the system prompt is fixed per process, and moving it
+into the user message changes what the model is told); a session left to accumulate and capped at
+20 turns (the 20th call would carry ~40 K tokens of old prompts); an interrupt message instead of a
+kill on timeout (more protocol, and a stale `result` could land on the next call).
+
+## 2026-11-11 — The orb: the grid's own vertices move, the rim is on the grid's light, the globe reads the reaction itself
+
+docs/12 Part C's "The orb" recipe, built on top of the moons, trails, tendrils and spin-to-face
+(docs/11 § The globe, "The orb"). `packages/shared/orb.ts`, `test/orb.test.ts`, globe.ts, gl.ts.
+
+- **The displacement moves the grid's own vertices.** The globe is GL_LINES and GL_POINTS (line
+  ends every 5°, the intersections, the pins), not a triangle mesh, so the vertex shader moves
+  those along their normal. At 72 segments a circle the lobes and the shimmer (about nine segments
+  a wave) stay smooth. Rejected: a triangle sphere under the grid (another draw, and a filled
+  surface is not the wireframe orb he knows).
+- **The Fresnel rim multiplies the grid's own light** in the globe's fragment shader
+  (1 + rim × (1 − |n·v|)^2.5), so the wireframe's silhouette brightens and post.ts's dither puts
+  it on the higher blues: the rim's colour is the palette's by construction. post.ts's existing
+  Fresnel term on the glass disc (another agent's file) is untouched; the two add. Rejected: an
+  additive rim pass (another draw) and anything blurred (docs/02).
+- **Intensity and speed stay in holo-reaction.ts's `STATE_ENVELOPES`; the orb's own per-state
+  numbers (displacement, rim, rim pulse) sit in orb.ts's `ORB_LOOKS`**, and `orbTable()` lays the
+  two side by side; test/orb.test.ts pins every number. The per-band attack and release are the
+  reaction's (it already smooths JARVIS's bands and the microphone's separately); orb.ts blends
+  only the look between states (180 ms up, 400 ms down, the LISTENING brightening's pace) and
+  nothing slower sits on the volume, so SPEAKING's rim follows the reaction's 45 ms rise. Rejected:
+  a second band smoother (two smoothers on one signal lag), and new fields in `STATE_ENVELOPES`
+  (an additive-only file, its shape tested).
+- **Bass → radius stays where the audio reaction put it** (globeDrive's uniform lift through the
+  bands and rms). The orb's bass swells the noise lobes instead, so the radius breathes lobe by lobe
+  and the moons still do not pump.
+- **The two inputs by sign:** a bias mixes the field toward |field| (JARVIS: every bump out) or
+  −|field| (the microphone: every bump in). JARVIS also twists the field about the pole; the
+  microphone also draws the silhouette in (pull × limb²) and dims the rim. Rejected: a signed noise
+  amplitude (negative amplitude on zero-mean noise is the same picture mirrored, not "in").
+- **The globe reads the reaction frame itself.** renderer.ts steps the reaction and calls
+  `globe.use`, and it was not this agent's file, so holo-reaction.ts gained `lastReactionFrame()`
+  (one assignment at the end of `step`) and `use` reads it unless `GlobeUniforms.reaction` is
+  given. The renderer steps its one reaction synchronously just before `use`, so it is that frame.
+  For renderer.ts's owner, one line when convenient: pass `reaction: rf` to `globe.use`.
+  Rejected: recovering the state from the signed bands the globe is handed (the two inputs and the
+  state cannot be told apart in them).
+- **One noise on both sides.** gl.ts's `GLSL_SIMPLEX3` is hud.ts's arithmetic; the orb's GLSL is
+  written from orb.ts's constants; `distortSurface` runs the same displacement on the CPU, so a
+  tendril roots on the pin as drawn. Checked offscreen in a hidden Electron window on the app's own
+  stack (ANGLE): all three globe programs compile and link with every uniform live, and transform
+  feedback against the CPU over 400 points differs by at most 1.2e-5 of the radius.
+- **The noise clocks wrap at 4096 field units** so float32 coordinates stay precise: one jump of the
+  lobes in about ten hours at idle, about an hour of unbroken thinking. Accepted.
+
+No new channel, no new dependency, the same draws; one allocation per frame fewer than before
+(the bands upload is reused).
+
+## 2026-11-11 — The JARVIS window's chrome: one token layer, fixed rows, Departure Mono kept
+
+William asked for "UI modernization" of the JARVIS window. Built as a token layer at the top of
+`src/renderer/ui/hologram.css` that every rule there and in `hologram-actions.css` reads, a status
+strip with a colour and a motion cue per turn phase, a caption sized from the window, one style for
+every button, and a layout whose rows never change height (docs/11 § The window, "The chrome").
+No state machine, channel, control id or class name changed.
+
+- **Fixed rows; the globe is never re-measured by a state change.** The strip appearing (about
+  30 px), the caption's second line, the voice line and the session row each shrank the stage, and
+  the globe's square with it, several times a turn (375 px at rest to about 280 at the 480
+  default). Now the strip is always laid out (empty when idle, the docs' "hidden"), the caption's
+  box is one caption line, a longer line rises over the foot of the stage on a scrim, and the voice
+  and session readouts sit in the stage's top corners. Cost, accepted: the 480 default's globe is a
+  steady 330 px instead of 375 at rest. Rejected: animating the globe's size between states (the
+  square is whole pixels and the dither is 1:1; a tween would be a fractional scale of a raster),
+  and keeping the rows but reserving their space (more height lost to empty bands).
+- **Departure Mono is the only face.** The brief asked for a display face and a readable face.
+  Bahnschrift and Segoe UI Variable are on the machine, but docs/02 rule 8 ("text is bitmap") is an
+  anti-mush rule, and the app has used Departure Mono and nothing else. So the roles differ by size
+  (whole multiples of 11 px only) and tracking, with separate `--font-display` / `--font-read`
+  tokens so a face is one line to swap if William wants one.
+- **The caption's size comes from the window, in whole steps of 11 px** (`captionTypeFor`): the
+  largest step at which a 120-character line rises no more than 35% of the window's height and one
+  line is no more than 1/14 of it. 22 px at the 480 default, 44 in a 720 × 1280 portrait, 55 at
+  1920 × 1080. Readable at 2 m from 44 px up; the default reads at about 1 m. Rejected: one fixed
+  size per chrome scale (at 640 × 640 and 720 × 1280 alike it gives scale 2, but one is short and
+  wide-enough and the other tall and narrow), and a 33 px floor at 480 (a two-sentence reply would
+  cover the globe).
+- **Weight by a same-colour shadow.** The face has one weight; a one-caption-pixel shadow to the
+  right thickens the strokes (the bitmap-font bold), still zero blur, in front of the caption agent's
+  ring, which is kept as it was, scaled to the caption's own pixel.
+- **What may move.** Colour, background, border colour and opacity over the motion tokens, and a
+  gradient of light sliding along the strip, screen-blended (an additive layer, not a filter). Never
+  a size or a position, so no text slides; the caption's word entrance stays in stepped frames.
+  hologram.css's old header rule ("no CSS transition on anything that draws pixels") was already
+  relaxed by the action layer that morning for opacity and transform; this writes the rule down.
+- **Radius 0, as a token.** Every edge here is drawn on whole pixels; a curve would be the one
+  antialiased edge. The scale exists so that is a one-line change.
+- **Standby is handled without depending on it.** Another agent may add a `standby` microphone phase
+  (a pre-roll buffer). If it ever reaches `turn.mic`, the strip shows a dim 3 px dot and does not
+  call it an open microphone, and the word caption reads it as closed. Both compare the string, so
+  nothing breaks if it never comes.
+- **The word caption is mounted by the page now,** in the caption's box, not by `TurnStrip` (the
+  caption agent's note said to do exactly this once the page was free to edit).
+- **A test reads both stylesheets** (`test/hologram-css.test.ts`): no blur, no backdrop-filter,
+  every shadow zero-blur (custom properties resolved), no fractional `scale()`, raster elements
+  pixelated, a token per phase, every duration zeroed under reduced motion, no colour outside the
+  token layer, the caption box and strip fixed heights. It checks the text, not the rendering, and
+  says so.
+
+## 2026-11-11 — Bookmarks by voice, ask when unsure, and the phrasebook's first two tiers
+
+docs/12 Part C, fact 3: "open my stream manager in firefox" went to a board node. Built by one of
+five concurrent agents (file ownership as in the entry above): `packages/shared/phrasebook.ts`,
+`src/main/services/bookmarks.ts`, `src/main/services/phrasebook.ts`, the catalogue in
+`packages/shared/desktop.ts`, `catalogueIntent` in intent.ts, hooks in services/planner.ts and a run
+time check in services/desktop.ts `runStep`. docs/11 § Desktop control, docs/07 (two rows).
+
+**Decisions.**
+- **One catalogue, three checks.** SITES stays; `mergeCatalogue` puts the bookmarks after it. A `url`
+  step is made by the grammar only from an entry, kept by `normalisePlan` only for an entry (by name
+  or address, rewritten to the catalogue's address), and refused by `runStep` otherwise, whatever
+  made the plan. The run time check also refuses to hand an address to a program that is not a
+  browser: "open youtube in notepad" used to launch Notepad with the address as its argument, and
+  "in powershell" would have handed PowerShell a line.
+- **A browser named, or "bookmark" said, is never a board node.** That is the whole fix for fact 3,
+  and it works without the board knowing the bookmarks: the sentence goes to main as `plannable`,
+  where the catalogue lives. A title said alone is weighed against the room's nodes (clearly better
+  wins, a tie is asked).
+- **The planner names a bookmark, it never writes an address.** `{"kind":"url","bookmark":"…"}`; the
+  prompt lists at most 8 names that share a word with the sentence. Rejected: listing addresses
+  (they would travel to the model, and a copied address can be wrong by a character).
+- **The ask lives in main**, in `beforePlanner`, because main is the one place that sees the
+  bookmarks, the room (`board:context`) and the turn. It uses the planner's own `ask` → WAITING path,
+  and only the very next turn may answer. Rejected: holding the question in the renderer (not this
+  agent's files, and the hologram's text box and Voice only would not see it).
+- **A node chosen in main is opened by the board.** Main cannot open a node (`openNode` is private
+  to ipc.ts), so the turn ends and the turn engine is handed the typed line "open the <name> node",
+  exactly what `voice:typed` does; the board's grammar opens it under every rule a spoken open has.
+- **Thresholds.** Catalogue: act at 80, ask from 55, tie within 6. Phrasebook: apply at 0.85, ask from
+  0.72, a learned plan for another sentence only at 0.92 and never when it types text; no similarity
+  match on one word. Half Damerau-Levenshtein, half token Jaccard with near-miss words. No embedding
+  tier: that is a dependency, decided separately.
+- **node:sqlite through `process.getBuiltinModule`**, not an import, in bookmarks.ts: vitest's loader
+  does not resolve the newer builtin by import, and the reader must be testable against a fixture
+  database. db.ts is unchanged.
+- **Chrome and Edge too**, because it was a JSON walk. Firefox first; a Chrome or Edge bookmark said
+  without a browser opens in its own browser when installed.
+- **Loaded at boot without a hook in index.ts**: bookmarks.ts arms a 4 s timer at import, only inside
+  Electron; services/desktop.ts imports it at startup. The first sentence that needs it also awaits it.
+
+**Left for the owners of other files** (each a line or two): the board's `IntentContext.catalogue`
+(store + `actOnIntent.ts`, with a way to carry the catalogue to the renderer, which needs either a
+field on an existing payload or a channel); Voice only's `contextWithoutBoard` (`catalogue:
+catalogue()`); `recallPlan` in action-memory.ts passing `catalogue: catalogue()` to `normalisePlan`.
+
+## 2026-11-11 — The pre-roll ring, and VoiceStudio as an optional streaming recogniser
+
+William asked for both on 2026-11-11, after turns 4 and 5 that evening transcribed only "so" (docs/12
+§ Part C, "Three facts"): "scrub back when the capture started late", and snappier turns with
+streaming partials. Built by one of five agents working at once (the file-ownership method of the
+entry above); see docs/07 § Voice (three rows changed, two added), docs/11 § Speech, § Where the time
+goes and § Endpointing.
+
+**The pre-roll widens docs/07's oldest voice rule, on William's word.** Until now nothing was held
+before the wake phrase. Now, while voice is ON and only then, the capture window keeps its tracks
+open and the last 3 s of 16 kHz audio in its own memory: never written, posted, measured or sent;
+read only by the capture a wake phrase opens; dropped with the window when voice goes off; and
+whatever the recogniser writes before the wake phrase is cut from the transcript. **`voice.preRollMs:
+0` reverts it** to the capture as it was, byte for byte (`test/voice-preroll.test.ts` runs the old
+loop beside the new core). Default 3000, as he asked.
+
+- **Speech heard only in the ring is not the sentence.** The ring usually holds the wake phrase. A
+  "Jarvis" and a pause would otherwise end the sentence on "Jarvis" before he said the command. The
+  endpointer takes the ring as `historyFrames`: they set the floor (its oldest 200 ms, not his voice)
+  and may hold the sentence's start, but a sentence must have a voiced frame after the capture began,
+  and the 4 s wait for speech counts from there.
+- **None of JARVIS's own line.** A wake during or just after a line takes only the ring heard 350 ms
+  after the line ended (`preRollFor`, the follow-up window's echo pause). A follow-up window takes no
+  pre-roll; a continuation only what was heard since its first half closed.
+- **The wake phrase is cut from the transcript** (`afterWakePhrase`: everything up to the first wake
+  phrase). Rejected: leaving it for the grammar's `stripPreamble`. That strips "jarvis" but not a word
+  before it ("thanks, Jarvis, open Firefox"), and the rule is that nothing before the wake phrase is
+  acted on.
+- **The light stays honest.** The ring's tracks report a new `voice:mic` phase, `standby`, which
+  services/turn.ts maps to a closed microphone (`reportMic`). On the HUD agent's word, `micLit`
+  (packages/shared/turn.ts) makes `turnView`, `turnOneLine` and `listeningLight` dark for anything
+  but `open` and `speech`, in case a `standby` ever reaches a state.
+- **The cut-off check logs, it does not re-transcribe.** A one-word fragment or a lower-case start
+  with no pre-roll in it is logged with the reason (`cutOffSign`). docs/12 suggested re-transcribing
+  with the ring prepended. Rejected for now: with the ring on, the ring is already in the sentence.
+
+**VoiceStudio streaming is an opt-in backend, and on this PC its speed comes from the 600 ms end,
+not from VoiceStudio.** `voice.asr.backend: "voicestudio"` (default `whisper`, whose path is
+unchanged) streams the sentence as 16 kHz PCM16 chunks on the existing `voice:captured` (no new
+channel) to `ws://127.0.0.1:3900/v1/audio/transcriptions/stream`, posts VoiceStudio's partials to the
+turn, and ends the sentence at VoiceStudio's utterance final or after 600 ms of quiet, whichever
+first. Measured on six synthesised sentences streamed in real time: VoiceStudio's own final on
+parakeet-tdt-v3 (the only model installed; its offline handler commits on a 0.8 s tick) came
+756–1,595 ms after the end of speech, against whisper's 1,151–1,177 ms. Waiting for it alone was no
+faster. So at a quiet end VoiceStudio and whisper are both asked for the same sentence, and the first
+to write words down answers (`firstHeard`). That made 571–650 ms, and whisper answered first all six
+times. Rejected: waiting only for VoiceStudio (no faster here); ending the input to get its summary
+(VoiceStudio refines it first: +4,054 ms); a 600 ms end on the whisper backend too (William was cut
+off at 700 ms in the first session; the shorter end stays opt-in, behind the connective extension).
+With `sherpa-zipformer-en-20m` (44 MB, not downloaded, VoiceStudio's Model Catalogue) the server
+would end the utterance at the same 600 ms on its own.
+
+**For William to decide:** (1) Whether to try the `voicestudio` ASR backend at all, given that here
+the text was whisper's every time and the gain is the 600 ms end. (2) VoiceStudio runs its own
+dictation refinement on each session's text when the socket closes, through whatever LLM provider
+is configured in VoiceStudio. One is configured on this PC, and it timed out at 4 s. That is text,
+not audio, and VoiceStudio's setting: point it at a local provider, or switch its `auto` off, if the
+words must stay on this PC too (docs/07 row). (3) The ring keeps a microphone track open for as long
+as voice is on. Windows already shows its microphone indicator for the wake recogniser; with a
+`voice.captureLabel` set, a second device is held open too.
+
+## 2026-11-11 — Second wave of five: latency, learning and the look, with the coordinator's hooks named
+**Decision:** The same method as the hologram wave (ownership by file, shared docs append-only, cross-file needs reported, not fixed) run again on five disjoint jobs: a warm Claude Code process per role; the orb; the window's chrome; bookmarks with ask-then-remember and the phrasebook; the pre-roll ring and a streaming-ASR backend. The hooks each agent could not make in another's file were made by the coordinator afterwards, in one pass, by name: `prewarmAllClaude()` in `openHologram`/`showHologram` and `restoreVoice`; `reaction: rf` passed to `globe.use` in renderer.ts; the bookmark catalogue carried on `DesktopStatus.catalogue` (an existing payload, no channel) into the board store and `actOnIntent`, and passed by `contextWithoutBoard` and `recallPlan`.
+**Rejected:** One agent on the whole voice pipeline (too slow; the five jobs share almost no files); fixing cross-file needs inside the agents (two agents on one file was the one failure mode the first wave found).
+**Why:** The report line "one-line hooks I need in files I don't own" turned out to be the right contract: every agent listed them, none edited outside its files, and the coordinator's pass took minutes with typecheck as the proof. Numbers on the day: planner 3.8 s → 1.1 s and conversation 3.6 s → 0.7 s warm; end of speech → text 1,151–1,177 ms (whisper) vs 571–650 ms (the opt-in 600 ms end, with whisper and VoiceStudio raced); the pre-roll recovers "So what is on my calendar…" where the old capture heard "my calendar…". Nothing has been seen on a screen; William restarts and looks.
+**VoiceStudio on the numbers (same evening):** OmniVoice first audio 1,182 ms for the six-word line (F5 1,142; gate ≤ 1,000 missed by 182 ms); `/ws/tts` renders whole sentences so streaming buys nothing on one sentence; `effect_preset` must be `raw` (`none` is refused). The backend stays switchable and off; IndexTTS 2.5 is installed and waits on its licence click. docs/12 Part A carries the table.
+
+## 2026-11-12 — The JARVIS window photographed by the smoke run; teach by voice as a bracket over TRAIN ACTION
+**Decision:** (1) `npm run smoke:shots` opens the JARVIS window the write-nothing way and feeds it fabricated turn, voice, speech and level events, one capture per state at two sizes (`src/main/smoke-hologram.ts`, `openHologramForSmoke`). (2) "Teach you to <name>" is a `train-action` control carrying a name; main runs the lesson (`services/teach.ts`): the same recorder, saved at once under the name on "that's it", the steps read back from the recorder's own list, "Shall I do it back?" held for the next turn by the phrasebook's pending-choice machinery, a new phrasebook kind `action`.
+**Rejected:** A real turn in the smoke run (needs a microphone, whisper and Claude; the events are the window's whole input, so what it draws for them is what it draws for the real thing). A model summary of the recording (the step list is already words; a model adds a second and a prompt for nothing). A new IPC channel for the lesson (docs/07; the control's payload was widened instead, and `hologram:control` already returns `said`). A separate yes/no mechanism (the phrasebook's `pending` is exactly "the next turn answers", and `answerChoice` already reads yes, no and the name).
+**Why:** Two waves had landed on the window with nobody looking; the first capture found a fault-tint rectangle and a stray `board:load` in a minute. The bracket was the next item in docs/12's order and was wiring: start, stop, save, say, ask. The first lesson against a real recording is William's, watched.
+
+## 2026-11-12 — A fresh-eyes review of the second wave: six findings, five fixed the same hour
+**Decision:** A review agent given the code and not my conclusions read the warm process, the capture rewrite, the streaming ASR, the bookmarks and the window. Nothing in the warm process. Fixed: a pre-rolled transcript with no wake phrase in it is heard again by whisper with the ring cut from the WAV (`trimWavStart`), and VoiceStudio-only early text in that state is dropped, so nothing from before the wake is ever shown (docs/07); a VoiceStudio final that is only the wake phrase no longer ends the sentence empty (the race runs); the ring is let go when voice turns UNAVAILABLE; a RECORD or dictation before the first wake uses the ring's microphone, not the default; the Firefox copy takes the database before its WAL; the browser is handed the catalogue's own address, never the step's spelling. Left: the dead `standby` branches in the caption and strip (harmless), one-shot fallback processes untracked at quit (predates the wave).
+**Rejected:** Dropping the sentence outright when the phrase is missing (loses a real command to a misspelt "Jarvis"); keeping it whole (breaks the rule). Hearing the WAV again without the ring costs one whisper call on a rare path and keeps both.
+**Why:** The rule in docs/07 is the boundary, and a ring that can carry three seconds of room talk into a prompt is exactly what it guards against.
+
+## 2026-11-12 — Morning maintenance: the hidden window stops polling, and three reads say when they fail
+**Decision:** Unattended, per `codex/briefs/morning-maintenance.md`. Verify was green on arrival (172 files, 2,782 tests), so the survey ran. (1) docs/06 item 22 as the roadmap step: the four remaining hidden-window timers (`App.tsx` usage routes 30 s, `FableCores.tsx` 15 s, `CalendarBlock.tsx` clock 60 s, `JarvisDock.tsx` quote 24 s) go through `useVisibleInterval`; the quote alone passes `runOnVisible: false`. (2) docs/06 item 23: `CalendarBlock` retries a failed read every 30 s while visible and says IT TRIES AGAIN EVERY 30 S, through the same hook with `ms = 0` while there is nothing to retry; `FableCores.pull` keeps the last answer on a rejection; `AwayScreen`'s three bare `.then`s get a `.catch` that speaks (a toast, or the settings panel's own line), and a failed wake drops the away screen to the report view rather than leaving it up. (3) The two hologram comments that called `standby` "not in the contract" now say what is true: it is in the contract, main maps it to closed before it reaches the window, the branches are guards. Verify green after, same counts; typecheck was run between the first batch and the rest.
+**Rejected:** Removing the dead `standby` branches (removing behaviour the strip would show if the mapping moved is William's call, docs/06 item 25). A retry for `AwaySettings` (the panel is opened and closed by hand; a line that says to reopen it is enough). A DOM test library for the four call sites (a new dependency, item 10).
+**Why:** Item 22 was the smallest open roadmap item that stood on its own and the hook, its test and three callers already existed, so the fourth timer was the shape of the first three. The `.catch`es are the brief's "an error that does not say what to do": a rejected IPC read in the renderer used to be an unhandled rejection in the console and nothing on screen.
+
+## 2026-11-13 — Morning maintenance: the one-shot claude goes at quit, and two more reads say when they fail
+**Decision:** Unattended, per `codex/briefs/morning-maintenance.md`, as a catch-up for the 08:00 slot (SkynetOS was closed at 08:00). Verify was green on arrival (172 files, 2,782 tests), so the survey ran. (1) docs/06 item 26 as the roadmap step: `once` in `src/main/services/headless-claude.ts` is now `oneShotClaude`, exported; every child it spawns sits in a module `Set` until its `close`, `killOneShotClaude` kills what is still there, and the quit hook (`hookQuit`, now shared with the warm path and installed by whichever process comes first) runs it beside `stopWarmClaude(true)`. A child we killed (timeout or quit) no longer logs "claude exited null" as if it were news. Test `test/headless-oneshot.test.ts` (3 cases) spawns node in claude's place: echo on exit 0 answers and is forgotten; a stuck child is counted, killed, resolves `error`, and the count returns to 0; a timeout kills and forgets. (2) docs/06 item 23: `useBoardStore.subscribeToProcesses` catches both snapshot reads and toasts COULD NOT READ THE SESSIONS/SERVICES — THE DOCK FILLS AT THE NEXT CHANGE; `BoardLook` gives a rejected `mosaic:boardTile` the same line a refused one gets. (3) `HologramApp.tsx`: the caption tick ended in `if (!motionless) return;` with nothing after it, so `motionless` and the line go; `reducedMotion` keeps its other five readers. Verify green after everything: 173 files, 2,785 tests.
+**Rejected:** Exporting `once` under a test-only name (item 18's complaint): the real name, exported, with a test that uses it. A fake `spawn` seam for the one-shot path like `WarmDeps.spawn`: the item asked for a real spawn, and node standing in for claude costs nothing. Killing the one-shot children on voice OFF with the warm ones: a one-shot call in flight is an answer somebody asked for; only quit ends it.
+**Why:** Item 26 was the smallest open roadmap item not marked William's call, and the warm path already had the quit hook, so the fix was the shape of what existed. The two catches are the brief's "an error that does not say what to do": a rejected snapshot was an unhandled rejection in the console and an empty dock on screen.
+
+## 2026-11-14 — Morning maintenance: the last three bare renderer chains, and the display-scale read says when it fails
+**Decision:** Unattended, per `codex/briefs/morning-maintenance.md`, for the 08:00 slot (first verify at 12:00 MST). Verify was green on arrival (173 files, 2,785 tests), so the survey ran. (1) docs/06 item 27 as the roadmap step: `App.tsx` gives the one `display:info` read a `.catch` that toasts COULD NOT READ THE DISPLAY SCALE — THE CHROME STAYS AT 1X; SET UI SCALE IN LOOK OR SETTINGS (CTRL+,) through `failureLine`. The store's defaults already draw the chrome at 1x on that path, so the line reports what is on screen and names the override; `toast` joins the effect's dependencies. The three `mosaic:*` chains in `BoardCanvas.tsx` the item left unread all end in a `.catch` already. (2) The remaining bare `.then`s in `src/renderer/` (a grep of 31 sites, each read): `DragBadges.tsx` `drag:startFile` and `Explorer.tsx` `explorer:drag` catch the rejected call and say the same line a refusal gets, the explorer's bare fallback now through `failureLine` with PRESS ENTER TO OPEN IT INSTEAD; `useGesture.ts` `sayAndAct` for a trained gesture toasts the gesture's name, the error and TRY IT AGAIN, OR SAY IT. Verify green after everything, same counts; typecheck was run between the edits and the verify.
+**Rejected:** Leaving item 27 for "a pass that can see the panel": the control's location is known (LOOK and Settings, `SystemSettings.tsx`), the fallback state is known (1x), and a toast is the shape every other App-level failure takes, so nothing about the line needed a screen. A shared constant for the drag-out line in `ui-copy.ts`: two sites, both already using `failureLine`, and the explorer's action differs (Enter, not the node). Removing `layoutLabel` in `sprites.ts`, which its own header calls dead: the header says why it is kept, and removing code is William's call (docs/07).
+**Why:** Item 27 was the smallest open roadmap item not marked William's call, and it is the brief's own example, "an error that does not say what to do". The other three were found by the same grep that confirmed the mosaic chains, and each was the shape of a fix this task has made six times since 2026-09-26, so they went in the same run rather than onto the list.

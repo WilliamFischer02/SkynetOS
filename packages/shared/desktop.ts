@@ -11,6 +11,8 @@
 
 import { DEFAULT_CONVERSE } from './converse.js';
 import { normaliseChord, isRefusedChord, isSensitiveTitle } from './actions.js';
+import type { HoloCarousel } from './holo-content.js';
+import { charSimilarity, foldText, plainLetters, tokenJaccard } from './phrasebook.js';
 
 export interface DesktopSettings {
   /** The one switch. Written only by the user-only `desktop:setEnabled`. OFF by default. */
@@ -162,6 +164,8 @@ export interface DesktopStatus {
   monitors: MonitorInfo[];
   /** How many programs the catalogue knows. */
   apps: number;
+  /** The merged bookmark catalogue (2026-11-11), so the board's grammar sees the same names main does. */
+  catalogue?: CatalogueEntry[];
   error?: string;
 }
 
@@ -172,6 +176,19 @@ export interface DesktopState {
   total?: number;
   step?: DesktopStep;
   message?: string;
+  /**
+   * 2026-11-11, the hologram acting it out (src/renderer/hologram/actions.ts): when this step began
+   * (ms since epoch), so a typed text fills in time with the helper, and the pause after it.
+   */
+  startedAt?: number;
+  stepDelayMs?: number;
+  /**
+   * For a `launch` or `focus` of a catalogue program: the Start Menu entries its carousel scrolls
+   * past, with their shell icons, stopping on this one (packages/shared/holo-content.ts).
+   */
+  carousel?: HoloCarousel;
+  /** How the step before this push went, so the hologram never shows a failed step as done. */
+  previous?: { index: number; ok: boolean };
 }
 
 /** The most steps one sentence may turn into. A longer plan is a script, and scripts are not spoken. */
@@ -337,6 +354,309 @@ export function matchSite(spoken: string): Site | null {
   return SITES[key] ?? SITES[`my ${key}`] ?? null;
 }
 
+/* ────────────────────────── the catalogue: named sites and bookmarks (2026-11-11) ────────────────────────── */
+
+/*
+ * William, 2026-11-11: "open my stream manager in firefox" went to the board (docs/12 Part C, fact
+ * 3). The browser opens a catalogued page or nothing: the twelve named SITES above, plus his own
+ * bookmarks (Firefox's places.sqlite, read from a copy; Chrome's and Edge's Bookmarks files), read
+ * by src/main/services/bookmarks.ts at boot and every 10 minutes. A `url` step whose address is not
+ * in this catalogue is dropped by `normalisePlan` and refused by `runStep`: a dictated or a
+ * model-invented address never opens (docs/07 § JARVIS Voice, the bookmarks row).
+ */
+
+export type CatalogueSource = 'site' | 'firefox' | 'chrome' | 'edge';
+
+export interface CatalogueEntry {
+  /** What it is called: a site's name ("YouTube"), or the bookmark's title as he wrote it ("STREAM MANAGER"). */
+  name: string;
+  /** http or https, nothing else. */
+  url: string;
+  source: CatalogueSource;
+  /** The folder the bookmark sits in ("【 vids & streams 】"), as he named it. A site has none. */
+  folder?: string;
+  /** A site's other spoken names ("hotmail", "my email"). */
+  keys?: string[];
+}
+
+/** A catalogue match at or above this opens without asking (when nothing ties with it). */
+export const CATALOGUE_ACT = 80;
+/** Under CATALOGUE_ACT but at least this: JARVIS asks "Did you mean …?". Under it: no match. */
+export const CATALOGUE_ASK = 55;
+/** Scores within this of the best are a tie, which is asked about rather than guessed. */
+export const CATALOGUE_TIE = 6;
+
+/** Words that are in what he says about a bookmark but never in its identity. */
+const CATALOGUE_FILLER = new Set(['the', 'my', 'a', 'an', 'and', 'bookmark', 'bookmarks', 'bookmarked', 'page', 'site', 'website', 'link', 'tab', 'please']);
+
+/** A title, a folder or a spoken name, compared: folded (case, punctuation, styled letters), filler gone. */
+export function catalogueKey(text: string): string {
+  return foldText(text).split(' ').filter((w) => w && !CATALOGUE_FILLER.has(w)).join(' ');
+}
+
+/** An http or https address in one canonical spelling, or null for anything else (javascript:, file:, place:). */
+export function canonicalUrl(url: unknown): string | null {
+  if (typeof url !== 'string' || !url.trim() || url.length > 2048) return null;
+  try {
+    const u = new URL(url.trim());
+    if (u.protocol !== 'http:' && u.protocol !== 'https:') return null;
+    return u.href;
+  } catch {
+    return null;
+  }
+}
+
+/** The named sites as catalogue entries: one per name and address, with every spoken key it has. */
+export function siteCatalogue(): CatalogueEntry[] {
+  const out: CatalogueEntry[] = [];
+  for (const [key, site] of Object.entries(SITES)) {
+    const same = out.find((e) => e.name === site.name && e.url === site.url);
+    if (same) same.keys = [...(same.keys ?? []), key];
+    else out.push({ name: site.name, url: site.url, source: 'site', keys: [key] });
+  }
+  return out;
+}
+
+/**
+ * The one catalogue the grammar, the planner and the run all read: the named sites first, then the
+ * bookmarks. A bookmark without an http(s) address or a name is left out; the same title at the
+ * same address in the same folder is kept once.
+ */
+export function mergeCatalogue(bookmarks: readonly CatalogueEntry[]): CatalogueEntry[] {
+  const out = siteCatalogue();
+  const seen = new Set<string>();
+  for (const b of bookmarks) {
+    const url = canonicalUrl(b?.url);
+    const name = typeof b?.name === 'string' ? b.name.replace(/\s+/g, ' ').trim().slice(0, 200) : '';
+    if (!url || !catalogueKey(name)) continue;
+    const folder = typeof b.folder === 'string' && b.folder.trim() ? b.folder.replace(/\s+/g, ' ').trim().slice(0, 120) : undefined;
+    const key = `${catalogueKey(name)}|${url}|${folder ? catalogueKey(folder) : ''}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push({ name, url: b.url.trim(), source: b.source === 'site' ? 'firefox' : b.source, ...(folder ? { folder } : {}) });
+  }
+  return out;
+}
+
+/** True when a step's address is a catalogued bookmark or a named site. The only addresses that open. */
+export function isCataloguedUrl(url: unknown, catalogue: readonly CatalogueEntry[]): boolean {
+  return catalogueEntryFor(url, catalogue) !== null;
+}
+
+/** The catalogue entry an address belongs to, or null. */
+export function catalogueEntryFor(url: unknown, catalogue: readonly CatalogueEntry[]): CatalogueEntry | null {
+  const wanted = canonicalUrl(url);
+  if (!wanted) return null;
+  return catalogue.find((e) => canonicalUrl(e.url) === wanted) ?? null;
+}
+
+/**
+ * A title as it is SAID: styled letters plain, emoji and brackets gone, an all-capitals title in
+ * title case ("STREAM MANAGER" is "Stream Manager"), at most eight words.
+ */
+export function spokenName(text: string): string {
+  const plain = plainLetters(text)
+    .replace(/[​-‏﻿]/g, '')
+    .replace(/[^\p{L}\p{N}\s&'’.+-]+/gu, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  const words = plain.split(' ').filter(Boolean).slice(0, 8);
+  const shouted = !/\p{Ll}/u.test(plain) && /\p{Lu}/u.test(plain);
+  const said = words.map((w) => (shouted && w.length > 1 ? w[0]! + w.slice(1).toLowerCase() : w)).join(' ');
+  return said || foldText(text) || 'that page';
+}
+
+/**
+ * How well spoken words name one entry, 0..100:
+ *   100  the same words ("stream manager" for "STREAM MANAGER");
+ *    92  the name plus words of its folder ("the work calendar" for CALENDAR in WORK);
+ *    85  the same words in another order;
+ *   65+  every word said is in the name, scaled by how much of the name was said;
+ *   60+  every word of the name was said, among others;
+ *  ≤81  otherwise half characters, half near-miss words ("stream manger"), when that is 0.6 or more.
+ */
+export function scoreCatalogue(spoken: string, entry: CatalogueEntry): number {
+  const q = catalogueKey(spoken);
+  if (!q) return 0;
+  const folder = entry.folder ? catalogueKey(entry.folder) : '';
+  let best = 0;
+  for (const name of [entry.name, ...(entry.keys ?? [])]) {
+    const n = catalogueKey(name);
+    if (!n) continue;
+    if (q === n) return 100;
+    const qt = q.split(' ');
+    const nt = n.split(' ');
+    const ft = folder ? folder.split(' ') : [];
+    let score = 0;
+    const qInN = qt.every((t) => nt.includes(t));
+    const nInQ = nt.every((t) => qt.includes(t));
+    if (qInN && nInQ) score = 85;
+    else if (nInQ && ft.length && qt.every((t) => nt.includes(t) || ft.includes(t))) score = 92;
+    else if (qInN) score = 65 + Math.round((20 * qt.length) / nt.length);
+    else if (nInQ) score = 60 + Math.round((20 * nt.length) / qt.length);
+    else {
+      const sim = 0.5 * charSimilarity(q, n) + 0.5 * tokenJaccard(qt, nt);
+      if (sim >= 0.6) score = Math.round(90 * sim);
+    }
+    best = Math.max(best, Math.min(score, 99));
+  }
+  return best;
+}
+
+/** True when spoken words name this folder: the same key, or every word said is in it. */
+export function folderMatches(spoken: string, folder: string | undefined): boolean {
+  if (!folder) return false;
+  const q = catalogueKey(spoken);
+  const f = catalogueKey(folder);
+  if (!q || !f) return false;
+  if (q === f) return true;
+  const ft = f.split(' ');
+  return q.split(' ').every((t) => ft.includes(t));
+}
+
+export interface CatalogueHit { entry: CatalogueEntry; score: number }
+
+/**
+ * The entries spoken words may mean, best first: every one within CATALOGUE_TIE of the best, one
+ * per address (the same page bookmarked twice is not a choice). A folder said with it ("in vids and
+ * streams") narrows the field to that folder when anything there fits. Empty when nothing reaches
+ * CATALOGUE_ASK.
+ */
+export function matchCatalogue(spoken: string, catalogue: readonly CatalogueEntry[], opts: { folder?: string } = {}): CatalogueHit[] {
+  let scored = catalogue
+    .map((entry) => ({ entry, score: scoreCatalogue(spoken, entry) }))
+    .filter((h) => h.score >= CATALOGUE_ASK);
+  if (opts.folder) {
+    const inFolder = scored.filter((h) => folderMatches(opts.folder!, h.entry.folder));
+    if (inFolder.length) scored = inFolder.map((h) => ({ ...h, score: Math.min(100, h.score + 4) }));
+  }
+  scored.sort((a, b) => b.score - a.score || Number(b.entry.source === 'site') - Number(a.entry.source === 'site'));
+  const best = scored[0];
+  if (!best) return [];
+  const out: CatalogueHit[] = [];
+  const urls = new Set<string>();
+  for (const h of scored) {
+    if (h.score < best.score - CATALOGUE_TIE) break;
+    const url = canonicalUrl(h.entry.url) ?? h.entry.url;
+    if (urls.has(url)) continue;
+    urls.add(url);
+    out.push(h);
+  }
+  return out;
+}
+
+/** Every folder name in the catalogue, once each, for "open X in <folder>". */
+export function catalogueFolders(catalogue: readonly CatalogueEntry[]): string[] {
+  const seen = new Map<string, string>();
+  for (const e of catalogue) if (e.folder && catalogueKey(e.folder) && !seen.has(catalogueKey(e.folder))) seen.set(catalogueKey(e.folder), e.folder);
+  return [...seen.values()];
+}
+
+/** True for a catalogue program that is a web browser (only a browser is handed an address). */
+export function isBrowserApp(app: Pick<AppEntry, 'name'> | null | undefined): boolean {
+  if (!app) return false;
+  const words = appKey(app.name).split(' ');
+  return BROWSERS.some((b) => words.includes(b));
+}
+
+/**
+ * "open <thing> [bookmark] [in|from <folder>] [in <browser>] [on <monitor>]", one clause. The
+ * browser and the word "bookmark" make the sentence the browser's (never a board node's); a folder
+ * is recognised only when the catalogue has one by that name. Null for a sentence that is not an
+ * open of one thing.
+ */
+export interface OpenRequest {
+  verb: string;
+  /** The words that name the page: "my stream manager". */
+  thing: string;
+  /** A browser was named ("in firefox", "in my browser"). */
+  browserNamed: boolean;
+  /** The browser it named, from the Start Menu catalogue; null for one not installed. */
+  browser: AppEntry | null;
+  /** The word said for it ("firefox", "browser"), when one was. */
+  browserWord?: string;
+  /** A catalogue folder said with it, as said. */
+  folder?: string;
+  monitor?: number;
+  /** "bookmark" was said. */
+  saysBookmark: boolean;
+  /** "node", "chip" or "on the board" was said: the board's, never the browser's. */
+  saysNode: boolean;
+}
+
+const OPEN_VERBS = /^(open(?: up)?|launch|bring up|pull up|load|visit|go to|take me to|show me|show)\s+(.+)$/;
+const BROWSER_WORDS = /\s+(?:in|on|using|with|through)\s+(?:my\s+|the\s+|a\s+)?(firefox|mozilla firefox|firefox browser|chrome|google chrome|edge|microsoft edge|brave|opera|vivaldi|browser|web browser)$/;
+
+export function parseOpenRequest(text: string, ctx: { apps: readonly AppEntry[]; catalogue?: readonly CatalogueEntry[] }): OpenRequest | null {
+  const sentence = text.toLowerCase().replace(/[.!?]+$/g, '').replace(/\s+/g, ' ').trim();
+  const opened = OPEN_VERBS.exec(sentence);
+  if (!opened) return null;
+  const verb = opened[1]!;
+  let rest = opened[2]!.trim();
+  let monitor: number | undefined;
+  const mon = /\s+on\s+(?:monitor\s+|screen\s+|display\s+)?(one|two|three|four|five|six|[1-6])$/.exec(rest);
+  if (mon) { monitor = MONITOR_WORDS[mon[1]!]; rest = rest.slice(0, mon.index).trim(); }
+  let browserNamed = false;
+  let browser: AppEntry | null = null;
+  const named = BROWSER_WORDS.exec(rest);
+  if (named) {
+    browserNamed = true;
+    const word = named[1]!;
+    browser = /browser$/.test(word) ? defaultBrowser(ctx.apps) : matchApp(word, ctx.apps);
+    if (browser && !isBrowserApp(browser)) browser = null;
+    rest = rest.slice(0, named.index).trim();
+  }
+  let saysBookmark = false;
+  const lead = /^(?:(?:my|the|a)\s+)?bookmark(?:s|ed)?\s+(?:for|called|named|to|of|titled)\s+(.+)$/.exec(rest);
+  if (lead) { saysBookmark = true; rest = lead[1]!.trim(); }
+  let folder: string | undefined;
+  const inFolder = /^(.+?)\s+(?:in|from|under|inside)\s+(?:the\s+|my\s+)?(.+?)(?:\s+folder)?$/.exec(rest);
+  if (inFolder && ctx.catalogue?.length) {
+    const said = inFolder[2]!;
+    if (catalogueFolders(ctx.catalogue).some((f) => folderMatches(said, f))) { folder = said; rest = inFolder[1]!.trim(); }
+  }
+  const tail = /\s+bookmark(?:s|ed)?$/.exec(rest);
+  if (tail) { saysBookmark = true; rest = rest.slice(0, tail.index).trim(); }
+  const saysNode = /\b(?:node|chip|component)$|\s+on the board$/.test(rest);
+  if (!rest || /^(?:it|that|this|them|the|my)$/.test(rest)) return null;
+  return { verb, thing: rest, browserNamed, browser, ...(named ? { browserWord: named[1]! } : {}), ...(folder ? { folder } : {}), ...(monitor ? { monitor } : {}), saysBookmark, saysNode };
+}
+
+/** True when the words are several requests ("stream manager and discord on two"), as parseDesktopCommand splits them. */
+export function severalClauses(text: string): boolean {
+  return /,|\s(?:and|then)\s/.test(text);
+}
+
+/** The step that opens a catalogue entry: its own address, its spoken name, the browser and monitor asked for. */
+export function catalogueStep(entry: CatalogueEntry, browser: AppEntry | null, monitor?: number): Extract<DesktopStep, { kind: 'url' }> {
+  return {
+    kind: 'url',
+    url: entry.url,
+    site: entry.source === 'site' ? entry.name : spokenName(entry.name),
+    ...(browser ? { browser: browser.name } : {}),
+    ...(monitor ? { monitor } : {})
+  };
+}
+
+/**
+ * The browser a catalogue entry opens in when none was named: a Chrome or Edge bookmark in its own
+ * browser when it is installed, everything else in the default browser (Firefox first).
+ */
+export function browserFor(entry: CatalogueEntry, apps: readonly AppEntry[]): AppEntry | null {
+  if (entry.source === 'chrome' || entry.source === 'edge') {
+    const own = matchApp(entry.source, apps);
+    if (own && isBrowserApp(own)) return own;
+  }
+  return defaultBrowser(apps);
+}
+
+/** "the Stream Manager bookmark", "YouTube": how a choice is named in a question. */
+export function catalogueLabel(entry: CatalogueEntry, withFolder = false): string {
+  if (entry.source === 'site') return entry.name;
+  const folder = withFolder && entry.folder ? ` in ${spokenName(entry.folder)}` : '';
+  return `the ${spokenName(entry.name)} bookmark${folder}`;
+}
+
 /* ────────────────────────── the sentence ────────────────────────── */
 
 const MONITOR_WORDS: Record<string, number> = { one: 1, '1': 1, two: 2, '2': 2, to: 2, too: 2, three: 3, '3': 3, four: 4, '4': 4, five: 5, '5': 5, six: 6, '6': 6 };
@@ -345,6 +665,11 @@ export interface ParseContext {
   apps: readonly AppEntry[];
   /** How many monitors are attached; the parser passes the number through, the service checks it. */
   monitors: number;
+  /**
+   * 2026-11-11: the merged catalogue (named sites and bookmarks, `mergeCatalogue`). Absent: the
+   * named SITES only, as before. A bookmark is opened by a clause only on a clear match.
+   */
+  catalogue?: readonly CatalogueEntry[];
 }
 
 const BROWSERS = ['firefox', 'chrome', 'edge', 'brave', 'opera', 'vivaldi'];
@@ -419,9 +744,19 @@ export function parseDesktopCommand(text: string, ctx: ParseContext): DesktopPla
     if (n) monitor = n;
     const site = matchSite(thing);
     const app = site ? null : matchApp(thing, ctx.apps);
+    // 2026-11-11: a bookmark, on a clear and single match, in a sentence of several clauses ("open
+    // stream manager in firefox and obs on two"). One clause is intent.ts's catalogue rule, which
+    // weighs a bookmark against the board's nodes first. A program of that name wins unless a
+    // browser was named ("open discord" launches Discord; "open discord in firefox" is the page).
+    const inBrowser = !!m[2] && BROWSERS.some((b) => m[2]!.split(' ').includes(b));
+    const marks = !site && ctx.catalogue && clauses.length > 1 ? matchCatalogue(thing, ctx.catalogue) : [];
+    const mark = marks.length === 1 && marks[0]!.score >= CATALOGUE_ACT && (inBrowser || !app) ? marks[0]!.entry : null;
     if (site) {
       const browser = m[2] ? matchApp(m[2], ctx.apps) : defaultBrowser(ctx.apps);
       steps.push({ kind: 'url', url: site.url, site: site.name, ...(browser ? { browser: browser.name } : {}), ...(monitor ? { monitor } : {}) });
+    } else if (mark) {
+      const named = m[2] ? matchApp(m[2], ctx.apps) : null;
+      steps.push(catalogueStep(mark, named && isBrowserApp(named) ? named : browserFor(mark, ctx.apps), monitor));
     } else if (app) {
       // "open X in firefox" with X not a site: the "in" was part of the name; try the whole thing.
       const whole = m[2] ? matchApp(rest.replace(/\s+on\s+.*$/, ''), ctx.apps) : null;
@@ -574,6 +909,11 @@ export interface NormaliseContext {
   apps: readonly AppEntry[];
   /** How many monitors are attached. */
   monitors: number;
+  /**
+   * 2026-11-11: the merged catalogue (`mergeCatalogue`): a `url` step passes only for one of these.
+   * Absent: the named SITES only.
+   */
+  catalogue?: readonly CatalogueEntry[];
 }
 
 export interface NormalisedPlan {
@@ -621,10 +961,46 @@ export function plannerChord(combo: string): { ok: true; chord: string } | { ok:
 }
 
 /**
+ * A planned `url` step, or why not. The page is named by `bookmark` (a catalogue name, matched
+ * exactly: case and punctuation aside) or by `url` (an address in the catalogue); either way the
+ * step carries the CATALOGUE's address, never the one written. The browser, when named, must be a
+ * browser in the Start Menu: an address is never handed to any other program.
+ */
+function plannedUrl(o: Record<string, unknown>, ctx: NormaliseContext): Extract<DesktopStep, { kind: 'url' }> | { why: string } {
+  const catalogue = ctx.catalogue ?? siteCatalogue();
+  const byName = clip(o['bookmark'] ?? o['site'] ?? o['name'], 200);
+  const written = typeof o['url'] === 'string' ? o['url'] : '';
+  let entry: CatalogueEntry | null = null;
+  if (written) {
+    entry = catalogueEntryFor(written, catalogue);
+    if (!entry) return { why: `${clip(written, 80) || 'that address'} is not a bookmark or a named site, and no other address opens` };
+  } else if (byName) {
+    const key = catalogueKey(byName);
+    const named = catalogue.filter((e) => [e.name, ...(e.keys ?? [])].some((n) => catalogueKey(n) === key));
+    const urls = new Set(named.map((e) => canonicalUrl(e.url)));
+    if (!named.length) return { why: `"${byName}" is not a bookmark or a named site` };
+    if (urls.size > 1) return { why: `"${byName}" is the name of ${urls.size} bookmarks; which one is yours to say` };
+    entry = named[0]!;
+  } else {
+    return { why: 'a url step with no bookmark and no address' };
+  }
+  let browser: AppEntry | null = null;
+  const browserName = clip(o['browser'], 60);
+  if (browserName) {
+    browser = matchApp(browserName, ctx.apps);
+    if (!browser || !isBrowserApp(browser)) return { why: `${browserName} is not a browser in the Start Menu` };
+  }
+  return catalogueStep(entry, browser ?? browserFor(entry, ctx.apps), monitorIn(o['monitor'], ctx.monitors));
+}
+
+/**
  * A model-written plan, made safe to run or refused: every step outside the rules is dropped with
  * its reason, and a plan with anything dropped does not run at all (a half plan would type into
  * whatever window its missing first step should have opened). The rules, from docs/07:
- *   - only PLANNER_STEP_KINDS: no `mouse` coordinate, no `url`, no `say`, nothing that runs a path;
+ *   - only PLANNER_STEP_KINDS: no `mouse` coordinate, no `say`, nothing that runs a path;
+ *   - since 2026-11-11 also `url`, but only for a catalogued bookmark or named site (`ctx.catalogue`,
+ *     by its address or its exact name), rewritten to the catalogue's own address, in a browser;
+ *     any other address (dictated, invented, or a near miss) is dropped;
  *   - `launch` names a catalogue entry and is rewritten to that entry's exact name; never a shell;
  *   - `focus`, `place`, `uiaClick` name a window by title words, never a shell's or a sign-in's;
  *   - `uiaClick` never presses a control that answers a dialog or closes something;
@@ -642,6 +1018,12 @@ export function normalisePlan(raw: unknown, ctx: NormaliseContext): NormalisedPl
     if (!item || typeof item !== 'object' || Array.isArray(item)) { drop('not a step'); return; }
     const o = item as Record<string, unknown>;
     const kind = typeof o['kind'] === 'string' ? o['kind'] : '';
+    if (kind === 'url') {
+      const step = plannedUrl(o, ctx);
+      if ('why' in step) drop(step.why);
+      else steps.push(step);
+      return;
+    }
     if (!(PLANNER_STEP_KINDS as readonly string[]).includes(kind)) { drop(`"${clip(kind, 30) || 'no kind'}" is not a step the planner may use`); return; }
     switch (kind) {
       case 'launch': {

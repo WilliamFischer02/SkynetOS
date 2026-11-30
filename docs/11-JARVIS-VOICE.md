@@ -47,7 +47,8 @@ helper report, not to a live mic.
 
 **The board window still decides.** A sentence, spoken or typed into the hologram, goes to the board
 window as `voice:heard`, where `resolveIntent` already lives. Desktop commands are one more kind of
-intent there. Nothing is re-implemented in the small window.
+intent there. Nothing is re-implemented in the small window. (With no board window open, main
+decides with the same grammar: § The window → Voice only.)
 
 **Launch on boot** is SkynetOS's own start-with-Windows switch (docs/06 M10, `npm run autostart:on`)
 plus `hologram.enabled`. There is no second program to register.
@@ -59,7 +60,8 @@ plus `hologram.enabled`. There is no second program to register.
 - `hologram.size` DIPs (a 480 square by default, resizable 320–1600 a side since 2026-09-27),
   frameless, on the taskbar, `alwaysOnTop` by setting. Bottom-right of the primary display's work
   area by default; it remembers a drag.
-- **Close is minimise.** The X minimises; the app quits from the board or the tray as before.
+- **Close is minimise.** The X minimises; the app quits from the tray's Quit, or when the last
+  window closes with voice off (§ Voice only below).
 - Drawn like the board: a small canvas scaled by a whole number, nearest-neighbour, a limited
   palette, ordered dither, no filters. The "blue analog hologram" is six blues from near-black to
   white-cyan, latitude rings, scanlines drawn as pixels, and an occasional one-frame flicker.
@@ -99,30 +101,173 @@ stays as the accessible name, the title as the tooltip); the TRAIN, DESK and ACT
 inside the stage; the text box and SEND share one row at every width. Pure helpers and tests:
 `packages/shared/hologram.ts`, `test/hologram-size.test.ts`.
 
+### The caption, word by word (2026-11-11)
+
+William: "make the text JARVIS is saying appear word by word as the words are said … and the text
+and typeface could have some effects applied to look more holographic." While a line is said, the
+caption shows it one word at a time, in step with the voice (`HoloCaption.tsx`, timing in
+`packages/shared/holo-caption.ts`, `test/holo-caption.test.ts`). No channel was added: the onsets
+ride inside `speech:state` as `words: {at, position, length}[]`, and `speech:levels` frames (whose
+`t` is ms into the line) keep the window's clock honest.
+
+- **Windows' voice**: the sidecar's own WORD boundaries, forwarded by main as they happen (every
+  one so far, ms from START). A word shows when it is said.
+- **The profile and VoiceStudio**: nothing reports words, so main estimates every onset from the
+  WAV's levels timeline before the line plays (`wordOnsetsFromLevels`): leading and trailing
+  silence trimmed, silences of 130 ms or more matched to the line's commas and full stops, each
+  stretch shared out by syllables, each onset snapped to the nearest rise in loudness within
+  ±120 ms. Sent once, when the line starts.
+- **Neither** (a WAV that could not be analysed, or a Windows line whose first word is 700 ms
+  overdue): a timed reveal at five syllables a second.
+
+The look keeps the anti-mush rules (docs/02): a word arrives in whole frames, never a fade (two
+frames a ghost in the mid blue 3 px low, two frames white-hot with a 2 px blue/cyan fringe, two
+bright with a 1 px fringe, then rest), and the glow is a ring of whole-pixel shadows in the blues
+one and two steps above the background, never a blur. The word being said is the bright ink with
+the stronger ring and a 1 px bar under it that fills in eighths. Departure Mono, already loaded;
+no font is fetched. Every word is laid out, hidden, when the line starts, so a long line wraps
+and never clips; since the chrome (below) the caption's box never changes height at all, and a
+line that needs more rows rises over the foot of the stage. The finished
+line stays 1.2 s when the turn has nothing else to say. It takes the caption's place only where
+the caption would print the line (`spokenCaptionShows`): never in stream mode, never over a
+failure, a question or a desktop step, never for a profile recording played back. Reduced motion:
+the whole line at once, still. A frame loop runs only while a line is said and writes to the DOM
+only when a word arrives or the bar steps. The page mounts it in the caption's own box, right
+after the plain caption (it was `TurnStrip` until the chrome); the plain caption is hidden while it
+shows (`.holo-caption:has(+ .holo-say)`). Not yet seen on screen.
+
+### The chrome (2026-11-11)
+
+William asked for "UI modernization" of this window. No state, channel or control changed meaning,
+and every id and class the code reads is the same; what changed is how it is drawn. All of it is
+one token layer at the top of `src/renderer/ui/hologram.css`, which every rule after it and
+`hologram-actions.css` read. Not yet seen on screen. What to check it against:
+
+- **Top to bottom:** the control bar; the stage (the globe, the action layer, and two corner
+  readouts moved there from rows under the caption: the Claude Code session or its picker top
+  left, the voice saying the line top right); the caption's box; the status strip; the text box.
+  Every row but the stage is a FIXED height, so nothing JARVIS says or does re-measures the globe:
+  the strip is always laid out (with nothing to say it is an empty box, which is what the table's
+  "hidden" in § One turn at a time now means), and the caption's box is one caption line tall; a
+  line that needs more rows rises over the foot of the stage on a dark scrim. The globe's side:
+  330 px at the 480 default (it was 375 at rest and shrank to about 280 while a line was said with
+  the strip up), 157 at 320, 301 at 640, 676 in a 720 × 1280 portrait (width-bound, with about
+  250 px spare for a rising caption), 767 at 1920 × 1080, 1150 at 1600.
+- **Palette:** the globe's own ramps as roles: field `#04090F`, raised `#0B1E36` (the bar, a hover,
+  a lit card), line `#12466E`, mid `#1F80B8`, ink `#48C8F0`, bright `#B8F4FF`, white-hot `#FFFFFF`.
+  The fault mood swaps the roles to the amber ramp. The status LEDs (docs/02) only on small marks:
+  DONE green `#57C25A`, DESK live `#E0A22E`, the recording light `#D2453B`. The grip stays copper.
+- **Type:** Departure Mono only (docs/02 rule 8), so the roles differ in size and tracking: the
+  strip's state word (display, tracked 2 px), labels (buttons, chips, readouts, 1 px), body, and
+  the caption, the largest whole multiple of 11 px the window allows (`captionTypeFor`,
+  packages/shared/holo-caption.ts): 11 px at 320, 22 at 400–480, 33 at 640, 44 in a 720 × 1280
+  portrait, 55 at 1920 × 1080, 66 at 1600; at most 40 characters a line, centred, tracked in whole
+  pixels, a one-pixel same-colour shadow to the right for weight (the face has one weight), and the
+  caption's ring of whole-pixel blues kept. From 44 px (32 px capitals, about 9 mm on a 24-inch
+  1080p screen) it reads at 2 m; at the 480 default (16 px capitals) at about 1 m.
+- **Space and motion:** spacing 1, 2, 4, 6, 8, 10, 14 px × the chrome scale; a control 24 px; the
+  strip 30; accent bars and the focus ring 2. Radius 0 everywhere (a token: one line to change).
+  Durations 120 ms (hover, press, a typed character), 200 ms (a phase's colours arriving), 150 ms
+  (a caption word's stepped entrance), 500 ms (the fault blink), 600 ms (DONE's flash), 1 s
+  (blinks), 1.4 s (the thinking light), 2.4 s (the listening breath). `prefers-reduced-motion`
+  makes every one 0 and stops every loop.
+- **The control bar:** one raised bar with a hairline; the same words and icons. On every button in
+  the window: at rest a word; hover a raised fill and the bright word; pressed one pixel down onto
+  the mid blue, the word white; ON (MIC live, SAY on, a panel open, DICT running) a 2 px accent
+  under the bright word; DESK live the accent and the word in amber; keyboard focus a 2 px bright
+  ring inside the button. STOP has a bright outline that goes amber under the pointer.
+- **The strip, per phase:** a 2 px accent down the left edge, the glyph and the word in the phase's
+  colour; the word sits in a nine-letter slot and the timer in a fixed tabular one, so the detail
+  never slides. Idle: nothing (a microphone in `standby`, if a build ever reports one, is a 3 px
+  dim dot). LISTENING `#B8F4FF`, border, accent and ● breathing. HEARD `#48C8F0`, one pass of light
+  along the strip. THINKING `#1F80B8`, the light passing again and again. SPEAKING `#48C8F0`, a short
+  bright carrier running along the bottom lane. ACTING white, with a white border, one cell per step
+  in the lane, the done ones lit, the current one pulsing. WAITING FOR YOU `#B8F4FF` border, the ?
+  blinking once a second in whole steps. DONE green, one dim flash. FAILED amber word, detail and
+  border, the border blinking twice at 2 Hz, then still.
+- **The overlays** (the program carousel, the typing box, the picture, film and model cards) take
+  the same tokens: their heads carry the strip's 2 px bright accent on the left, the chosen program
+  card the ON accent underneath, the labels the label tracking. Their sizes are unchanged.
+- **The pixel rules,** held by `test/hologram-css.test.ts`: no blur anywhere, no backdrop-filter,
+  every shadow zero-blur, no fractional `scale()` in either sheet, raster pictures nearest-neighbour,
+  every phase a colour token, every duration zero under reduced motion, no colour outside the token
+  layer. What moves is colour and opacity, and gradients of light sliding along the strip
+  (screen-blended); no size or position is ever transitioned.
+
+**Seen on 2026-11-12, by the smoke run, not yet by William.** `npm run smoke:shots` now photographs
+the JARVIS window too (`src/main/smoke-hologram.ts`): it opens the window the write-nothing way
+(`openHologramForSmoke`: no `hologram.enabled` write, no Claude pre-warm, the size and place savers
+off), feeds it the same `turn:state`, `voice:state`, `speech:state` and level events main fans out,
+and saves `holo-<width>-<state>.png` for READY, LISTENING (with a partial), HEARD, THINKING,
+SPEAKING (with speech levels), ACTING (step 2 of 5), WAITING FOR YOU, DONE and FAILED, at the saved
+size and again at 640 × 1080. `SKYNET_SMOKE_HOLOGRAM=0` skips it. The first run found two things and
+both are fixed: on a fault the orb's canvas clears to the amber ramp's darkest step while the window
+behind it stayed blue, so the canvas showed as a rectangle (`.mood-fault` now sets `--c-bg` to
+`--amber-0`); and the page was asking main for `board:load` at start (`ui/boardVoice.ts` warmed the
+board index on every page; now only on the board's).
+
 ### The tray icon (M13.5, built 2026-09-27)
 
 A second home for the board and this window when both are minimised. `src/main/services/tray.ts`,
 created at app ready (not during a smoke capture). The icon is the JARVIS orb in this window's six
 blues on transparent, 16 px and 32 px (`npm run icon:tray` → `assets/tray/`, checked in; an install
 reads `resources/assets/tray/`); Windows takes the one that matches the display scale. Tooltip
-**SkynetOS**. Left click shows, restores and focuses the board. Right click, built fresh each time
-(`trayMenuTemplate` in `packages/shared/tray.ts`): **Open board**, **JARVIS Voice** (`openHologram`),
-**Voice** ✓, **Desk control** ✓, ─, **Start with Windows** ✓, ─, **Quit** (`app.quit()`, the same
-will-quit path as closing the board, which now quits explicitly). The checkboxes call the same
-main-side functions as the user-only switches; the tray adds no channel. `tray.minimizeToTray`
-in settings.json (default false) hides the board on minimise instead of putting it on the taskbar,
-only while the tray exists. An icon that will not load is logged; the tray still works.
+**SkynetOS**. Left click shows, restores and focuses the board, and opens a new one if it was
+closed. Right click, built fresh each time (`trayMenuTemplate` in `packages/shared/tray.ts`):
+**Open board**, **JARVIS Voice** (`openHologram`), **JARVIS Voice only** (§ Voice only), **Voice** ✓,
+**Desk control** ✓, ─, **Start with Windows** ✓, ─, **Quit** (`app.quit()`: before-quit, every
+window closes, will-quit). The checkboxes call the same main-side functions as the user-only
+switches; the tray adds no channel. `tray.minimizeToTray` in settings.json (default false) hides the
+board on minimise instead of putting it on the taskbar, only while the tray exists. An icon that
+will not load is logged; the tray still works.
+
+### Voice only (built 2026-11-11; not yet seen on screen)
+
+William: "allow the JARVIS Voice program to run independently of SkynetOS's main board being open."
+Until now the board's `closed` was `app.quit()`, so this window lived exactly as long as the board.
+
+- **Starting without the board.** `SkynetOS.exe --voice-only` (a shortcut's target can carry it), or
+  `npm run voice` from the repo (`electron-vite dev -- --voice-only`), starts everything in main as
+  usual (tray, voice, speech, desktop helper, activity feed, planner, scheduler) and opens THIS
+  window instead of the board. It writes no setting: `hologram.enabled` is not touched, and voice
+  comes back as it was left (the flag never switches the microphone on; MIC is one press away).
+  The cameras are not opened without a board; they come back when one opens.
+- **From a running SkynetOS.** The tray's **JARVIS Voice only** brings this window forward, then
+  closes the board. **Open board** (or a left click) builds a new board window when there is none.
+- **Closing the board no longer quits** while this window is open or voice is on. One rule decides
+  every close (`shouldQuitOnClose`, `packages/shared/voice-only.ts`, `test/voice-only.test.ts`):
+  SkynetOS stays up while the board or this window is open; with neither, it stays up only while
+  voice is on AND the tray exists (JARVIS listening in the tray, which brings either window back);
+  otherwise that was the last window and it quits. So: **Quit** in the tray always quits;
+  **SHUT DOWN** ("Jarvis, shut yourself down") switches voice off before it closes this window, so
+  with no board open SkynetOS quits, and with the board open it is untouched, as before; **CLOSE**
+  with no board quits when voice is off and leaves JARVIS in the tray when voice is on.
+- **A sentence with no board** (`src/main/services/voice-only.ts`). The board has always decided; with
+  none, main resolves the sentence with the same `resolveIntent`, over the root board read-only,
+  and calls the same main functions the board's channels reach: desktop rules, the planner, then
+  conversation, this window's own controls, saved actions, dictation targets, SPLIT, "stop", "stop
+  listening". Everything that needs the board (an edit, a wire, a room, select, open a node, zoom,
+  undo, a read-back "go", manual control, and "ask the face …") is said as **"The board is not
+  open."** A spoken deletion keeps "I don't delete by voice." `voice:typed` no longer requires a
+  board window, so the text box works too.
+- **A second launch.** A copy started `--voice-only` while SkynetOS runs does not replace it (the
+  newest-wins hand-over is for a fresher build): the running copy opens or restores this window,
+  board and all, and the new copy exits. Any other second launch hands over as before.
+- No channel was added. This window keeps exactly `HOLOGRAM_ALLOWED`, board or no board. Rules:
+  docs/07 § JARVIS Voice, the Voice-only row.
 
 ---
 
 ## Speech
 
-`src/main/services/speech.ts`, types in `packages/shared/speech.ts`. Two backends, one switch.
+`src/main/services/speech.ts`, types in `packages/shared/speech.ts`. Three backends for speaking, one switch (`speech.backend`); and since 2026-11-11 a second, separate switch for hearing (`voice.asr.backend`, the last row).
 
 | Backend | What it is | State |
 |---|---|---|
 | `sapi` | Windows' own synthesiser, System.Speech in a PowerShell sidecar. Uses whichever voice `speech.voice` names, else the best en-GB male installed, else the first voice. Reports word boundaries, which is what the sphere breathes to | Built 2026-09-24. This PC has only David, Zira and Mark; an en-GB voice is an add-on: Settings → Time & Language → Speech → Add voices → English (United Kingdom) |
 | `server` | A synthesis server on 127.0.0.1 that takes `{text, profile}` and answers a WAV, played through the same sidecar. The profile is William's own voice (below) | The client side is built; no server is installed. `speech:status` says so and `say` falls back to `sapi`, so JARVIS is never mute |
+| `voicestudio` | VoiceStudio's local backend on 127.0.0.1:3900 (docs/12 § Part A): `POST /generate` as a form with `profile_id` = `speech.voicestudio.voice` (a VoiceStudio voice made from one of William's clips) and `engine` = `speech.voicestudio.engine`, answered as a WAV, played through the same sidecar. Health is `GET /.well-known/voicestudio-speech`; there is no warm route, the engine loads on the first line (the first bank line, in the background). `speech.profile` stays the SkynetOS profile name, so the acknowledgement bank lives in the same folder, keyed by `voicestudio:<engine>:<voice>`. Never started or installed by SkynetOS; William opens VoiceStudio | Built 2026-11-11; routed, labelled (`VOICESTUDIO jarvis · READY (omnivoice)`) and tested in `test/speech.test.ts`; not yet heard: the first synthesis waits on William accepting the OmniVoice licence in VoiceStudio's Model Catalogue. Set with `speech.backend: "voicestudio"` and `speech.voicestudio: { voice: "<id from GET /profiles>" }`; the hologram's toggle offers Windows' voice from it and the profile from Windows' voice |
+| `voice.asr: voicestudio` (hearing, not speaking) | The other direction, and a separate switch: VoiceStudio's speech platform transcribes the sentence AS IT IS HEARD (`voice.asr.backend`, default `whisper`; packages/shared/asr.ts, services/asr-stream.ts). The capture window streams 16 kHz PCM16 in ~100 ms chunks on `voice:captured` from the moment the sentence certainly begins; main forwards them to `ws://127.0.0.1:3900/v1/audio/transcriptions/stream?sr=16000&pcm=1&model=<voice.asr.model>` (127.0.0.1 only, `asrStreamUrl`) and posts each partial to the turn as `partialTranscript`, so LISTENING shows “open fire …” while he speaks, never stepping backwards (`stablePartial`). The sentence ends at VoiceStudio's own utterance final or after 600 ms of quiet (`END_SILENCE_MS_STREAMING`), whichever comes first; at a quiet end, VoiceStudio (padded with 600 ms of digital silence so its gate passes) and whisper are asked for the same sentence together and the first to write words down answers (`firstHeard`). Refused, down, or silent within 1.2 s, whisper answers alone and the log says so. VoiceStudio's end-of-session summary is never asked for: it refines that text first (4,054 ms here). The model is `sherpa-parakeet-tdt-v3`, the one installed (offline-kind: partials re-decoded every 0.8 s); `sherpa-zipformer-en-20m` (44 MB, VoiceStudio's Model Catalogue) is the true streaming recogniser and would answer at the 600 ms end on its own. The model is warmed at voice start with an empty session (`warmAsrStream`, 1.97 s cold) | Built 2026-11-11; measured end to end on synthesised speech (§ Where the time goes: 571–650 ms from end of speech to text, against whisper's 1,151–1,177 ms); not yet heard on William's microphone. Off until settings.json says `"voice": { "asr": { "backend": "voicestudio" } }`. On this PC whisper answered first every time: the speed is the 600 ms end and the words on screen are VoiceStudio's. docs/07 § Voice has its row, including VoiceStudio's own refinement of the session's text |
 
 What JARVIS says is composed, not generated: `replyFor(plan, result)` in
 `packages/shared/desktop.ts` for desktop work, and the one-line result `actOnIntent` already returns
@@ -232,12 +377,100 @@ Rules in docs/07 § Desktop control.
   `move <app> to <n>`, `open <site> in <browser>`, `open <site>` (hotmail/outlook, gmail, youtube,
   github, claude, reddit, x, chatgpt). "Open the stalker" still opens the board node: the desktop
   rule fires only when a catalogue app or a site matches. Since 2026-09-27 also `press`, `scroll`,
-  `click` and `type` "in <app>" (§ Reaching into windows, the board, and a terminal).
+  `click` and `type` "in <app>" (§ Reaching into windows, the board, and a terminal). Since
+  2026-11-11 also `open <bookmark title> [in <browser>]` (below).
 - **The helper** is its own PowerShell sidecar with user32 `SetWindowPos`, `ShowWindow`,
   `SetForegroundWindow`, `SetCursorPos` and `SendInput`. The window TRACKER (`window-tracker.ts`)
   stays read-only and untouched; `test/avatar-window.test.ts` holds it there.
 
 **Built 2026-09-24.** Not yet run against the desktop; the first plan runs with William watching.
+
+### Bookmarks by voice (built 2026-11-11; not yet said aloud)
+
+docs/12 Part C, fact 3: "open my stream manager in firefox" opened a board node. `resolveIntent`'s
+own "open" matched a node by one shared word before any rule knew the sentence named a browser, and
+the rule grammar knew twelve sites, none of them a bookmark.
+
+- **The catalogue** (`CatalogueEntry`, `mergeCatalogue` in `packages/shared/desktop.ts`;
+  `src/main/services/bookmarks.ts`): the twelve named SITES, then William's bookmarks. Firefox's
+  `places.sqlite` in the profile Firefox itself uses (profiles.ini's `[Install…] Default`): the WAL
+  and the database are copied to `userData/bookmarks/`, the copy is opened read-only with
+  `node:sqlite` (`moz_bookmarks` joined to `moz_places`, each with its folder; tags, separators and
+  non-http(s) addresses left out), and the copy is deleted. Chrome's and Edge's `Bookmarks` JSON in
+  every profile. Loaded 4 s after boot, refreshed every 10 minutes when a file changed, and on
+  demand when a sentence asks for a bookmark that is not there. Measured 2026-11-11 on this PC:
+  145 Firefox, 114 Chrome and 172 Edge bookmarks, read in 23 ms; STREAM MANAGER resolves, in
+  "【 vids & streams 】".
+- **Matching** (`catalogueKey`, `scoreCatalogue`, `matchCatalogue`): case, punctuation and
+  typography do not count (fullwidth "ＷＯＲＫ", mathematical "𝑻𝑨𝑿𝑬𝑺", small capitals "ᴘᴀꜱᴛ ᴡᴏʀᴋ",
+  "&" as "and"; "the", "my", "bookmark", "page" are filler). 100 for the same words, 92 for the name
+  with words of its folder ("the work calendar"), 85 for the same words reordered, 65 to 85 for part
+  of the name, 60 to 80 for the name among other words, and up to 81 for a near miss ("stream
+  manger" scores 87 with the name's own words). At 80 a single match opens; 55 to 80 is asked about;
+  under 55 is no match. Two bookmarks within 6 points with different addresses are asked about; the
+  same page bookmarked twice is one choice; a named site beats a bookmark at the same score.
+- **The grammar** (`catalogueIntent` in intent.ts, before the desktop and board rules): `open |
+  launch | bring up | pull up | load | visit <title> [bookmark] [in|from <folder> [folder]] [in
+  <browser> | in my browser] [on <monitor>]`; "go to", "take me to" and "show me" only with a
+  browser or "bookmark". A sentence that names a browser, says "bookmark" or names a folder is NEVER
+  a board node's: with the bookmark in `IntentContext.catalogue` it is a `url` plan; without (the
+  board does not hold the bookmarks yet, below) it goes to main as `plannable`, where
+  `beforePlanner` reads the catalogue. A sentence that names only a title ("open stream manager")
+  is weighed against the room's best node (`pageOrNode`, packages/shared/phrasebook.ts): a node
+  that shares only part of a word ("STREAMERBOT") loses to a clear bookmark; a node that holds every
+  word said (`scoreNode` 70 or more: "CALENDAR PANE" for "open calendar") ties and main asks; a node
+  that fits 6 points better keeps it; and a loose bookmark match (under 80) with no browser named is
+  never asked about, it is the planner's to judge. "the … node", "the … chip" and "on the
+  board" are the board's outright. A program of that name still launches ("open discord"), unless a
+  browser was named ("open discord in firefox" is the page); the named sites are unchanged; several
+  clauses still split ("open stream manager in firefox and discord on two").
+- **The browser opens a catalogued page or nothing** (docs/07, the bookmarks row): `normalisePlan`
+  keeps a planned `url` step only for a catalogue name (`{"kind":"url","bookmark":"Stream Manager"}`)
+  or address and rewrites it to the catalogue's address; `runStep` refuses any other address at run
+  time and hands one only to a browser. The planner's prompt lists at most 8 bookmark names that
+  share a word with the sentence (`# BOOKMARKS`), never an address.
+
+### The ask, and the phrasebook (built 2026-11-11; not yet said aloud)
+
+`packages/shared/phrasebook.ts` (pure: folding, similarity, the list, the choice and its answer),
+`src/main/services/phrasebook.ts` (the file, the question, `beforePlanner`), hooked into
+`planAndRun` before its gates and before any model, so every sentence the board's grammar hands on
+(`unknown`, `plannable` or not understood) passes through it first:
+
+1. **"Forget that"** ("unlearn that", "don't remember that") removes the last learned pair, and a
+   plan's action memory with it.
+2. **The answer to the last question.** When JARVIS is unsure (two candidates within 6 points, or a
+   best one under 80) he asks once, with at most three options: "Which one: the Stream Manager
+   bookmark, or the Streamerbot node?", "Did you mean the Stream Manager bookmark?". Once it has been
+   said, the turn is WAITING (the planner's own `ask` path), so the follow-up microphone opens. Only
+   the very next turn may answer, within 45 s: "the bookmark", "the node", "the first one", "two",
+   "the latter", "the one in work", a name, "yes" (to a single option), or "no" / "neither" /
+   "cancel". Anything else is a new request and the question lapses. The answer is carried out (a
+   page through `runPlan`; a node by handing the turn engine the typed line "open the <name> node",
+   which the board's grammar opens as if he had said it) and the pair is learned.
+3. **Tier 1, the phrasebook's exact match**: the sentence normalised (`normalisePhrase`: folded, the
+   wake word and courtesy gone from both ends, "the", "a", "my" and "um" gone) equals a learned one.
+   Applied without asking, if what it meant is still there (the bookmark kept, the node in the room).
+4. **The catalogue rule**, as the grammar above, with the room's nodes from `board:context`.
+5. **Tier 2, similarity** (`matchPhrase`: half Damerau-Levenshtein over the sentence, half token
+   Jaccard where a near-miss word of four letters or more counts as the word): 0.85 and above is
+   applied, 0.72 to 0.85 is asked about ("Did you mean …?"), two meanings within 0.02 belong to
+   nobody, and a sentence of one word never matches by similarity. A learned PLAN is reused for a
+   different sentence only at 0.92, never when it types text, by handing its action-memory key to
+   the planner ("Same as last time.", the same read-back and halt).
+
+Every planned sentence that runs is learned under its plan (`learnPlanned`), so JARVIS learns his
+phrasings without asking. The file is `userData/phrasebook.jsonl`: `{"s": sentence, "k": "url" |
+"node" | "plan", "id": …, "d": "YYYY-MM-DD"}` a line, at most 2,000, the oldest dropped; text only.
+Every resolver path now reports a confidence (`intentConfidence`: a scored node or bookmark over 100,
+a fixed phrase 1, an ambiguity 0.5, not understood 0). There is no third, embedding tier: that is a
+dependency to decide separately (docs/12 Part C).
+
+**Not wired yet (other owners' files):** the board's `IntentContext` does not carry the catalogue
+(`useBoardStore` / `actOnIntent.ts`, and no channel hands it over yet), so on the board a title said
+with no browser and no "bookmark" still loses to a node that shares a word with it; Voice only's
+`contextWithoutBoard` the same; and `recallPlan` (action-memory.ts) re-checks a remembered plan
+without the catalogue, so a remembered plan with a bookmark step is forgotten and planned again.
 
 ---
 
@@ -257,7 +490,10 @@ voice pipeline. Now:
   answer to one or two spoken sentences, logs the exchange to `userData/conversation.jsonl`, and
   speaks it through the speech service. The model composes a reply to William's own sentence; it
   cannot start speech on its own, open the Face, or act. When the model is unavailable, a composed
-  line says so and what JARVIS can still do.
+  line says so and what JARVIS can still do. Since 2026-11-11 the Claude Code process stays up
+  between sentences (one for conversation, one for the planner), is cleared after every reply so
+  each reply sees only its own prompt, and is started when the microphone opens: a reply costs
+  ~0.7–0.8 s of model time instead of ~3.6 s (§ Where the time goes, the warm process).
 - **Then the microphone opens once more, without the wake phrase.** Once the TURN has ended (since
   2026-09-27; before, when JARVIS finished speaking, which opened it after the planner's read-back
   and before the plan ran: § One turn at a time), and a 350 ms pause for the room, the capture
@@ -304,7 +540,7 @@ and ticks every 250 ms while anything is going on. Producers:
 
 | Producer | Events |
 |---|---|
-| the capture window (`voice:mic`, capture window only), through services/voice.ts | `micOpened(wake \| followUp \| press \| hotkey)` when its tracks START, `speechStarted` when the endpointer hears the sentence begin, `micClosed` the instant the tracks STOP; then `sentence(text)`, `partialTranscript(text)` (a continued sentence) or `nothingHeard` |
+| the capture window (`voice:mic`, capture window only), through services/voice.ts | `micOpened(wake \| followUp \| press \| hotkey)` when its tracks START, `speechStarted` when the endpointer hears the sentence begin, `micClosed` the instant the tracks STOP (since 2026-11-11: the instant the SENTENCE capture ends; the pre-roll ring's tracks report `standby`, which is shown as closed, `reportMic`); then `sentence(text)`, `partialTranscript(text)` (a continued sentence, or VoiceStudio's words so far on the `voicestudio` ASR backend) or `nothingHeard` |
 | services/speech.ts | `speakStart` / `speakEnd` from the sidecar's own START, DONE, STOPPED and PLAYED (a profile recording played back is not a turn line) |
 | services/desktop.ts `runPlan(plan, { onStep })` | `planStarted(of)`, `step(index, label)` per step with a label ("FOCUS FIREFOX", "PRESS SPACE", "LAUNCH NOTEPAD", "CLICK 'NEW TAB'", `stepLabel`), `failed` at once on a failure or refusal; `done` (with "Done." after more than one step) only for a plan nobody's sentence started (a gesture, a panel) |
 | services/planner.ts | `thinking('PLANNING')`; then `ask(question)` once the question has been SPOKEN, or the read-back, `thinking('ABOUT TO ACT — ESC STOPS IT')` for the grace (1.5 s before several steps, 400 ms before one: `graceMs`), the run, and `done` after "Done." (more than one step) and after the speech has finished |
@@ -317,7 +553,7 @@ and ticks every 250 ms while anything is going on. Producers:
 | `idle` | a stop; DONE after 2 s; FAILED after 4 s | resting breath (or speaking/acting for a line or a replay nobody asked for by voice) | READY — SAY JARVIS | hidden |
 | `listening` | the capture window's tracks start (wake, follow-up, a press) | LISTENING: the full brightening and halo | LISTENING (with the words so far on a continuation) | ● LISTENING · SPEAK NOW / HEARING YOU / GO ON — NO WAKE WORD NEEDED / DICTATION |
 | `heard` | the tracks stop (the endpointer closed); the transcript fills in when whisper answers | thinking pulse | “THE TRANSCRIPT” | ❝ HEARD · TRANSCRIBING, then “the transcript” |
-| `thinking` | the planner or conversation starts | the slow pulse | “THE TRANSCRIPT”, kept for the whole phase so he sees what was understood | … THINKING · PLANNING / ASKING CLAUDE / ABOUT TO ACT, a live timer, STOP |
+| `thinking` | the planner or conversation starts | a fast low pulse (intensity 0.25–0.5, a cycle a second; since 2026-11-11, § The globe) | “THE TRANSCRIPT”, kept for the whole phase so he sees what was understood | … THINKING · PLANNING / ASKING CLAUDE / ABOUT TO ACT, a live timer, STOP |
 | `speaking` | the sidecar reports the line started | speaking (radius and bands follow the voice) | the line | ≈ SPEAKING · the line (the step bar stays if a plan is running), STOP |
 | `acting` | `planStarted`, and every step | acting: a quicker brightness pulse | STEP 2 OF 5 — FOCUS FIREFOX | ▶ ACTING · 2 / 5 · FOCUS FIREFOX, one cell per step, a live timer, STOP |
 | `waiting` | a question, once it has been spoken | a soft brightening (less than LISTENING) | the question | ? WAITING FOR YOU · the question |
@@ -356,7 +592,7 @@ and step on one line (`turnOneLine`), also on its folded bar.
   action but nothing was happening": the strip shows the step and the timer the whole time, and a
   step that never comes ends in words.
 - **The light never lies.** LISTENING is the turn's `mic` field, set only by the capture window's
-  tracks (`voice:mic`: open, speech, closed), and the renderer's brightening and halo follow it
+  tracks (`voice:mic`: open, speech, closed; the pre-roll ring's `standby` is dark, `micLit`), and the renderer's brightening and halo follow it
   (`setListening`, `listeningLight`) whatever the mood. A wake phrase during a busy turn lights it
   (the phase stays ACTING, the strip adds ● MIC) and what it hears is held.
 
@@ -381,8 +617,13 @@ speech sidecar with a silent WAV):
 | Piece | Before | After | What changed |
 |---|---|---|---|
 | whisper (large-v3-turbo q5, a 1–2 s sentence) | 67–84 ms | 67–84 ms | nothing to cut: greedy (no beam), no timestamps, English (`-l en` now named, not left to the build's default), flash attention, a warm model |
+| End of speech → text, `whisper` backend (2026-11-11; six synthesised sentences streamed in real time, `SKYNET_ASR_PROBE=1 npx vitest run test/asr-stream-live.test.ts`; timed from the last voiced frame) | — | 1,151–1,177 ms: 1,090 ms of quiet, then whisper 61–87 ms | the 1,100 ms end silence is almost all of it |
+| End of speech → text, `voicestudio` ASR backend (2026-11-11, the same run) | 1,151–1,177 ms | **571–650 ms**: the 600 ms end (495–577 ms after the last voiced frame), then whisper on the same WAV, 64–87 ms, which beat VoiceStudio's final in all six | `END_SILENCE_MS_STREAMING`, and the race (`firstHeard`). VoiceStudio's own final on parakeet-tdt-v3 came 756–1,595 ms after the end of speech (its offline handler commits on a 0.8 s tick); waiting for it alone measured 738–1,583 ms, no better than whisper. Its partials began 345–2,210 ms into the audio. Its end-of-session summary came 4,054 ms after the end of input (VoiceStudio's refinement), and is never waited for |
+| A sentence already under way when the capture opened (2026-11-11, the same run: "Jarvis, so what is on my calendar for tomorrow afternoon?", the capture opened 700 ms into "so what") | heard "my calendar for tomorrow afternoon." | heard "So what is on my calendar for tomorrow afternoon?" (2,200 ms of pre-roll; the wake phrase cut) | the pre-roll ring (§ Endpointing) |
 | The planner's `claude -p` (wall) | 12,011 ms: 20.6 K input tokens, 1,048 output (mostly thinking) | 3,061 ms: 1.7 K in, 72 out | thinking off (12.0 → 3.8 s on its own); `--system-prompt` for the whole system prompt, `--safe-mode` (no CLAUDE.md, skills, plugins, hooks, memory), `--tools ""` (~0.7 s more); the prompt 5,885 → 3,998 characters (15 windows, programs sharing a word + 20, 10 recent plans). ~1.6 s of each call is the CLI starting |
 | Conversation's `claude -p` (wall) | 4,901 ms (19.9 K in, 212 out) | 2,484–3,045 ms (1.7 K in, 33 out) | the same arguments (`headlessClaudeArgs`, packages/shared/converse.ts) |
+| The planner's `claude` (wall), 2026-11-11 | 3,715–4,035 ms one-shot, re-measured the same hour (a 4,486-character prompt, ~2.1 K in, 43–69 out) | **1,031–1,214 ms** on a pre-warmed process | the warm process (below): no CLI start per call, `/clear` between turns |
+| Conversation's `claude` (wall), 2026-11-11 | 3,591 ms one-shot (a 2,259-character prompt) | **691–819 ms** on a pre-warmed process | the same |
 | F5 synthesis, 2 words ("Right away.") | 1,063 ms | **0 ms: banked** | the acknowledgement bank (below) |
 | F5 synthesis, 6 words | 1,142 ms | 1,142 ms | — (nfe 16 would be 780 ms for a 20-word line; a quality trade, not made) |
 | F5 synthesis, a two-sentence reply (19 words) | 1,361 ms to first audio | 1,160 ms to first audio | sentence one is synthesised and played while sentence two is synthesised behind it (`splitFirstSentence`) |
@@ -397,8 +638,10 @@ What that makes of a turn (sums of the pieces, from the microphone closing):
 |---|---|---|
 | A question ("what is on the board") | ≈ 6.4 s (75 + 4,901 + 1,361 + 95) | — |
 | — after | ≈ 3.7–4.3 s (75 + 2,484–3,045 + 1,160 + 20) | — |
+| — warm process (2026-11-11) | ≈ 1.9–2.1 s (75 + 691–819 + 1,160 + 20) | — |
 | A planned single step ("open Firefox on two") | ≈ 13.3 s (75 + 12,011 + 1,142 + 95) | ≈ 16.5 s (+ the 1.7 s line + 1,500) |
 | — after | ≈ 4.3 s (75 + 3,061 + 1,142 + 20) | ≈ 6.4 s (+ the 1.7 s line + 400) |
+| — warm process (2026-11-11) | ≈ 2.3–2.5 s (75 + 1,031–1,214 + 1,142 + 20) | ≈ 4.4–4.6 s (+ the 1.7 s line + 400) |
 | A remembered plan ("Same as last time.") | ≈ 1.2 s (75 + 1,063 + 95) | ≈ 3.6 s |
 | — after | ≈ 0.1 s (75 + banked + 20) | ≈ 1.3 s (+ the 0.9 s line + 400 for one step) |
 | "One moment." for a held sentence; "Done." after a plan | ≈ 1.1 s after the moment | ≈ 20 ms |
@@ -424,9 +667,63 @@ time.", "One moment." and "Done." come at once, in the profile's voice; a two-se
 ~0.2 s sooner; a single step starts 1.1 s after its read-back ends instead of 1.5 s; and "stop",
 Esc or STOP silences a line in his profile's voice at once instead of after the line.
 
+**The warm process (2026-11-11).** ~1.6 s of every `claude -p` call was the CLI starting (docs/12
+Part C, "Snappier turns" (4)). Now each role, the planner and conversation, keeps ONE Claude Code
+process alive (`WarmClaude` in services/headless-claude.ts; the protocol and the policy are pure,
+in packages/shared/converse.ts; `test/headless-warm.test.ts`):
+`claude -p --input-format stream-json --output-format stream-json --verbose` and every other
+argument exactly the one-shot call's (`headlessClaudeArgs({ stream: true })`: `--safe-mode`,
+`--tools ""`, `--strict-mcp-config` on the empty server set, `--permission-mode dontAsk`, every
+tool denied by name, `--system-prompt`, thinking off, `--no-session-persistence`). A call writes
+one JSON user message and reads that turn's `result` event, under the same timeout (30 s for the
+planner, `converse.timeoutMs` for conversation). Measured on William-Desktop, Haiku 4.5, the same
+hour, same arguments (`prime/scratch/warm-claude/measure.ts` and `measure-converse.ts`, ten model
+calls in all):
+
+| `claude`, 2026-11-11 | One-shot `claude -p` | Warm, started by the call | Warm, pre-warmed: turn 1 / 2 / 3 |
+|---|---|---|---|
+| The planner (4,486-character prompt; 2,091 / 2,143 / 2,119 tokens in, 43–69 out) | 4,035 / 3,807 / 3,715 ms | 3,127 ms | 1,031 / 1,182 / 1,214 ms |
+| Conversation (2,259 characters and the register) | 3,591 ms | — | 819 / 691 ms |
+| Starting a process and clearing it (no model call) | — | — | 2,082 ms |
+| `/clear` after a turn | — | — | 10–14 ms |
+
+- **Every call stands alone.** The planner's prompt and conversation's each carry their own
+  context, so a session remembering earlier turns would only repeat it, and cost more of William's
+  plan with every turn. After every answer the process is sent `/clear`, which Claude Code runs
+  itself in stream-json mode (a `conversation_reset` event, then a `result` with no turn and no
+  token): the input tokens above stay flat across turns (each is ~100 more than a fresh process
+  for the same prompt, and does not grow). A CLI that ever answers `/clear` with a model turn is
+  noticed (`clearWorked`), and from then on the process is replaced after every turn instead.
+- **Recycled anyway** after 20 turns or 15 minutes (`WARM_MAX_TURNS`, `WARM_MAX_AGE_MS`), checked
+  when a turn ends; the replacement is started and cleared in the background, so no sentence
+  waits for it. Killed after 10 minutes without a call (`WARM_IDLE_MS`) and at quit; a process
+  whose stdin closes because SkynetOS died ends by itself.
+- **Started before it is needed.** When the microphone opens for a sentence (the wake word or a
+  follow-up window; `onTurn` in services/converse.ts), `prewarmVoiceModels` starts each process
+  that is not up and could be asked (the planner when `plannerActive`, conversation when
+  `converse.enabled`) and sends `/clear` at once, which also finishes the CLI's own start. Saying a
+  sentence and the 1.1 s of quiet that ends it take about as long, so the first sentence pays
+  little or nothing; a call that finds no process starts one and sends its message at once.
+  Wired the same night: voice ON, voice restoring at boot and the JARVIS window opening all call
+  `prewarmAllClaude`, and voice OFF calls `stopWarmClaude` (voice.ts, hologram-window.ts). A process
+  left up by any other path goes after its 10 idle minutes.
+- **Falls back to the one-shot call** (`oneShotClaude`, unchanged in what it runs), in the time left, whenever the warm
+  process cannot answer: it died before answering, a call is already in flight on it, the prompt
+  starts with "/" (it would run as a command), or this CLI rejects the stream arguments
+  (`unknownOption`). Rejected arguments, or three deaths in a row, turn the warm process off for
+  the rest of the run. A timeout kills the process, as it killed the one-shot call. Since 2026-11-13
+  a one-shot child still running at quit is killed with the warm ones (`killOneShotClaude`,
+  `test/headless-oneshot.test.ts`); before, it was left to end on its own when its stdin closed.
+- **What it costs:** ~223 MB of memory per process while it is up (two while JARVIS is in use),
+  and nothing on the plan: starting and clearing make no model call.
+- **The timing log stays honest:** `modelAsked` and `modelAnswered` still bracket the whole call,
+  so a wait for the previous turn's `/clear`, or for a process still starting, counts as model time.
+
 **Kept on purpose.** The model is still asked for every unrecognised sentence (a remembered plan
-skips it); the 1,100 ms end-of-speech silence is unchanged (shortening it cut William off in the
-first session); F5 still runs 32 steps.
+skips it); the 1,100 ms end-of-speech silence is unchanged on the whisper backend (shortening it
+cut William off in the first session; the opt-in `voicestudio` ASR backend ends at 600 ms, which is
+its whole speed-up, and the connective extension is what stands between it and that cut-off); F5
+still runs 32 steps.
 
 **Endpointing (packages/shared/voice-capture.ts).**
 
@@ -437,10 +734,32 @@ first session); F5 still runs 32 steps.
 | Longest profile line / dictation take | 15 s | 15 s (unchanged) |
 | Main's backstop per capture (`LISTEN_TIMEOUT_MS`) | 15 s (4 + 8 + 3) | 29.9 s: 4 s to begin + 20 s + 1.1 s + 1.8 s extension + 3 s (`listenTimeoutMs`; a follow-up adds its own silence budget) |
 | A sentence stopped on a connective | cut there | continued once: 1.8 s more |
+| End of speech on the `voicestudio` ASR backend (2026-11-11) | — | 600 ms (30 frames), `END_SILENCE_MS_STREAMING`, or VoiceStudio's own utterance final if it comes first (main sends the window `stop`) |
+| What a wake capture starts with (2026-11-11) | nothing: its tracks opened after the wake fired (getUserMedia and an AudioContext, a few hundred ms) | the pre-roll ring: up to `voice.preRollMs` (3,000) heard before the wake, less JARVIS's own line and 350 ms after it; the floor from its oldest 200 ms; speech heard only there is not the sentence; `0` restores the column to the left |
+
+**The pre-roll (2026-11-11, William: "scrub back when the capture started late").** Turns 4 and 5
+that evening transcribed only "so": the capture window opened its microphone after the wake phrase
+fired, he was already mid-sentence, and the floor (the first 200 ms) was his voice. Now, while voice
+is on, the capture window keeps its tracks open and the last 3 s of 16 kHz audio in a ring in its
+own memory (`createRing`; docs/07 § Voice says what it may and may not be). A capture starts on
+those tracks at once, and a wake capture starts with the ring as HISTORY (`createSentenceCapture`,
+`historyFrames` in the endpointer): the floor comes from the history's oldest 200 ms; a sentence
+already under way is heard from its start; speech heard only in the history (the wake phrase and a
+pause, a word before it) is dropped when its end silence comes, and the wait for speech is counted
+from the first live frame. Whatever the recogniser writes before the wake phrase is cut
+(`afterWakePhrase`), so the board never sees "Jarvis," or what he said before it. A pre-rolled transcript
+with no wake phrase in it at all is heard again by whisper with the ring cut from the WAV
+(`trimWavStart`; review 2026-11-12), since the ring's words cannot be told from the sentence. A follow-up window
+takes no pre-roll (it opens 350 ms after JARVIS stops, on purpose); a continuation takes only what
+was heard since its first half closed. When a transcript still looks heard from its middle (one
+word that is not a whole command, or a lower-case start) and no pre-roll was in it, the log says
+why (`cutOffSign`: the setting is 0, JARVIS was speaking, a follow-up, the ring was empty). The
+ring's tracks report `standby`, which no light shows (`reportMic`, `micLit`, `listeningLight`).
 
 **The connective extension.** whisper-server (whisper.cpp's `server`) answers a whole file at
-`/inference`; it has no streaming partials, so partial transcripts are not posted and there is no
-interim text to watch. Instead, when the CLOSED capture's transcript ends in "and", "then", "to",
+`/inference`; it has no streaming partials, so on the whisper backend partial transcripts are not
+posted and there is no interim text to watch (the `voicestudio` ASR backend posts VoiceStudio's,
+§ Speech). Instead, when the CLOSED capture's transcript ends in "and", "then", "to",
 "the", "with", "in", "on", "of", "a", "an", "for", "into", "my" or "that" (`endsInConnective`;
 whisper's trailing full stop ignored; a whole command that merely ends on a particle or on "that",
 "zoom in", "turn it on", "undo that", is not continued), and the transcript came back within 400 ms
@@ -487,8 +806,11 @@ Then:
    their name and description, as their `summary` lines, every coordinate scrubbed); RECENT PLANS
    (the last 10 lines of `planner.log.jsonl`, 20 before 2026-09-27, as sentence and step kinds only); ANSWER (`{"say":
    …, "steps": […], "ask": … or null}`, JSON only).
-2. **The call** (`planDesktop`): headless `claude -p` shaped exactly like `converse.ts`: the prompt on
-   stdin, `--output-format text`, `--strict-mcp-config` on an empty server set
+2. **The call** (`planDesktop`): headless Claude Code shaped exactly like `converse.ts`, on the
+   planner's own warm process since 2026-11-11 (§ Where the time goes, the warm process): the
+   prompt as one stream-json user message, the session cleared after every plan so no plan sees
+   another (a one-shot `claude -p` with the prompt on stdin and `--output-format text` when the
+   warm process cannot answer), `--strict-mcp-config` on an empty server set
    (`userData/planner-mcp.json`), `--permission-mode dontAsk`, every tool disallowed, model
    `desktop.plannerModel` (default the conversation model, Haiku), 30 s timeout. No screenshot:
    the model has no tools, so it cannot look at one; UI Automation names stand in for it.
@@ -501,7 +823,9 @@ Then:
    `uiafind`, the replay's `element` tier, clicked at its centre; no coordinate fallback),
    `keys {text}` (at most 500 characters) or `keys {combo}` (never alt+f4, win+l, ctrl+alt+delete,
    ctrl+shift+esc, win, win+r, win+x, ctrl+w, ctrl+q, ctrl+f4, alt+space, or anything with the
-   Windows key), and `wait {ms}` (clamped to 3,000). A `mouse`, `url`, `say` or unknown kind, a
+   Windows key), and `wait {ms}` (clamped to 3,000); since 2026-11-11 also `url {bookmark}` for a
+   catalogued bookmark or named site only (§ Desktop control → Bookmarks by voice). A `mouse`, `say`
+   or unknown kind, a `url` outside the catalogue, a
    shell or interpreter (Terminal, PowerShell, Command Prompt, WSL, Python, IDLE, Git for Windows),
    the Run dialog, Control Panel or Administrative Tools (all on this PC's Start Menu), a control that answers a dialog or closes
    something (OK, Yes, Don't Save, Delete, Allow, Close, Sign in, Install …) or a sign-in window is
@@ -527,8 +851,8 @@ Then:
 `enabled`), `plannerModel` (default `claude-haiku-4-5-20251001`, as `converse.model`).
 
 **Not done, on purpose.** No screenshot and no `--allowedTools Read` (the original design): the
-planner has no tools at all, as conversation has none. No `url` step for the planner (the rule
-grammar opens sites). No coordinate step. **No plan has run against the desktop**: the first one is
+planner has no tools at all, as conversation has none. No `url` step for the planner except a
+catalogued bookmark or named site, by name (since 2026-11-11; before, none). No coordinate step. **No plan has run against the desktop**: the first one is
 with William watching.
 
 ## Slice 3: training on actions (built 2026-09-26 as TRAIN ACTION; this section was the design)
@@ -563,6 +887,36 @@ The TRAIN panel's second tab: type or dictate a command, press RECORD, do it by 
 
 ---
 
+### Teach by voice (built 2026-11-12; William, 2026-11-11: "JARVIS, I want to teach you X")
+
+The bracket over TRAIN ACTION, so a lesson never needs the window's button or its save screen.
+
+- **Start.** "Teach you to set up the stream", "I want to teach you how to export the mix", "watch me
+  open OBS", "learn this as morning setup" (`packages/shared/intent.ts`, a `train-action` control
+  carrying `name`). Main starts the same recording the button does (`services/teach.ts` →
+  `startRecording`), and says: *Watching. Show me how to set up the stream, then say "that's it".*
+  The caption reads LEARNING SET UP THE STREAM; the button's light is on.
+- **End.** "That's it", "I'm done", "done teaching", "stop watching" and the old stop phrases. The
+  recording is saved at once under the name (`uniqueActionName`: a taken name becomes "name 2",
+  nothing is replaced), then read back in words: *Saved as Stream setup, 5 steps: click Start
+  Streaming in obs64, press control s, type hello from jarvis, double-click a listitem in explorer,
+  and one more. Shall I do it back?* (`packages/shared/teach.ts`, at most `SPOKEN_STEPS` steps said).
+  Nothing but mouse movement: *I saw nothing but the mouse move, so there is nothing to keep.*
+- **The answer.** The question is held exactly as "which bookmark?" is (`services/phrasebook.ts`
+  `askToReplay`): only the very next turn may answer, within `PENDING_CHOICE_MS`. "Yes" replays it
+  through `runSavedAction` (the desktop switch, the halt, the caps, the sign-in pause: docs/07);
+  "no" keeps it saved; any other sentence is a new request and the question lapses.
+- **Remembered.** The name and the sentence that started the lesson become phrasebook pairs of the
+  new `action` kind pointing at the recording id, so "set up the stream" finds it next time without
+  "do the … action". A "that's it" with nothing recording answers *I am not recording anything.*
+- **What is not here.** No summary by the model (the read-back is the recorder's own step list), no
+  merging of several lessons, no branches. The window's TRAIN ACTION button, its save screen and
+  DISCARD are untouched: a `train-action` control without a name still goes to the window.
+
+Tests: `test/teach.test.ts` (the read-back, the name, the phrasebook kind), `test/intent.test.ts`
+(the phrases). Nothing is run against a real recording here; the first lesson is William's, watched.
+
+
 ## What William does to see it
 
 1. Restart SkynetOS (`npm run boot`). Everything above is main-process.
@@ -595,7 +949,8 @@ folder and program has a permanent home on the globe: a coordinate from a hash o
 The activity feed (`services/activity-feed.ts`) tails every Claude Code transcript on this machine
 and decides what deserves the centre: a write beats a read, a document beats a folder, a focus
 holds for at least 2.5 s and at most 12 s, a burst of forty reads shows four and drops the rest.
-The chosen item travels in from its pin and "maximises": a document as a tall sheet of paper that
+The globe turns to the chosen item's pin, a tendril pulls the item in from its orbit, and it
+"maximises": a document as a tall sheet of paper that
 scrolls itself, code as a small terminal that types the change with a slight rove so it never
 flickers, a model as a crude wireframe, a folder as a grid. The next item sends it back. Contracts:
 `packages/shared/holo-scene.ts`; content builders `holo-content.ts`.
@@ -619,6 +974,63 @@ session touched, so the orbit and the focus come from it alone. The scene carrie
 away. Nothing is tailed less; the filter narrows the view. Pure rules in
 `packages/shared/holo-sessions.ts`, tested in `test/holo-sessions.test.ts`.
 
+**The audio reaction (built 2026-11-11; seen so far only in an offscreen test render).** William: "a
+more stylish, more advanced audio reaction system", from the best open-source assistant orbs
+(described and re-implemented, not copied). `packages/shared/holo-reaction.ts` (pure,
+`test/holo-reaction.test.ts`) folds the mood into six reaction states, each with a motion envelope:
+idle a slow breathe at intensity ~0.3; listening oscillating 0.5–0.8 at speed 2.5; thinking (and
+heard) a fast low pulse 0.25–0.5 at speed 4; speaking 0.3 + 0.7 × the voice's volume, at once;
+acting a quicker pulse; a fault still. Each input has an activity envelope (rise and fall ms, a
+response exponent), and its bands a per-band attack/release smoother (release k 0.12 bass, 0.08
+mids, 0.06 highs at 60 fps, frame-rate free; attack three times that). The two inputs pull opposite
+ways. The microphone draws the orb IN: the globe's latitude bands go negative, the post pass shows an
+inward rim broken into inward spikes, the wisps are pulled in, the spectrum ticks point in and the
+pulse rings travel in. JARVIS's own voice pushes it OUT: bands out, an outward corona twisted into a
+spiral, wisps twisted and pushed, ticks out. Bass sets the radius (through the bands and rms, never
+the globe's `scale`, which also places the moons), mids drive turbulence (a 3D simplex ripple), highs
+a crackle on the lit lines, overall energy the HUD's reach. The wisps spawn with energy: about two in
+three at rest, all of them with a voice. Around the orb, drawn into the intensity target so they
+dither into the same blues (`src/renderer/hologram/hud.ts`, `test/hud.test.ts`): a faint spectrum
+ring (a tick per latitude's band), three dashed pulse rings, and an oscilloscope ribbon under the
+orb. Brightness is capped at 1.42 (LISTENING was 1.35), so the full brightening is the one he knows,
+and the HUD and the bloom give way to the LISTENING halo. Reduced motion flattens every envelope to
+one gentle breathe, holds the pulse rings and the ribbon's drift, drops turbulence and the crackle,
+and moves the surface at a third of the travel. Measured: the HUD's three layers 0.01–0.07 ms of CPU
+a frame, the wisps 0.27 ms with every one out; the whole frame p95 under 1 ms in a 480 px offscreen
+render.
+
+**The mapped drive, moons, trails and tendrils (built 2026-11-11; first seen by William the same
+day, before the turn and the tendrils were wired).** The globe is a map, and it turns to show where a
+file lives: when a focus arrives, the orientation eases the short way round (600 ms, ease-in-out)
+until that pin faces the viewer, rolled so north still leans up as it does at rest; it holds while
+the item is focused, travels pin to pin as the focus moves, and when nothing is focused the pole
+rights itself and the idle spin eases back in (1.1 s). The renderer still supplies the idle spin;
+`globe.ts` (`Facing`, quaternions in `gl.ts`) turns it, and everything that orbits rides the turned
+orientation: wisps, icons, moons and trails, like a camera flying round a world. As the turn settles,
+a tendril of the orb's light (a ribbon of 36 segments with a slow wobble, additive into the intensity
+pass so it dithers into the same blues) reaches from the pin out to the item on its orbit, then pulls
+it in to the centre along a path that swings round the globe, never through it; the panel opens
+250 ms after it lands. Sent back, the item is pushed out to its orbit and the tendril draws back into
+the surface. **Moons:** four small spheres of the same material (grid, points, the glass disc, lit
+from the disc's upper-left key light) on slow inclined orbits about 1.5 globe radii out hold the
+files that do not belong on the terrain, by path (`moonOf` in `globe-atlas.ts`, first rule wins):
+build output and dependencies (`node_modules`, `dist`, `out`, `build`, `release` …), downloads
+(the profile's Downloads, a drive-root DOWNLOADS or TORRENTS), the streaming rig (OBS, Streamer.bot,
+StreamFX, Twitch, a folder named `Stream`), and media (the profile's Videos, Music and Pictures,
+`01_PROJECTS`, `RAW FOOTAGE`, `FILM ASSETS`, `PROJECT EXPORTS`). The feed sets `HoloItem.moon`; the
+item's latitude and longitude are read on its moon, and its icon rides a small orbit round it.
+Focusing one stops that moon on its orbit, turns its pin to the viewer and turns the globe to bring
+the moon to the front left, clear of the panel. **Trails:** every orbiting item and every moon
+leaves a dashed trail along the path it has actually travelled: a short arc when it is fresh (or
+just back from the centre), growing to 270° and holding there as the oldest dashes fade over the
+next 50°; reduced motion keeps the trail and cuts it at 270° with no fade. **Near and far:** the
+globe hides what passes behind it (a sight-line test from the eye the perspective implies, the same
+on the CPU and in the shaders, leaving a faint ghost through the glass); icons are drawn far to
+near, the far side smaller, dimmer and greyer, the near side larger and brighter with a blue rim;
+trails are thinner and dimmer on the far side; a moon's rim brightens as it comes round. Pure parts
+in `test/hologram-globe.test.ts` and `test/globe-atlas.test.ts`. Nothing new is read or written: the
+moon is a function of the path, like the pin.
+
 **Frame-time readout (built 2026-09-27).** `Ctrl+Shift+P` in the window, or `SKYNET_PERF=1`
 (which adds `perf=1` to the window's URL), shows a tiny monospace line in the top-left corner: fps,
 frame ms p50/p95 over the last two seconds, and how many content repaints the 8 ms budget skipped
@@ -626,6 +1038,36 @@ frame ms p50/p95 over the last two seconds, and how many content repaints the 8 
 stops requesting frames while the window is minimised or hidden (`document.hidden`; the window
 keeps Electron's background throttling) and restarts on `visibilitychange`; the caption tick
 skips its work while hidden too.
+
+**The orb (2026-11-11; seen so far only in an offscreen test render).** docs/12 Part C's recipe
+("The orb"), on top of everything above: the globe's own surface lives. The grid is lines and
+points, not a triangle mesh, so the vertex shader moves exactly those vertices (the grid's line
+ends, its intersections, the pins) along their own normal: 3D simplex noise (the lattice and hash
+of `simplex3`) sampled on the sphere in the globe's frame, so the lobes ride the map as it turns.
+Big lobes whose height is the state's base × (0.5 + the reaction's intensity) plus 0.045 × the
+bass (the radius breathing, lobe by lobe); a finer octave at 0.028 × the reaction's turbulence
+(the mids, and THINKING's churn), which also speeds the flow; a fast shimmer at 0.012 × its
+flicker (the highs). The field flows with the state's speed (idle 0.11 units a second, THINKING
+0.88), so a fault holds still. The two inputs pull opposite ways: JARVIS's voice twists the field
+about the pole (spirals) and turns every bump outward; the microphone turns every bump inward,
+draws the silhouette in by up to 5% of the radius, and dims the rim by up to 60%. The Fresnel rim
+is in the globe's fragment shader: the grid's own lines and points are multiplied by
+1 + rim × (1 − |n·v|)^2.5, brightest where the sphere is seen edge on; rim 0.35 idle, 0.9
+LISTENING, 0.45 THINKING pulsing ±60% with the reaction's once-a-second beat, 0.3 SPEAKING plus
+0.75 × JARVIS's volume (the reaction's 45 ms rise, nothing slower on top), 0.5 ACTING ±30%, 0.3
+and steady on a fault. Its colour is the palette's: post.ts dithers the extra light onto the
+higher blues, nothing is blurred. The moons, the wisps and the centre's wireframe are neither
+displaced nor rimmed; pins and tendril roots follow the surface (`distortSurface` runs the same
+displacement on the CPU; GPU and CPU agreed to 1.2e-5 of the radius in the offscreen check). Every
+number is in one place, `packages/shared/orb.ts` (`ORB_LOOKS` per state, `ORB_AUDIO`, `ORB_FIELD`,
+`ORB_BLEND`: a livelier look rises in 180 ms, a calmer one settles over 400), with `orbTable()`
+laying them beside the reaction's intensity and speed, pinned in `test/orb.test.ts`. Reduced
+motion: the lobes and the rim's pulse at a third, no twist, no turbulence octave, no shimmer. Every
+length is a fraction of the radius, so a 480 px square and a 720 × 1280 portrait monitor move
+alike. Cost: the same draws, three more uniforms, three noise samples per grid vertex (about 3,600),
+no allocation per frame. The globe reads the reaction frame from `GlobeUniforms.reaction`, or, left
+out (as renderer.ts does today), from `lastReactionFrame()`, the frame the renderer stepped just
+before `use`. HEARD looks like THINKING: the mood folds the two together.
 
 ## Reaching into windows, the board, and a terminal (built 2026-09-27; not yet run against the desktop)
 
@@ -745,10 +1187,14 @@ shows THINKING · REMEMBERED — SAME AS LAST TIME), else `planDesktop(heard)`; 
 
 ## Still open
 
-- The planner (slice 2, M13.3): built 2026-09-27, not yet run against the desktop. Notepad and Word
-  are not Start Menu shortcuts on this PC, so add `"notepad": "C:\\Windows\\notepad.exe"` to
-  `desktop.apps` first; then, with DESK on and Notepad closed, type or say "open notepad and type
-  hello from jarvis".
+- The planner (slice 2, M13.3): **ran against the desktop 2026-09-27 21:11–23:14** (found 2026-11-11
+  in `userData/desktop/planner.log.jsonl`): seven sentences, six planned and run ("open notepad and
+  type hello from jarvis" launch+keys, 19.5 s; "make yourself full screen on monitor one"
+  focus+place; OBS on monitor three or two, three times; "open the draft of my Dirty Plush novel"
+  focus), one asked back ("hit play in Firefox window on monitor tool"). All before the speed work
+  in § Where the time goes, so 10–19 s each; `turn-timing.jsonl` does not exist yet, so no
+  post-optimisation turn has been measured live. Next: the same notepad sentence again, to log the
+  first timed turn. `desktop.apps` already carries `notepad`.
 - The fine-tuned voice (M13.8): training ran on 2026-09-26; `apply` and a listen are next.
 - Nothing above has been seen on a screen: the first `npm run boot` compiles the shaders.
 - M13.9: page cache for long documents, diffs from tool inputs, model textures. (The session

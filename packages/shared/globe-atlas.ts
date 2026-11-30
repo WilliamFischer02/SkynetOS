@@ -105,3 +105,45 @@ export function isSecretPath(path: string): boolean {
   const name = p.split('/').pop() ?? '';
   return SECRET_NAME.test(name);
 }
+
+/**
+ * The moons (William, 2026-11-11): small spheres orbiting the globe that hold the files that do
+ * not belong on the main terrain, so a render, a dependency tree or a download never crowds the
+ * code and documents he works in. By path, first rule wins:
+ *
+ *   build      dependencies and build output: a `node_modules`, `dist`, `out`, `build`, `release`,
+ *              `.vite`, `.next`, `.turbo`, `__pycache__` or `coverage` folder anywhere on the path;
+ *   downloads  the user's Downloads, or a drive-root DOWNLOADS or TORRENTS folder;
+ *   stream     the streaming rig: OBS (`obs-studio`, `OBS Overlays`, `obs-websocket` …), Streamer.bot,
+ *              StreamFX, Streamlabs, Twitch, or a folder named exactly `Stream`;
+ *   media      the user's Videos, Music and Pictures (OneDrive's too), and a media drive's project
+ *              roots: `01_PROJECTS`, `RAW FOOTAGE`, `FILM ASSETS`, `PROJECT EXPORTS`.
+ *
+ * Only folder names count, never a file's own name, so `docs/obs-notes.md` stays on the globe; a
+ * last segment without an extension is taken as a folder. A moon item keeps its `coordFor`
+ * latitude and longitude, read on its moon instead of the globe. Pure, like the pin: the same path
+ * is on the same moon on every machine. `undefined` is the globe.
+ */
+export type MoonId = 'media' | 'stream' | 'downloads' | 'build';
+export const MOON_IDS: readonly MoonId[] = ['media', 'stream', 'downloads', 'build'];
+
+const BUILD_DIR = /^(node_modules|dist|out|build|release|\.vite|\.next|\.nuxt|\.turbo|\.parcel-cache|__pycache__|\.pytest_cache|coverage)$/;
+const STREAM_DIR = /^(stream|streamfx|streamerbot|streamer\.bot|streamlabs|streamlabs[ ._-].*|twitch|obs|obs-studio|obs[ _-].*)$/;
+const DOWNLOADS = /^([a-z]:\/users\/[^/]+\/downloads|[a-z]:\/(downloads|torrents))(\/|$)/;
+const MEDIA = /^([a-z]:\/users\/[^/]+\/(onedrive\/)?(videos|music|pictures)|[a-z]:\/(01_projects|raw footage|film assets|project exports))(\/|$)/;
+
+export function isMoonId(id: unknown): id is MoonId {
+  return typeof id === 'string' && (MOON_IDS as readonly string[]).includes(id);
+}
+
+export function moonOf(path: string): MoonId | undefined {
+  const p = normalisePath(path);
+  const segments = p.split('/');
+  // Folder segments only: the drive is never one, and the file's own name only when it has no extension.
+  const dirs = segments.slice(1, extensionOf(p) ? -1 : undefined);
+  if (dirs.some((s) => BUILD_DIR.test(s))) return 'build';
+  if (DOWNLOADS.test(p)) return 'downloads';
+  if (dirs.some((s) => STREAM_DIR.test(s))) return 'stream';
+  if (MEDIA.test(p)) return 'media';
+  return undefined;
+}

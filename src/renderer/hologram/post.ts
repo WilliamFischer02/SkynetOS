@@ -8,6 +8,17 @@ import { QUAD, bindAttrib, createBuffer, createProgram, type Buffer, type Progra
  * disc that made the old sphere read as glass, a halo that grows while LISTENING, and the odd-row
  * scanline. That is the same recipe as `renderSphere` (packages/shared/hologram.ts), so the orb
  * William liked is the orb he gets, at four times the pixels.
+ *
+ * The audio reaction (2026-11-11, packages/shared/holo-reaction.ts) adds, all analytic, all
+ * through the same dither (no blur, no texture filtering, nothing off the palette):
+ *  - a Fresnel rim on the glass, breathing with the intensity;
+ *  - the microphone's inward rim: light drawn in from the limb, broken into inward spikes;
+ *  - JARVIS's outward twist: a corona of spikes swirled into a spiral by distance, longer at the
+ *    latitudes whose band is loud;
+ *  - the highs' crackle on lit pixels; a soft bloom at the limb; the dither's amplitude.
+ * Every new uniform left at its default (0, and 1 for the dither) is the orb exactly as it was,
+ * except at the very edge: the last few pixels of the canvas fade to black, so nothing (a wisp, a
+ * trail, the halo) is ever cut off in a straight line along the square.
  */
 
 const VERTEX = `#version 300 es
@@ -20,7 +31,8 @@ void main() {
 }`;
 
 const FRAGMENT = `#version 300 es
-precision mediump float;
+precision highp float;
+precision highp int;
 in vec2 vUv;
 uniform sampler2D uScene;
 uniform vec3 uPalette[7];
@@ -31,6 +43,15 @@ uniform float uDisc;
 uniform float uHalo;
 uniform float uScan;
 uniform float uFlicker;
+uniform float uFresnel;
+uniform float uRimIn;
+uniform float uTwistOut;
+uniform float uSpin;
+uniform float uSparkle;
+uniform float uTick;
+uniform float uBloom;
+uniform float uDither;
+uniform float uBands[8];
 out vec4 o;
 float bayer(ivec2 p) {
   int x = p.x & 3;
@@ -38,11 +59,37 @@ float bayer(ivec2 p) {
   int m[16] = int[16](0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5);
   return float(m[y * 4 + x]) / 16.0;
 }
+// An integer hash, 0..1: exact at any float precision.
+float hash12(vec2 p) {
+  uvec2 q = uvec2(ivec2(p)) * uvec2(0x8da6b343u, 0xd8163841u);
+  uint h = q.x ^ q.y;
+  h ^= h >> 15u;
+  h *= 0x2c1b3c6du;
+  h ^= h >> 12u;
+  return float(h & 0xffffu) / 65535.0;
+}
+// Value noise around a ring of cells, periodic in the angle so there is no seam at +-pi.
+float ringNoise(float a, float cells, float seed) {
+  float x = fract(a / 6.2831853) * cells;
+  float i0 = floor(x);
+  float f = x - i0;
+  float i1 = mod(i0 + 1.0, cells);
+  f = f * f * (3.0 - 2.0 * f);
+  return mix(hash12(vec2(i0, seed)), hash12(vec2(i1, seed)), f);
+}
+// The band of a latitude (0 at the equator .. 1 at the poles), as globe.ts maps them.
+float bandAt(float lat01) {
+  float f = clamp(lat01, 0.0, 1.0) * 8.0;
+  int b0 = int(min(floor(f), 7.0));
+  int b1 = min(b0 + 1, 7);
+  return mix(uBands[b0], uBands[b1], fract(f));
+}
 void main() {
   vec2 px = gl_FragCoord.xy;
   vec2 uv = vUv;
   if (uFlicker > 0.5) uv.x -= 1.0 / float(textureSize(uScene, 0).x);
-  float i = texture(uScene, uv).r;
+  float s = texture(uScene, uv).r;
+  float i = s;
   vec2 d = (px - uCentre) / uRadius;
   float d2 = dot(d, d);
   if (d2 <= 1.0) {
@@ -50,15 +97,45 @@ void main() {
     float lit = clamp(0.3 + 0.7 * (-0.45 * d.x + 0.5 * d.y + 0.55 * nz), 0.0, 1.0);
     float rim = d2 > 0.82 ? 0.25 : 0.0;
     i += (lit + rim) * uDisc;
-  } else if (uHalo > 0.0) {
+    i += pow(1.0 - nz, 3.0) * uFresnel;
+    if (uRimIn > 0.003) {
+      float r = sqrt(d2);
+      float spike = ringNoise(atan(d.y, d.x) - uSpin * 0.5, 40.0, 3.0);
+      float reach = uRimIn * (0.05 + 0.2 * spike * spike * spike);
+      float k = clamp((r - (1.0 - reach)) / max(reach, 0.001), 0.0, 1.0);
+      i += k * k * uRimIn * 0.4;
+    }
+  } else {
     float r = sqrt(d2);
-    float ring = exp(-pow((r - (1.0 + 0.3 * uHalo)) * 5.0, 2.0));
-    float glow = exp(-(r - 1.0) * 4.0);
-    i += (ring * 0.4 + glow * 0.25) * uHalo;
+    if (uHalo > 0.0) {
+      float ring = exp(-pow((r - (1.0 + 0.3 * uHalo)) * 5.0, 2.0));
+      float glow = exp(-(r - 1.0) * 4.0);
+      i += (ring * 0.4 + glow * 0.25) * uHalo;
+    }
+    if (uBloom > 0.0) i += exp(-(r - 1.0) * 7.0) * uBloom;
+    if (uTwistOut > 0.003 && r < 1.8) {
+      float band = bandAt(asin(clamp(abs(d.y) / r, 0.0, 1.0)) / 1.5707963);
+      float a = atan(d.y, d.x) + (r - 1.0) * 2.4 * uTwistOut + uSpin;
+      float spike = ringNoise(a, 56.0, 11.0);
+      spike *= spike;
+      float len = uTwistOut * (0.04 + (0.15 + 0.3 * band) * spike * spike);
+      float k = clamp(1.0 - (r - 1.0) / max(len, 0.001), 0.0, 1.0);
+      i += k * k * uTwistOut * 0.45;
+    }
   }
+  // The crackle rides the lines (the scene's own light), never the glass disc.
+  if (uSparkle > 0.003 && s > 0.06) {
+    float h = hash12(px + vec2(uTick * 7.0, uTick * 13.0));
+    i += (h - 0.5) * 0.28 * uSparkle * min(1.0, s * 3.0);
+  }
+  // Nothing reaches the canvas's edge: the last few device pixels fade every light to black, so a
+  // wisp, a trail, the halo or the corona never ends in a straight cut along the square.
+  vec2 size = vec2(textureSize(uScene, 0));
+  float edge = min(min(px.x, px.y), min(size.x - px.x, size.y - px.y));
+  i *= smoothstep(2.0, 2.0 + max(8.0, 0.05 * min(size.x, size.y) * 0.5), edge);
   i *= uBright;
   if (uFlicker > 0.5) i *= 0.8;
-  float level = floor(clamp(i, 0.0, 1.0) * 6.0 + bayer(ivec2(px)));
+  float level = floor(clamp(i, 0.0, 1.0) * 6.0 + 0.5 + (bayer(ivec2(px)) - 0.5) * uDither);
   int idx = int(clamp(level, 0.0, 6.0));
   if (i <= 0.004) idx = 0;
   if (uScan > 0.5 && (int(px.y) & 1) == 1 && idx > 1) idx -= 1;
@@ -75,21 +152,44 @@ export interface PostUniforms {
   halo: number;
   scan: boolean;
   flicker: boolean;
+  /* The audio reaction (2026-11-11). Each left out is the orb as it was. */
+  /** Limb glow on the glass, 0..~0.4. */
+  fresnel?: number;
+  /** 0..1 the microphone: the inward rim and spikes. */
+  rimIn?: number;
+  /** 0..1 JARVIS's voice: the outward twisted corona. */
+  twistOut?: number;
+  /** Radians: the corona's turn (the reaction's motion clock). */
+  spin?: number;
+  /** 0..1 the highs: crackle on lit pixels. */
+  sparkle?: number;
+  /** A frame counter (wrapped): reseeds the crackle. */
+  tick?: number;
+  /** Soft glow just outside the limb. */
+  bloom?: number;
+  /** Dither amplitude: 1 is the original ordered dither. */
+  dither?: number;
+  /** The eight smoothed bands, for the corona's length by latitude. */
+  bands?: readonly number[];
 }
 
 function hexToRgb(hex: string): [number, number, number] {
   return [parseInt(hex.slice(1, 3), 16) / 255, parseInt(hex.slice(3, 5), 16) / 255, parseInt(hex.slice(5, 7), 16) / 255];
 }
 
+const num = (v: number | undefined, fallback: number): number => (typeof v === 'number' && Number.isFinite(v) ? v : fallback);
+
 export class Post {
   private readonly program: Program;
   private readonly quad: Buffer;
   private paletteKey = '';
   private readonly paletteData = new Float32Array(21);
+  private readonly bandData = new Float32Array(8);
 
   constructor(private readonly gl: WebGL2RenderingContext) {
     this.program = createProgram(gl, VERTEX, FRAGMENT, ['aPos'], [
-      'uScene', 'uPalette', 'uBright', 'uCentre', 'uRadius', 'uDisc', 'uHalo', 'uScan', 'uFlicker'
+      'uScene', 'uPalette', 'uBright', 'uCentre', 'uRadius', 'uDisc', 'uHalo', 'uScan', 'uFlicker',
+      'uFresnel', 'uRimIn', 'uTwistOut', 'uSpin', 'uSparkle', 'uTick', 'uBloom', 'uDither', 'uBands'
     ]);
     this.quad = createBuffer(gl, QUAD);
   }
@@ -117,6 +217,16 @@ export class Post {
     gl.uniform1f(p.uniforms['uHalo']!, u.halo);
     gl.uniform1f(p.uniforms['uScan']!, u.scan ? 1 : 0);
     gl.uniform1f(p.uniforms['uFlicker']!, u.flicker ? 1 : 0);
+    gl.uniform1f(p.uniforms['uFresnel']!, num(u.fresnel, 0));
+    gl.uniform1f(p.uniforms['uRimIn']!, num(u.rimIn, 0));
+    gl.uniform1f(p.uniforms['uTwistOut']!, num(u.twistOut, 0));
+    gl.uniform1f(p.uniforms['uSpin']!, num(u.spin, 0) % (Math.PI * 2));
+    gl.uniform1f(p.uniforms['uSparkle']!, num(u.sparkle, 0));
+    gl.uniform1f(p.uniforms['uTick']!, num(u.tick, 0) % 4096);
+    gl.uniform1f(p.uniforms['uBloom']!, num(u.bloom, 0));
+    gl.uniform1f(p.uniforms['uDither']!, num(u.dither, 1));
+    for (let b = 0; b < 8; b++) this.bandData[b] = num(u.bands?.[b], 0);
+    gl.uniform1fv(p.uniforms['uBands']!, this.bandData);
     bindAttrib(gl, p.attribs['aPos']!, this.quad, 2);
     gl.drawArrays(gl.TRIANGLES, 0, 6);
   }

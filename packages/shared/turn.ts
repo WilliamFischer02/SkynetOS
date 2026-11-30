@@ -449,8 +449,18 @@ export function turnView(state: TurnState, hide = false): TurnView {
     timed: phase === 'thinking' || phase === 'acting' || (phase === 'speaking' && (state.resume === 'thinking' || state.resume === 'acting')),
     pending: state.pending ? (hide ? 'A COMMAND' : state.pending) : null,
     stoppable: phase === 'thinking' || phase === 'speaking' || phase === 'acting',
-    mic: state.mic !== 'closed'
+    mic: micLit(state.mic)
   };
+}
+
+/**
+ * Is the LISTENING light on for this microphone state? Only a sentence capture's `open` or `speech`.
+ * Anything else is dark: `closed`, and the pre-roll ring's `standby` (2026-11-11), whose tracks are
+ * open but hear no sentence. services/turn.ts maps `standby` to `micClosed` before it reaches a
+ * TurnState; this holds even if one ever arrives here, in the strip, the dock and the globe alike.
+ */
+export function micLit(mic: string | undefined | null): boolean {
+  return mic === 'open' || mic === 'speech';
 }
 
 /** One line for the board's corner dock (JarvisDock): the same phase word and step as the strip. */

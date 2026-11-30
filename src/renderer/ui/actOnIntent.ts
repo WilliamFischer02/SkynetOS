@@ -31,6 +31,7 @@ export function intentContext(actor: Actor): IntentContext | null {
     actor,
     apps: state.desktopApps,
     monitors: state.desktopMonitors,
+    catalogue: state.desktopCatalogue,
     // 2026-09-27 (board-voice.ts): every board, the room depth, and a read-back waiting for "go".
     boards: boardHits(),
     inRoom: state.stack.length > 1,
@@ -135,7 +136,8 @@ export async function actOnIntent(intent: Intent): Promise<string> {
           store.toast('warn', why);
           return why;
         }
-        return intent.say;
+        // Main's own line when it has one (a lesson's read-back, teach.ts); else the grammar's.
+        return (typeof result.said === 'string' && result.said) || intent.say;
       } catch (err) {
         const why = (err as Error).message || 'THE JARVIS WINDOW DID NOT ANSWER';
         store.toast('fault', why);

@@ -1,6 +1,7 @@
 import { failureLine } from '@shared/ui-copy.js';
 import { useCallback, useEffect, useState } from 'react';
 import { formatCountdown, parseResetText, type FableStatus } from '@shared/model-availability.js';
+import { useVisibleInterval } from './useVisibleInterval.js';
 
 /**
  * Fable's state, inside the usage meter.
@@ -56,14 +57,16 @@ export function FableCores(): React.JSX.Element | null {
   const [note, setNote] = useState<string | null>(null);
 
   const pull = useCallback(() => {
-    void window.skynet['models:status']().then((next) => { setStatus(next); setNow(Date.now()); });
+    // A read that rejects keeps the last answer (docs/06 item 23): the block stays as it was, and the
+    // next poll asks again. Before, the rejection was unhandled and the block showed nothing.
+    void window.skynet['models:status']()
+      .then((next) => { setStatus(next); setNow(Date.now()); })
+      .catch(() => undefined);
   }, []);
 
-  useEffect(() => {
-    pull();
-    const timer = setInterval(pull, POLL_MS);
-    return () => clearInterval(timer);
-  }, [pull]);
+  // Once on mount, then on the poll only while the window is visible (docs/06 item 22).
+  useEffect(() => { pull(); }, [pull]);
+  useVisibleInterval(pull, POLL_MS);
 
   // One tick a second, and only while there is a countdown to show.
   const counting = status?.state === 'offline' && status.resetsAt !== null;

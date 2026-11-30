@@ -21,11 +21,14 @@ import { sessionOptions, showSessionPicker } from '@shared/holo-sessions.js';
 import { frameReadout } from '@shared/frame-stats.js';
 import { CONTROL_CAPTION_MS, controlEffect, panelForButton } from '../hologram/controls.js';
 import { createHologramRenderer, type HologramRenderer } from '../hologram/renderer.js';
-import { NavLabel, SizeGrip, useHoloFrame } from '../hologram/frame.js';
+import { NavLabel, SizeGrip, captionStyle, useHoloFrame } from '../hologram/frame.js';
 import { TurnStrip } from '../hologram/TurnStrip.js';
+import { HoloCaption } from '../hologram/HoloCaption.js';
+import { ActionLayer } from '../hologram/actions.js';
 import type { TurnState } from '@shared/turn.js';
 import fontUrl from '../../../assets/fonts/DepartureMono-1.500/DepartureMono-Regular.woff2?url';
 import './hologram.css';
+import './hologram-actions.css';
 
 /**
  * JARVIS Voice: the hologram window's page (docs/11-JARVIS-VOICE.md).
@@ -42,6 +45,11 @@ import './hologram.css';
  *
  * If WebGL2 is refused, the old 2D dithered sphere (`renderSphere`) draws instead, at the same
  * size, so the window is never black.
+ *
+ * The chrome (2026-11-11, docs/11 § The window, "The chrome"; the tokens are the top of hologram.css):
+ * from the top, the control bar, the stage (the globe, the action layer, the session and voice
+ * readouts in its top corners, the panels), the caption's box, the status strip, the text box. Every
+ * row but the stage is a fixed height, so nothing JARVIS says or does re-measures the globe.
  */
 
 const LOGICAL = 80;
@@ -91,6 +99,9 @@ export function HologramApp(): React.JSX.Element {
   const stageRef = useRef<HTMLDivElement>(null);
   const frame = useHoloFrame(stageRef);
   const rendererRef = useRef<HologramRenderer | null>(null);
+  // The action layer over the globe (2026-11-11, ../hologram/actions.ts): carousel, typing, media, the centre's transitions.
+  const actionsHostRef = useRef<HTMLDivElement>(null);
+  const actionsRef = useRef<ActionLayer | null>(null);
   const liveRef = useRef<Live>({ voice: VOICE_OFF, speech: null, desktop: null, heard: null, said: null, level: 0, lastT: 0, note: null, speechStatus: null, turn: null });
   // The status strip under the caption: re-rendered on every `turn:state`, not on the 10 Hz tick.
   const [turn, setTurn] = useState<TurnState | null>(null);
@@ -165,9 +176,19 @@ export function HologramApp(): React.JSX.Element {
     return () => { renderer?.destroy(); rendererRef.current = null; };
   }, []);
 
+  // JARVIS acting it out over the globe: fed below by `desktop:state` and `hologram:scene`, nothing else.
+  useEffect(() => {
+    const host = actionsHostRef.current;
+    if (!host) return;
+    const layer = new ActionLayer(host, { streamMode, reducedMotion: reducedMotion() });
+    actionsRef.current = layer;
+    return () => { layer.destroy(); actionsRef.current = null; };
+  }, [streamMode]);
+  // The 2D fallback has no centre panel to ease in and out; the actions still play.
+  useEffect(() => { actionsRef.current?.setCentre(!legacy); }, [legacy]);
+
   // Mood and caption, ten times a second, from the three streams. The renderer animates between.
   useEffect(() => {
-    const motionless = reducedMotion();
     let lastCaption = '';
     let lastMood: HologramMood = 'off';
     let lastVoiceLine: string | null = null;
@@ -202,7 +223,6 @@ export function HologramApp(): React.JSX.Element {
       const saying = live.speech?.speaking === true || isWarming(live.speech);
       const voiceNow = saying ? voiceLabel(live.speechStatus, live.speech?.speaking ? live.speech.via : undefined) : null;
       if (voiceNow !== lastVoiceLine) { lastVoiceLine = voiceNow; setVoiceLine(voiceNow); }
-      if (!motionless) return;
     };
     tick();
     const timer = window.setInterval(tick, 100);
@@ -421,6 +441,7 @@ export function HologramApp(): React.JSX.Element {
       }),
       api.on('desktop:state', (state) => {
         liveRef.current.desktop = state;
+        actionsRef.current?.setDesktop(state);
         if (!state.busy && state.message) liveRef.current.said = state.message;
         // Not busy: a plan ended, or the switch moved somewhere else (the tray). The DESK switch
         // shows the setting as it is now.
@@ -430,7 +451,9 @@ export function HologramApp(): React.JSX.Element {
       on('voice:levels', (levels) => rendererRef.current?.setMicLevels(levels)),
       // Stream mode: what was touched, never what it says (docs/07 § Streaming safety).
       on('hologram:scene', (scene: HoloScene) => {
-        rendererRef.current?.setScene(streamMode ? redactScene(scene) : scene);
+        const shown = streamMode ? redactScene(scene) : scene;
+        rendererRef.current?.setScene(shown);
+        actionsRef.current?.setScene(shown);
         setSessionInfo({ session: scene.session, sessions: scene.sessions ?? [], filter: scene.filter ?? null });
       }),
       on('hologram:control', (control) => performRef.current(control)),
@@ -509,7 +532,7 @@ export function HologramApp(): React.JSX.Element {
   const togglePanel = (which: HologramPanel): void => setPanel((p) => (p === which ? 'main' : which));
 
   return (
-    <div className={`holo-root mood-${mood}${desk ? ' desk' : ''}`} style={{ '--holo-scale': frame.scale } as React.CSSProperties}>
+    <div className={`holo-root mood-${mood}${desk ? ' desk' : ''}`} style={{ '--holo-scale': frame.scale, ...captionStyle(frame.caption) } as React.CSSProperties}>
       <div className={`holo-nav hologram-nav${frame.nav.rows === 2 ? ' rows-2' : ''}${frame.nav.icons ? ' icons' : ''}`}>
         <button
           type="button"
@@ -582,6 +605,35 @@ export function HologramApp(): React.JSX.Element {
           aria-hidden="true"
           style={{ width: frame.square.side, height: frame.square.side, left: frame.square.left, top: frame.square.top }}
         />
+        <div
+          ref={actionsHostRef}
+          className="holo-fx"
+          aria-hidden="true"
+          style={{ width: frame.square.side, height: frame.square.side, left: frame.square.left, top: frame.square.top }}
+        />
+        {/*
+          The stage's corner readouts (2026-11-11, the chrome; were rows under the caption): the session
+          the centre came from, or the picker, top left; which voice is saying the line, top right. In
+          the stage, so neither appearing moves the globe; under the panels, which cover them.
+        */}
+        <div className="holo-stage-meta">
+          {showSessionPicker(sessionInfo.sessions) ? (
+            <select
+              ref={sessionsRef}
+              data-control="dropdown-sessions"
+              className="holo-select holo-session-picker"
+              value={sessionInfo.filter ?? ''}
+              onChange={(e) => void chooseSession(e.target.value)}
+              aria-label="Which Claude Code session the globe shows"
+              title="More than one Claude Code session has worked in the last ten minutes. ALL shows every one; a session shows only what it touches."
+            >
+              {sessionOptions(sessionInfo.sessions).map((o) => <option key={o.value || 'all'} value={o.value}>{o.label}</option>)}
+            </select>
+          ) : sessionInfo.session ? (
+            <div className="holo-session-label" title="The Claude Code session the centre came from">{sessionInfo.session}</div>
+          ) : <span />}
+          {voiceLine ? <div className="holo-voice-line" title="Which voice is saying this line">{voiceLine}</div> : null}
+        </div>
         {panel === 'train' ? <TrainPanel onDone={() => setPanel('main')} note={note} profilesRef={profilesRef} voicesRef={voicesRef} status={speechStatus} onStatus={setSpeechStatus} /> : null}
         {panel === 'desk' ? (
           <DeskPanel
@@ -622,24 +674,12 @@ export function HologramApp(): React.JSX.Element {
         ) : null}
       </div>
 
-      <div className="holo-caption" role="status" aria-live="polite">{caption}</div>
+      {/* The caption's box: one line tall, always; a longer line rises over the stage (hologram.css). */}
+      <div className="holo-captions">
+        <div className="holo-caption" role="status" aria-live="polite">{caption}</div>
+        <HoloCaption turn={turn} streamMode={streamMode} />
+      </div>
       <TurnStrip turn={turn} streamMode={streamMode} onStop={halt} />
-      {voiceLine ? <div className="holo-voice-line" title="Which voice is saying this line">{voiceLine}</div> : null}
-      {showSessionPicker(sessionInfo.sessions) ? (
-        <select
-          ref={sessionsRef}
-          data-control="dropdown-sessions"
-          className="holo-select holo-session-picker"
-          value={sessionInfo.filter ?? ''}
-          onChange={(e) => void chooseSession(e.target.value)}
-          aria-label="Which Claude Code session the globe shows"
-          title="More than one Claude Code session has worked in the last ten minutes. ALL shows every one; a session shows only what it touches."
-        >
-          {sessionOptions(sessionInfo.sessions).map((o) => <option key={o.value || 'all'} value={o.value}>{o.label}</option>)}
-        </select>
-      ) : sessionInfo.session ? (
-        <div className="holo-session-label" title="The Claude Code session the centre came from">{sessionInfo.session}</div>
-      ) : null}
       {perf ? <div className="holo-perf" aria-hidden="true">{perfLine}</div> : null}
 
       <form className="holo-input-row" onSubmit={(e) => { e.preventDefault(); void send(); }}>

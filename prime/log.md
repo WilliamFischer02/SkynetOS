@@ -48,3 +48,73 @@ Append-only. One entry per session, newest last. What worked, what did not, what
 - William's first live try found two things a verify cannot: the Face hand-off was the wrong
   default for speech, and five buttons did not fit 208 px. Keep: a first-use walk with him beats
   another hour of building.
+
+## 2026-11-01 — weekly wordcount, second firing (catch-up, unattended)
+
+- The 2026-10-25 run left its figures in the ledger and its script in scratch, which is gitignored
+  and gone. Nine reconstructions of the stated method gave nine different counts and none matched.
+  Keep: a number that will be subtracted from next week goes in the ledger with the CODE that made
+  it, in `prime/tools/`, the same session. A method described in prose is not a method.
+- Node has no zip reader and the repo had no .docx reader; the central directory plus
+  `inflateRawSync` is sixty lines and needs nothing. Keep: before reaching for a dependency,
+  check whether the format is a zip of XML.
+- `python -I script.py` with a `/c/Users/...` path INSIDE the script fails on Windows: Git Bash
+  rewrites MSYS paths only in command-line arguments, not in string literals. Keep: `C:/...` in
+  code, `/c/...` on the command line.
+- Paragraph counts proved identity when word counts could not: 253 and 409 both weeks. Keep: record
+  more than one figure per file, so a method change and a content change can be told apart later.
+
+## 2026-11-03 — stream night, four asks, one hour
+
+- Two forks in parallel (stream-tools fix+feature; Stream Deck diagnosis) while I held the plugin
+  lane. Both reported in under eight minutes with verified results. Keep: split by system, not by
+  symptom, so no two agents touch one file.
+- The auto-mode classifier refuses writing a downloaded DLL into a program folder ("code from
+  external"). Right call. Keep: stage the package and the install script, hand the click to William.
+- "No longer working" can mean "never installed": StreamFX had no file on disk and no use in the
+  collection. Keep: grep the scene collection for the plugin id before assuming a dependency.
+
+## 2026-11-11 — desktop reorganisation with Fences
+
+- Fences' truth is the registry (Groups/Icons, plus a per-monitor-config copy), and its daily XML
+  snapshots are a byte-faithful dump of it, so the format could be learned from the snapshot and
+  written back. Keep: when an app keeps backups, read the backup to learn the live format.
+- Killing the app was not enough: a shell-extension module inside Explorer kept the old layout and
+  would have written it back. Keep: for anything that hooks Explorer, restart Explorer too, and
+  verify by reading the store back AFTER the restart (Fences re-ordered the records = it loaded them).
+- The apply script refused to run until every existing icon was assigned somewhere. Keep: a
+  "nothing unaccounted for" gate before any bulk move.
+- Verification by screenshot of one uncovered monitor beat asking him to look. Keep: CopyFromScreen
+  on the virtual screen, cropped per monitor, read as an image.
+- Later, VoiceStudio: a web-fetch agent read seven doc pages in 36 s and came back with the facts
+  and, more usefully, the list of what the pages do NOT say (no latency rows). Keep: ask the
+  reader for the gaps, and turn the gaps into the gate.
+- Evening: the "very slow, jumbled" report was two separate facts in turn-timing.jsonl (a 21 s
+  checkpoint load; a fine-tune that garbles) and the "did not understand" was a third (a bookmark the
+  grammar cannot see). Keep: read the timing log before theorising; one complaint is often three
+  measurements. The VoiceStudio backend went in as a third value of an existing union behind one
+  predicate (`isServerBackend`), so the route, the bank and the label needed one-line changes each.
+- Night: five Opus agents on one window at once worked because ownership was by FILE, shared files
+  were append-only, and cross-agent bugs were routed to owners by message rather than fixed by me.
+  A session cut-off lost nothing: resume-by-message picked each one up from its transcript. Keep:
+  the brief's "report, don't fix, errors in another's file" line; and never claim a visual landed
+  until William has restarted and looked. The disk at 100 % busy (Roblox, OneDrive after 36 GB of
+  deletions) is what fails perf-command; stop background crawls before the suite.
+- Later that night, the second wave (warm Claude, orb, chrome, bookmarks + phrasebook, pre-roll +
+  streaming ASR): the briefs' "one-line hooks you need in files you don't own" line did the merging
+  for me; every agent listed its hooks and I made them in one pass with typecheck as the check.
+  Keep: ask for the hooks list by name in every brief. The repo's files are CRLF; a perl multi-line
+  edit with `\n` silently matches nothing — use `\r?\n` and re-normalise after. Keep: check `file`
+  before a scripted edit. VoiceStudio: the probe's `/generate` 400 was ours (`effect_preset=none`);
+  the "over a minute" was the first engine load (49 s) that the app's log shows plainly; the install
+  "error" in its UI was wrong, the log says the install finished. Keep: the app's own log beats the
+  app's own dialog. The agent that measured streaming ASR found the speed-up came from the shorter
+  end-silence, not from the stream, and said so. Keep: ask for the measurement that could prove the
+  idea wrong, and print it beside the one that flatters it.
+
+- 2026-11-12. Two waves had landed on the JARVIS window and nobody had seen a pixel. A smoke capture
+  that opens the window the write-nothing way and feeds it fabricated turn events found two bugs in
+  its first minute (a fault-tint rectangle, a stray board:load), both invisible to 2,767 passing
+  tests. Keep: when a window is the deliverable, the proof is a picture of it, and fabricating the
+  events it listens to is cheaper and more honest than faking the microphone. Also: perl -e with
+  backticks and ${} ate three edits silently; the Edit tool for anything multi-line in code.

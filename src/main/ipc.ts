@@ -661,10 +661,11 @@ const handlers: Handlers = {
   'voice:setEnabled': (on) => setVoiceEnabled(on === true),
   // A typed command takes the spoken path: through the turn engine (held while a turn is busy,
   // "stop" obeyed at once), then to the board as if it had been heard (docs/11 § One turn at a time).
+  // 2026-11-11 (docs/11 § Voice only): no longer needs a board window. With none, main acts on the
+  // line itself (services/voice-only.ts); only the board and the JARVIS window can call this at all.
   'voice:typed': (text) => {
     const line = typeof text === 'string' ? text.trim() : '';
-    const win = boardWindow();
-    if (!line || !win || win.isDestroyed()) return { ok: false };
+    if (!line) return { ok: false };
     turnSentence(line.slice(0, 600), { confidence: 1, ms: 0, origin: 'typed' });
     return { ok: true };
   },

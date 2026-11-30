@@ -19,6 +19,8 @@ import {
   type VoiceListen
 } from '@shared/voice.js';
 import { resolveIntent, type IntentContext } from '@shared/intent.js';
+import { turnView } from '@shared/turn.js';
+import { dispatch, reportMic, resetTurn, speechQuietMs, turnState } from '../src/main/services/turn.js';
 
 describe('the wake grammar', () => {
   it('holds exactly the phrases it is given, and nothing else', () => {
@@ -182,5 +184,42 @@ describe('the follow-up window (docs/07 § Voice)', () => {
   it('leaves the wake grammar and its lines exactly as they were', () => {
     expect(parseWakeLine('WAKE 0.95 hey jarvis')).toEqual({ type: 'wake', confidence: 0.95, phrase: 'hey jarvis' });
     expect(wakeScript(['jarvis'])).not.toMatch(/follow/i);
+  });
+});
+
+describe('the pre-roll ring and the light (2026-11-11)', () => {
+  it('shows the ring\'s `standby` exactly as a closed microphone', () => {
+    resetTurn();
+    expect(turnState().mic).toBe('closed');
+    // The ring opening while nothing is being heard changes nothing on screen.
+    const before = turnState();
+    expect(reportMic('standby')).toBe(true);
+    expect(turnState()).toBe(before);
+    // A sentence capture lights it; `standby` after it puts it out just as `closed` would.
+    expect(reportMic('open', { kind: 'wake' })).toBe(true);
+    expect(turnState()).toMatchObject({ phase: 'listening', mic: 'open', micKind: 'wake' });
+    expect(reportMic('speech')).toBe(true);
+    expect(turnState().mic).toBe('speech');
+    expect(reportMic('standby')).toBe(true);
+    expect(turnState()).toMatchObject({ phase: 'heard', mic: 'closed', detail: 'TRANSCRIBING' });
+    expect(turnView(turnState()).mic).toBe(false);
+    expect(reportMic('bogus')).toBe(false);
+    resetTurn();
+  });
+
+  it('knows how long JARVIS has been quiet, so the ring never starts on his own line', () => {
+    resetTurn();
+    dispatch({ type: 'speakStart', text: 'Done.' }, 1000);
+    expect(speechQuietMs(1500)).toBe(0);
+    dispatch({ type: 'speakEnd' }, 2000);
+    expect(speechQuietMs(2600)).toBe(600);
+    const listen: VoiceListen = { captureLabel: '', id: 3, preRollMs: 250, stream: true };
+    expect(listen.preRollMs).toBe(250);
+    resetTurn();
+  });
+
+  it('is on by default at 3 s, and the whisper backend stays the default', () => {
+    expect(DEFAULT_VOICE.preRollMs).toBe(3000);
+    expect(DEFAULT_VOICE.asr?.backend).toBe('whisper');
   });
 });

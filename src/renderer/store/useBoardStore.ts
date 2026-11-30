@@ -4,7 +4,7 @@ import type { Board, BoardNode, NodeKind } from '@shared/types.js';
 import type { Command, CommandResult, HistoryStatus } from '@shared/commands.js';
 import type { ArtifactInfo, BoardLoad, IngestSuggestion, NodeStatus, ServiceInfo, SessionInfo } from '@shared/ipc.js';
 import type { UsageRoute } from '@shared/usage.js';
-import type { AppEntry } from '@shared/desktop.js';
+import type { AppEntry, CatalogueEntry } from '@shared/desktop.js';
 import { clusterOrigin, copySelection, type BoardClipboard } from '@shared/clipboard.js';
 import { DEFAULT_CHROME_PREFS, EMPTY_PLAN, type ChromePlan, type ChromePrefs } from '../ui/chrome-layout.js';
 import { markAllRead, pushNotification, type NotificationEntry } from '../ui/notification-history.js';
@@ -319,6 +319,7 @@ interface BoardState {
    * Empty on a SkynetOS started before the channels existed, in which case no sentence is a plan.
    */
   desktopApps: AppEntry[];
+  desktopCatalogue: CatalogueEntry[];
   desktopMonitors: number;
   refreshDesktop: () => Promise<void>;
   /** What the summoned prompt is showing while voice is in play, or null when it is back in its corner. */
@@ -454,12 +455,13 @@ export const useBoardStore = create<BoardState>((set, get) => ({
     else get().toast('ok', on ? 'VOICE ON — SAY "HEY JARVIS"' : 'VOICE OFF — THE MICROPHONE IS CLOSED');
   },
   desktopApps: [],
+  desktopCatalogue: [],
   desktopMonitors: 0,
   refreshDesktop: async () => {
     if (typeof window.skynet['desktop:apps'] !== 'function' || typeof window.skynet['desktop:status'] !== 'function') return;
     try {
       const [apps, status] = await Promise.all([window.skynet['desktop:apps'](), window.skynet['desktop:status']()]);
-      set({ desktopApps: apps, desktopMonitors: status.monitors.length });
+      set({ desktopApps: apps, desktopCatalogue: status.catalogue ?? [], desktopMonitors: status.monitors.length });
     } catch {
       // Left empty: the grammar then never makes a plan, and the board's own "open" still works.
     }
@@ -837,8 +839,12 @@ export const useBoardStore = create<BoardState>((set, get) => ({
    * until something happened to change.
    */
   subscribeToProcesses: () => {
-    void window.skynet['session:list']().then((sessions) => set({ sessions }));
-    void window.skynet['service:list']().then((services) => set({ services }));
+    // A snapshot that rejects says so once; the push still fills the dock at the next change
+    // (docs/06 item 23). Before, the rejection was unhandled and the dock stayed empty in silence.
+    void window.skynet['session:list']().then((sessions) => set({ sessions }))
+      .catch((err: unknown) => get().toast('warn', failureLine((err as Error).message, 'COULD NOT READ THE SESSIONS', 'the dock fills at the next change')));
+    void window.skynet['service:list']().then((services) => set({ services }))
+      .catch((err: unknown) => get().toast('warn', failureLine((err as Error).message, 'COULD NOT READ THE SERVICES', 'the dock fills at the next change')));
     const offSessions = window.skynet.on('sessions:changed', (sessions) => set({ sessions }));
     const offServices = window.skynet.on('services:changed', (services) => set({ services }));
 

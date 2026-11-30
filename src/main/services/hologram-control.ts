@@ -17,6 +17,7 @@ import { hologramWindow, openHologram, shutdownHologram } from './hologram-windo
 import { say } from './speech.js';
 import { desktopStatus } from './desktop.js';
 import { listSavedActions, runSavedAction } from './action-recorder.js';
+import { teachControl } from './teach.js';
 
 export interface ControlResult { ok: boolean; said: string; error?: string }
 
@@ -25,6 +26,10 @@ const SHUTDOWN_GRACE_MS = 450;
 
 export async function sendHologramControl(control: HologramControl): Promise<ControlResult> {
   const said = sayForControl(control);
+
+  // Teach by voice (services/teach.ts): a named lesson, and its end, are main's, not the window's.
+  const taught = await teachControl(control);
+  if (taught) return taught;
 
   if (control.op === 'shutdown') {
     // The JARVIS Voice program, never the computer: microphone off, speech stopped, any desktop

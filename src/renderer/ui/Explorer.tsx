@@ -313,9 +313,11 @@ export function Explorer(): React.JSX.Element | null {
 
   const dragOut = (entry: ExplorerEntry): void => {
     if (!target) return;
-    void window.skynet['explorer:drag'](target.boardId, target.nodeId, joinRel(rel, entry.name)).then((result) => {
-      if (!result.ok) toast('warn', result.error ?? 'COULD NOT START THE DRAG');
-    });
+    // A refusal and a rejection read the same: what failed, then the way that still works (Enter opens it).
+    const say = (error: string | undefined): void => toast('warn', failureLine(error, 'COULD NOT START THE DRAG', 'press Enter to open it instead'));
+    void window.skynet['explorer:drag'](target.boardId, target.nodeId, joinRel(rel, entry.name))
+      .then((result) => { if (!result.ok) say(result.error); })
+      .catch((err: unknown) => say((err as Error).message));
   };
 
   /** How many cells fit on one row, measured, so Up and Down move by a whole row. */

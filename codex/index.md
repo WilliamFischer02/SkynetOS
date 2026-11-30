@@ -72,6 +72,20 @@ Read the file, don't guess from the line. Each line: path — one-sentence ident
   translation, screen capture + OCR only. ACTIVE, Phases 0–3 core live, session 3 (2026-10-21).
   WRITTEN 2026-10-21: a real repo found with zero prior codex/board presence; no root phantom slot
   open.
+- `projects/jamcrammer.md` — Windows app automating Animal Jam Classic (Best Guess Hunter, Arcade
+  Farmer, Opportunist, Learn), screen+OCR only. ACTIVE, M0-M11 built, live acceptance runs finding
+  real bugs (a logout bug, stats-at-0) plus a new adventure-mapping sub-project. WRITTEN
+  2026-11-05: a real, large repo found with zero prior codex/board presence; root phantom slot
+  contested (see roadmap note).
+- `projects/galactic-immersion-mod.md` — Battlefront II (2017) Frosty mod: in-helmet POV HUDs,
+  first-person overhaul, redesigned indicators. ACTIVE, M0 partial/M1 discovery spikes mostly
+  done, nothing built in Frosty itself yet. WRITTEN 2026-11-05: a real repo found with zero prior
+  codex/board presence; root phantom slot contested (see roadmap note).
+- `projects/deadbymapper.md` — Dead by Daylight live minimap companion, observe-only fair-play
+  design, nine-lane multi-agent studio. ACTIVE, verified on hardware through M1 perception; audio
+  cues still withheld pending accuracy; exe one rebuild behind its own code. WRITTEN 2026-11-12: a
+  real repo found with zero prior codex/board presence; root phantom slot contested (see roadmap
+  note).
 
 ## Projects — GameOS
 - `projects/truthquest-retro.md` — 3D terraced-hill platformer, custom C++ engine, Steam target. ACTIVE.
@@ -99,6 +113,7 @@ Read the file, don't guess from the line. Each line: path — one-sentence ident
 
 ## Projects — Streaming
 - `projects/streaming.md` — Streamer.bot, OBS, the stream-tools relay; Discord, Twitch bio, VOD pipeline queued. WRITTEN 2026-09-30.
+- `projects/streamfx.md` — port of Xaymar's StreamFX to OBS 33: upstream cloned to `C:/dev/StreamFX`, scoped, no build attempted. WRITTEN 2026-11-03.
 
 ## Projects — BroadcastOS (William's Montana PBS graphics-op tooling)
 - `projects/statpopperlive.md` — Stat Pop Board: live stat-pop suggestions read from StatBroadcast's
@@ -107,12 +122,15 @@ Read the file, don't guess from the line. Each line: path — one-sentence ident
 
 ## Projects — SkynetOS itself
 - `projects/skynetos.md` — This program. See the repo's docs/ for the spec; this file tracks state only.
+- `../docs/12-ASSISTANT.md` — PROPOSED 2026-11-11, Part A measured the same evening (OmniVoice 1,182 ms first audio, gate missed by 182 ms; IndexTTS awaiting its licence): VoiceStudio verdict (spike behind a latency gate) and the phased plan for JARVIS as a tool-using desktop agent (headless claude -p + one MCP server of ours). Not normative until William adopts it.
 
 ## Decisions
 - `decisions/` — one file per decision, append-only, newest filename wins on conflict.
 
 ## Journal & handoffs
 - `journal/YYYY-MM.md` — nightly five-line summaries.
+- `journal/wordcount.md` — the weekly StoryOS manuscript word ledger, one section appended per
+  Sunday by T1 WEEKLY WORDCOUNT; counted by `npm run wordcount` (`prime/tools/wordcount.ts`) since 2026-11-01.
 - `handoffs/<project>.md` — current state per agent, overwritten each session.
 - `handoffs/financeos-scheduleos.md` — the build handoff for the 2026-09-25 drop; superseded by
   `handoffs/financeos.md` and `handoffs/scheduleos.md` after Phase 7.

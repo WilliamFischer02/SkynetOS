@@ -11,10 +11,32 @@
  *    a fixed set of lines in the register (`PROFILE_LINES`). His voice, his consent. The server
  *    and its model are installed like whisper-server is: outside the repo, per machine.
  *
- * Neither backend is ever a cloned voice of anyone but William.
+ *  - `voicestudio` (2026-11-11, docs/12 § Part A): VoiceStudio's local backend on 127.0.0.1:3900,
+ *    a maintained host for many cloning engines (OmniVoice, IndexTTS 2.5, CosyVoice 3 …). It speaks
+ *    a VoiceStudio voice (`speech.voicestudio.voice`, a profile id made from one of William's own
+ *    clips) through `POST /generate`, and plays the WAV through the same sidecar. SkynetOS never
+ *    starts or installs it: William opens VoiceStudio; when it is not running, Windows' voice speaks.
+ *
+ * No backend is ever a cloned voice of anyone but William.
  */
 
-export type SpeechBackend = 'sapi' | 'server';
+export type SpeechBackend = 'sapi' | 'server' | 'voicestudio';
+
+/** The two backends that synthesise on a local server and fall back to `sapi`; `speechRoute` treats them alike. */
+export function isServerBackend(backend: SpeechBackend | string | undefined): boolean {
+  return backend === 'server' || backend === 'voicestudio';
+}
+
+export interface VoiceStudioSettings {
+  /** VoiceStudio's backend, 127.0.0.1 only (its default port is 3900). */
+  url: string;
+  /** The VoiceStudio voice (profile id, as `GET /profiles` lists it) that speaks. Empty: the engine's default. */
+  voice: string;
+  /** An engine id from `GET /engines`, or empty for VoiceStudio's active engine. */
+  engine: string;
+}
+
+export const DEFAULT_VOICESTUDIO: VoiceStudioSettings = { url: 'http://127.0.0.1:3900', voice: '', engine: '' };
 
 export interface SpeechSettings {
   /** Speak replies at all. Written only by the user-only `speech:setEnabled`. */
@@ -37,6 +59,8 @@ export interface SpeechSettings {
    * loading; a wait is the difference between "his voice, a little late" and "the wrong voice".
    */
   warmWaitMs?: number;
+  /** `voicestudio`: where VoiceStudio is and which of its voices speaks. Absent means `DEFAULT_VOICESTUDIO`. */
+  voicestudio?: Partial<VoiceStudioSettings>;
 }
 
 export const DEFAULT_SPEECH: SpeechSettings = {
@@ -48,6 +72,16 @@ export const DEFAULT_SPEECH: SpeechSettings = {
   server: 'http://127.0.0.1:47832',
   profile: ''
 };
+
+/** `speech.voicestudio` with every field present and trimmed. */
+export function voiceStudioSettings(s: Pick<SpeechSettings, 'voicestudio'>): VoiceStudioSettings {
+  const v = s.voicestudio ?? {};
+  return {
+    url: (typeof v.url === 'string' && v.url.trim()) || DEFAULT_VOICESTUDIO.url,
+    voice: typeof v.voice === 'string' ? v.voice.trim() : '',
+    engine: typeof v.engine === 'string' ? v.engine.trim() : ''
+  };
+}
 
 export const DEFAULT_WARM_WAIT_MS = 120_000;
 export const MIN_WARM_WAIT_MS = 5_000;
@@ -85,7 +119,7 @@ export interface SpeechRouteState {
  *   down and nobody is starting it     → sapi   (an exit mid-wait lands here)
  */
 export function speechRoute(state: SpeechRouteState): SpeechRoute {
-  if (state.backend !== 'server') return 'sapi';
+  if (!isServerBackend(state.backend)) return 'sapi';
   if (state.serverUp && state.warm) return 'server';
   if (state.waitedMs >= state.warmWaitMs) return 'sapi';
   if (state.starting || state.serverUp) return 'wait';
@@ -153,7 +187,15 @@ export function voiceLabel(status: SpeechStatus | null | undefined, via?: Speech
   if (!status.enabled) return 'SPEECH OFF';
   if (via === 'recording') return 'PLAYING YOUR RECORDING';
   const windows = `WINDOWS VOICE · ${windowsVoiceName(status.voice) ?? 'STARTING'}`;
-  if (status.backend !== 'server') return windows;
+  if (!isServerBackend(status.backend)) return windows;
+  if (status.backend === 'voicestudio') {
+    // VOICESTUDIO jarvis · READY (omnivoice); the engine, not a checkpoint, is what `model` names.
+    const vs = `VOICESTUDIO ${status.profile?.trim() || 'default'}`;
+    if (via === 'sapi') return `${windows} — ${vs} NOT READY`;
+    if (status.error) return `${vs} · UNAVAILABLE — ${windows}`;
+    if (!status.warm) return `${vs} · WARMING`;
+    return status.model ? `${vs} · READY (${status.model})` : `${vs} · READY`;
+  }
   const profile = `PROFILE ${status.profile?.trim() || 'default'}`;
   if (via === 'sapi') return `${windows} — ${profile} NOT READY`;
   if (status.error) return `${profile} · UNAVAILABLE — ${windows}`;
@@ -168,7 +210,7 @@ export function voiceLabel(status: SpeechStatus | null | undefined, via?: Speech
  * offers Windows' voice.
  */
 export function useVoiceAction(status: SpeechStatus | null | undefined, chosen: string | null): { backend: SpeechBackend; label: string } {
-  const onChosen = status?.backend === 'server' && Boolean(chosen) && (status.profile ?? '') === chosen;
+  const onChosen = isServerBackend(status?.backend) && Boolean(chosen) && (status?.profile ?? '') === chosen;
   if (onChosen) return { backend: 'sapi', label: 'USE WINDOWS VOICE' };
   return { backend: 'server', label: chosen ? `USE THE ${chosen.toUpperCase()} PROFILE` : 'USE A PROFILE' };
 }
@@ -202,6 +244,21 @@ export interface SpeechState {
   level?: number;
   /** Who is speaking this line (set while `speaking`): the profile, Windows' voice, or a recording. */
   via?: SpeechVia;
+  /**
+   * When each word of `text` begins (2026-11-11, the hologram's word-by-word caption, docs/11 § The
+   * window). On Windows' voice, the sidecar's own WORD boundaries, every one so far, as they are
+   * said. On the server backends, every word at once when the line starts, estimated from the
+   * WAV's levels before it plays (`wordOnsetsFromLevels`, packages/shared/holo-caption.ts). Absent
+   * from an older main, for a recording played back, and for a WAV that could not be analysed.
+   */
+  words?: SpeechWord[];
+}
+
+/** One word's onset in the line being said: ms from the line's start, and where it sits in `text`. */
+export interface SpeechWord {
+  at: number;
+  position: number;
+  length: number;
 }
 
 /* ────────────────────────── voice profiles ────────────────────────── */

@@ -1,5 +1,5 @@
 ---
-updated: 2026-09-30
+updated: 2026-11-03
 status: active — Streamer.bot fixes landed 2026-09-30; Discord, Twitch bio, VOD pipeline, two graphics queued
 owner-node: U3 (JARVIS-PRIME) until a STREAM room exists
 ---
@@ -20,6 +20,10 @@ rewrites its file on save.
 - 2026-09-30: first-chatter repeat, `Title set: %rawInput%`, and the 10-minute schedule graphic fixed by
   editing `actions.json` and the OBS scene collection (backups beside both). Not yet seen running:
   William reopens both and tests (Streamer.bot → SHOW_Schedule → Test Trigger; timer at 15 s).
+
+- 2026-11-03 (an hour before stream): poll overlay fixed (gate closed by a saved 1-min hide default), announcer gained Show-again repeat, Stream Deck cutscene keys diagnosed (target Among Us scene only; his clicks), obs-shaderfilter 2.6.1 staged for OBS 33 (his click), StreamFX found not installed and unused; upstream cloned to `C:/dev/StreamFX`. Table in `C:/dev/Stream/STREAMERBOT-SETUP.md` 2026-11-03.
+
+- 2026-11-04: **ChessOverlay** (`C:/StreamTools/ChessOverlay`, not under C:/dev; the 3D chess.com board for OBS, port 8765, Tampermonkey userscript in Firefox → local Node app) gained a "Reconnect chess.com" button on the panel: re-pushes the board to the overlay, tells the userscript (v3.1) on its next heartbeat to re-find the board, and reports Searching / Connected / no board on page / nothing heard in 15 s. Backups `*.bak-2026-11-04-hands`. Runs from source via `Start-Dev.bat` (the Desktop CHESSBOARD shortcut); `ChessOverlay.exe` is stale until rebuilt with pkg. William must paste the v3.1 userscript into Tampermonkey for the forced re-find.
 
 ## Next
 

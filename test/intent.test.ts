@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { isDestructive } from '../packages/shared/commands.js';
 import type { BoardEdge, BoardNode } from '../packages/shared/types.js';
 import { controlTargets, edgeIdFor, matchNode, resolveIntent, sayForControl, scoreNode, stripPreamble, type Intent, type IntentContext } from '../packages/shared/intent.js';
-import { HOLOGRAM_CONTROLS, type HologramControl } from '../packages/shared/hologram-control.js';
+import { HOLOGRAM_CONTROLS, describeControl, type HologramControl } from '../packages/shared/hologram-control.js';
 
 /*
  * A room shaped like a real one: two nodes whose names share two words (the ambiguity whisper will
@@ -368,6 +368,22 @@ describe('resolveIntent — the JARVIS Voice window by voice (fork G, 2026-09-26
     expect(control('stop watching')).toEqual({ op: 'train-action', on: false });
     expect(control('save the action')).toEqual({ op: 'press', id: 'btn-save-action' });
     expect(control('discard the action')).toEqual({ op: 'press', id: 'btn-discard-action' });
+  });
+
+  it('teach by voice (2026-11-12): a lesson with a name, and the words that end it', () => {
+    expect(control('jarvis, i want to teach you how to set up the stream')).toEqual({ op: 'train-action', on: true, name: 'set up the stream' });
+    expect(control('teach you to export the mix')).toEqual({ op: 'train-action', on: true, name: 'export the mix' });
+    expect(control('let me teach you the morning setup')).toEqual({ op: 'train-action', on: true, name: 'the morning setup' });
+    expect(control('watch me open obs')).toEqual({ op: 'train-action', on: true, name: 'open obs' });
+    expect(control('learn this as morning setup')).toEqual({ op: 'train-action', on: true, name: 'morning setup' });
+    // The old bare phrases are not lessons: no name, the window's button.
+    expect(control('watch me')).toEqual({ op: 'train-action', on: true });
+    expect(control('watch closely')).toEqual({ op: 'train-action', on: true });
+    expect(control("that's it")).toEqual({ op: 'train-action', on: false });
+    expect(control("i'm done")).toEqual({ op: 'train-action', on: false });
+    expect(control('done teaching')).toEqual({ op: 'train-action', on: false });
+    expect(sayForControl({ op: 'train-action', on: true, name: 'set up the stream' })).toBe('Watching. Show me how to set up the stream, then say "that\'s it".');
+    expect(describeControl({ op: 'train-action', on: true, name: 'set up the stream' })).toBe('LEARNING SET UP THE STREAM');
   });
 
   it('shuts JARVIS Voice down, and never the computer', () => {

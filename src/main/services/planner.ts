@@ -13,13 +13,15 @@ import {
   type PlannerLogEntry
 } from '@shared/planner.js';
 import { getSettings } from './settings.js';
-import { askClaude } from './headless-claude.js';
+import { askClaude, prewarmClaude, type HeadlessCall } from './headless-claude.js';
 import { markTurn } from './turn-timing.js';
 import { say, whenSpeechIdle } from './speech.js';
 import { desktopMonitors, lastHaltRequest, listApps, listDesktopWindows, pushDesktopState, runPlan } from './desktop.js';
 import { listSavedActions } from './action-recorder.js';
 import { currentTurnId, dispatch as turnDispatch, dispatchFor as turnDispatchFor, failTurn, finishTurn } from './turn.js';
 import { SAME_AS_LAST_TIME, forgetPlan, recallPlan, rememberPlan } from './action-memory.js';
+import { catalogue as bookmarkCatalogue } from './bookmarks.js';
+import { beforePlanner, learnPlanned } from './phrasebook.js';
 
 /**
  * The planner (M13.3; docs/11 § Slice 2; rules docs/07 § JARVIS Voice, the planner row).
@@ -111,10 +113,24 @@ function emptyMcpConfig(): string {
 /** The planner's whole system prompt: it answers one JSON object and nothing else. */
 const PLANNER_SYSTEM = 'You are the SkynetOS desktop planner. You have no tools and must not try to use any. Answer with exactly one JSON object as the user message specifies, and nothing else.';
 
-/** One `claude -p` run with no tools: the prompt on stdin, the text on stdout (headless-claude.ts). */
-function askModel(prompt: string): Promise<{ text: string | null; reason: 'missing' | 'timeout' | 'error' | null }> {
+/** The planner's headless call: no tools, no MCP server, its own system prompt, Haiku by default. */
+function plannerCall(): HeadlessCall {
   const model = getSettings().desktop.plannerModel || getSettings().converse.model;
-  return askClaude(prompt, { model, system: PLANNER_SYSTEM, mcpConfig: emptyMcpConfig(), timeoutMs: PLANNER_TIMEOUT_MS, tag: 'planner' });
+  return { model, system: PLANNER_SYSTEM, mcpConfig: emptyMcpConfig(), timeoutMs: PLANNER_TIMEOUT_MS, tag: 'planner' };
+}
+
+/**
+ * One turn on the planner's warm `claude` process (headless-claude.ts; a one-shot `claude -p` when
+ * it cannot answer): the prompt in, the text back, nothing else granted. The prompt carries its
+ * own context, and the session is cleared after every turn, so no call sees another.
+ */
+function askModel(prompt: string): Promise<{ text: string | null; reason: 'missing' | 'timeout' | 'error' | null }> {
+  return askClaude(prompt, plannerCall());
+}
+
+/** Start the planner's warm process now (no model call), when the planner could be asked at all. */
+export function prewarmPlanner(): void {
+  if (plannerActive(getSettings().desktop)) prewarmClaude(plannerCall());
 }
 
 /**
@@ -137,7 +153,9 @@ export async function planDesktop(sentence: string): Promise<PlanOutcome> {
     monitors,
     apps,
     actions: actions.map((a) => ({ name: a.name, description: a.description, summary: a.summary })),
-    log: recentLog()
+    log: recentLog(),
+    // 2026-11-11: bookmark NAMES sharing a word with the sentence (never an address); see normalisePlan.
+    catalogue: bookmarkCatalogue()
   });
   markTurn('modelAsked');
   const answer = await askModel(prompt);
@@ -150,7 +168,7 @@ export async function planDesktop(sentence: string): Promise<PlanOutcome> {
   if (!parsed.ok) return { ok: false, error: parsed.error };
   const { say: line, ask, steps: raw } = parsed.reply;
   if (ask) return { ok: true, ask, ...(line ? { say: line } : {}) };
-  const normal = normalisePlan(raw, { apps, monitors: monitors.length || 1 });
+  const normal = normalisePlan(raw, { apps, monitors: monitors.length || 1, catalogue: bookmarkCatalogue() });
   if (normal.dropped.length) return { ok: false, dropped: normal.dropped, error: refusalLine(normal.dropped), ...(line ? { say: line } : {}) };
   if (!normal.steps.length) return { ok: true };
   const plan: DesktopPlan = { source: 'planner', heard, steps: normal.steps };
@@ -175,6 +193,11 @@ function speak(text: string): Promise<{ ok: boolean }> {
  */
 export async function planAndRun(sentence: string): Promise<PlanRunResult> {
   const heard = (typeof sentence === 'string' ? sentence : '').replace(/\s+/g, ' ').trim().slice(0, MAX_SENTENCE_CHARS);
+  // 2026-11-11, before the gates and before any model (services/phrasebook.ts; docs/11 § Desktop control):
+  // "forget that", the answer to a question JARVIS asked, a learned phrasing, a bookmark by its title.
+  const pre = await beforePlanner(heard);
+  if (pre && 'handled' in pre) return pre.handled;
+  const recall = pre && 'recall' in pre ? pre.recall : null;
   if (!heard || !plannerActive(getSettings().desktop) || !isPlannable(heard)) return { handled: false, ok: false };
   if (inFlight) {
     const reply = 'I am still working out the last request.';
@@ -200,7 +223,7 @@ export async function planAndRun(sentence: string): Promise<PlanRunResult> {
     // Action memory (services/action-memory.ts): a sentence whose plan ran to completion before is
     // not sent to the model again; the remembered plan, re-checked against today's rules, is read
     // back as "Same as last time." and runs through the same read-back, pause, turn and runPlan.
-    const remembered = recallPlan(heard);
+    const remembered = recallPlan(recall ?? heard);
     markTurn('intent', { path: remembered ? 'remembered' : 'planner' });
     if (remembered) turnDispatchFor(turnId, { type: 'thinking', detail: 'REMEMBERED — SAME AS LAST TIME' });
     const outcome: PlanOutcome = remembered ? { ok: true, plan: remembered, say: SAME_AS_LAST_TIME } : await planDesktop(heard);
@@ -260,7 +283,10 @@ export async function planAndRun(sentence: string): Promise<PlanRunResult> {
     // Remember what ran to completion; a failure evicts whatever was remembered for this sentence.
     // A halt (Esc, "stop") or a refusal before any step ran (desktop busy, switched off) says
     // nothing about the plan, so it is not forgotten for those (bug sweep 2026-09-27).
-    if (result.ok) rememberPlan(heard, plan);
+    if (result.ok) {
+      rememberPlan(heard, plan);
+      learnPlanned(heard, plan);
+    }
     else if (!result.halted && result.steps.some((r) => !r.ok)) forgetPlan(heard);
     const reply = result.steps.length ? replyFor(plan, result) : result.message;
     // Success was said in the read-back; after more than one step, "Done." as well, so a quiet

@@ -1,4 +1,4 @@
-import { chipTitle } from '@shared/ui-copy.js';
+import { chipTitle, failureLine } from '@shared/ui-copy.js';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { BoardCanvas, type BoardCanvasStatus } from './board/BoardCanvas.js';
 import { formatZoom } from './board/camera.js';
@@ -30,6 +30,7 @@ import { AboutBox } from './ui/AboutBox.js';
 import { FirstRunHints } from './ui/FirstRunHints.js';
 import { Icon } from './ui/Icon.js';
 import { useChromeLayout } from './ui/useChromeLayout.js';
+import { useVisibleInterval } from './ui/useVisibleInterval.js';
 import { useGesture } from './ui/useGesture.js';
 import { useVoice } from './ui/useVoice.js';
 import { useBoardContext } from './ui/useBoardContext.js';
@@ -200,12 +201,11 @@ export function App(): React.JSX.Element {
   /*
    * Usage drives the couriers, and usage moves on the scale of minutes — a scan reads every
    * conversation file on this disk. Polling it per frame would cost more than the freshness is
-   * worth, so this is deliberately slow and deliberately not tied to the render loop.
+   * worth, so this is deliberately slow and deliberately not tied to the render loop. It sleeps
+   * while the window is hidden (docs/06 item 22): the couriers it feeds are painted for nobody
+   * there, and the scan catches up the moment the window is shown again.
    */
-  useEffect(() => {
-    const timer = setInterval(() => { void refreshUsageRoutes(); }, 30_000);
-    return () => clearInterval(timer);
-  }, [refreshUsageRoutes]);
+  useVisibleInterval(() => { void refreshUsageRoutes(); }, 30_000);
 
   /*
    * Relink a broken node the moment the thing it points at appears.
@@ -267,8 +267,12 @@ export function App(): React.JSX.Element {
   useEffect(() => {
     void window.skynet['display:info']().then((info) => {
       setDisplayScale(info.scaleFactor, clampUiScale(info.uiScale ?? 'auto'));
+    }).catch((err: unknown) => {
+      // The store keeps its defaults (OS factor 1, setting `auto`), so the chrome draws at 1x; say so
+      // and name the control that overrides it (docs/06 "Known issues" 27).
+      toast('warn', failureLine((err as Error).message, 'COULD NOT READ THE DISPLAY SCALE', 'the chrome stays at 1x; set UI SCALE in LOOK or Settings (Ctrl+,)'));
     });
-  }, [setDisplayScale]);
+  }, [setDisplayScale, toast]);
   /*
    * The chrome scale: William's choice, or the OS's when it is `auto`. The layout planner
    * (ui/useChromeLayout.ts) watches the store, so this re-plans the chrome on the next frame, and it

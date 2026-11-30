@@ -1,13 +1,17 @@
 import { useEffect, useRef, useState } from 'react';
 import { holoNavLayout, holoScaleFor, stageSquare, type HoloNavLayout } from '@shared/hologram.js';
+import { captionTypeFor, type CaptionType } from '@shared/holo-caption.js';
 import { Icon, type IconName } from '../ui/Icon.js';
 
 /**
  * The JARVIS Voice window's frame, since it became resizable (2026-09-27, docs/11 § The window).
  *
  *   - `useHoloFrame`: the chrome's integer scale from the window's shorter side (`--holo-scale`),
- *     the nav's layout (one row, two rows of four, icons), and the globe's square in the stage,
- *     re-measured on every resize by a ResizeObserver.
+ *     the nav's layout (one row, two rows of four, icons), the globe's square in the stage, and
+ *     (2026-11-11, the chrome) the caption's type for the stage's width and the window's height
+ *     (`captionTypeFor`), all re-measured on every resize by a ResizeObserver. Nothing here moves
+ *     when JARVIS changes state: the caption box and the strip are fixed heights, so the square is
+ *     measured again only when the window itself changes size.
  *   - `SizeGrip`: an 8x8 pixel grip in the bottom-right corner. Windows' own resize borders do the
  *     job on this frameless window (thickFrame); the grip is the visible handle, and it resizes by
  *     pointer drag through `hologram:setSize` too, so it works wherever the borders are not found.
@@ -22,6 +26,26 @@ export interface HoloFrame {
   nav: HoloNavLayout;
   /** The globe canvas's square inside the stage, whole CSS pixels. */
   square: { side: number; left: number; top: number };
+  /** The caption's size, line, tracking and measure for this window (`captionTypeFor`). */
+  caption: CaptionType;
+}
+
+/** The page's padding and border each side, in chrome pixels (hologram.css, `.holo-root`): a first guess before the stage is measured. */
+const ROOT_INSET_P = 11;
+
+function sameCaption(a: CaptionType, b: CaptionType): boolean {
+  return a.size === b.size && a.line === b.line && a.unit === b.unit && a.track === b.track && a.chars === b.chars && a.measure === b.measure;
+}
+
+/** The CSS custom properties the caption's rules read (hologram.css, the type tokens), set on the page's root. */
+export function captionStyle(caption: CaptionType): Record<string, string> {
+  return {
+    '--cap-size': `${caption.size}px`,
+    '--cap-line': `${caption.line}px`,
+    '--cap-u': `${caption.unit}px`,
+    '--cap-track': `${caption.track}px`,
+    '--cap-measure': `${caption.measure}px`
+  };
 }
 
 function measureWindow(): Pick<HoloFrame, 'scale' | 'nav'> {
@@ -34,6 +58,10 @@ function measureWindow(): Pick<HoloFrame, 'scale' | 'nav'> {
 export function useHoloFrame(stageRef: React.RefObject<HTMLElement>): HoloFrame {
   const [win, setWin] = useState(measureWindow);
   const [square, setSquare] = useState({ side: 0, left: 0, top: 0 });
+  const [caption, setCaption] = useState<CaptionType>(() => {
+    const { scale } = measureWindow();
+    return captionTypeFor(window.innerWidth - 2 * ROOT_INSET_P * scale, window.innerHeight);
+  });
 
   useEffect(() => {
     const onResize = (): void => {
@@ -53,12 +81,16 @@ export function useHoloFrame(stageRef: React.RefObject<HTMLElement>): HoloFrame 
       if (!rect) return;
       const next = stageSquare(rect.width, rect.height);
       setSquare((prev) => (prev.side === next.side && prev.left === next.left && prev.top === next.top ? prev : next));
+      // The stage is the page's content width; the caption's box is one fixed line tall, so its
+      // type depends only on the window, never on what is being said.
+      const type = captionTypeFor(rect.width, window.innerHeight);
+      setCaption((prev) => (sameCaption(prev, type) ? prev : type));
     });
     observer.observe(stage);
     return () => observer.disconnect();
   }, [stageRef]);
 
-  return { ...win, square };
+  return { ...win, square, caption };
 }
 
 /**

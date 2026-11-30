@@ -1,7 +1,7 @@
 import type { VoicePhase } from './voice.js';
 import type { SpeechState } from './speech.js';
 import type { DesktopState } from './desktop.js';
-import { streamLabel, type TurnState } from './turn.js';
+import { micLit, streamLabel, type TurnState } from './turn.js';
 
 /**
  * JARVIS Voice: the small square window with the hologram in it (docs/11-JARVIS-VOICE.md).
@@ -259,7 +259,8 @@ export function moodFromTurn(turn: Pick<TurnState, 'phase' | 'mic' | 'resume'> |
 /** The LISTENING light: on exactly while a capture track is open, whatever the mood says. */
 export function listeningLight(turn: Pick<TurnState, 'mic'> | null, voice: VoicePhase): boolean {
   if (!turn) return voice === 'listening';
-  return turn.mic !== 'closed';
+  // The pre-roll ring's `standby` is a dark light, like `closed` (micLit, packages/shared/turn.ts).
+  return micLit(turn.mic);
 }
 
 /**

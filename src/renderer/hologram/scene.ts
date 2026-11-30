@@ -1,7 +1,10 @@
 import type { HoloFocus, HoloItem, HoloScene } from '@shared/holo-scene.js';
 import { EMPTY_SCENE } from '@shared/holo-scene.js';
-import { QUAD, apply3, bindAttrib, createBuffer, createProgram, easeInOutCubic, easeOutCubic, latLonToXyz, mul3, project, rotationX, rotationY, textureFrom, type Buffer, type Mat3, type Program } from './gl.js';
-import type { Globe } from './globe.js';
+import { QUAD, apply3, bindAttrib, createBuffer, createProgram, easeInOutCubic, easeOutCubic, latLonToXyz, mul3, project, rotationX, rotationY, textureFrom, type Buffer, type Mat3, type Program, type Vec3 } from './gl.js';
+import {
+  ITEM_TRAIL_I, LightWriter, globeOcclusion, moonSpec, nearness, prefersReducedMotion, pushRibbon, pushTrail, swingPoint, tendrilSpine,
+  type Globe, type GlobeClient, type GlobeFrame, type MoonPin, type Projection
+} from './globe.js';
 import { orbitAt, orbitFor, type Orbit } from './wisps.js';
 import { CONTENT_W, PANEL_H, PAPER_H, PAPER_LINES_PER_S, TerminalPlayer, contentKey, paintFolder, paintGlyph, paintNone, paintPaper, paintPlate, type PaperView } from './content.js';
 
@@ -11,9 +14,23 @@ import { CONTENT_W, PANEL_H, PAPER_H, PAPER_LINES_PER_S, TerminalPlayer, content
  * colour, because an icon should look like the icon and text should be legible.
  *
  * Every item rides an orbit chosen from its id, so the same document always takes the same path;
- * its pin is its permanent coordinate on the globe (`lat`/`lon`, from the producer). Taking the
- * centre is a 600 ms ease-out from the pin; leaving it is 300 ms back. The panel opens 250 ms
- * after arrival and closes as the item leaves.
+ * its pin is its permanent coordinate on the globe (`lat`/`lon`, from the producer), or on its
+ * moon (`moon`, globe-atlas.ts `moonOf`), whose items ride small orbits round that moon.
+ *
+ * Taking the centre (William, 2026-11-11): the globe turns until the pin faces the viewer
+ * (globe.ts `Facing`, 600 ms); as the turn settles a tendril of the orb's light reaches from the
+ * pin (or the moon's surface) out to the item on its orbit (`REACH_MS`), then pulls it in to the
+ * centre along a path that swings round the globe (`TRAVEL_IN_MS`); the panel opens 250 ms after
+ * it arrives. Sent back, it is pushed out to its orbit (`TRAVEL_OUT_MS`) and the tendril draws back
+ * into the surface (`RECEDE_MS`). Several can be leaving at once.
+ *
+ * Trails: every orbiting item leaves a dashed trail along the path it has travelled, the last 270°
+ * of it, fading from the tail (globe.ts `pushTrail`); a fresh item, or one just back from the
+ * centre, starts a short arc that grows. Depth: icons are drawn far to near; the far side is
+ * smaller, dimmer and greyer, the near side larger and brighter with a blue rim, and the globe
+ * hides what passes behind it (`globeOcclusion`). The trails, tendrils and pins are light in the
+ * intensity pass (written from `frame`, which the globe calls each frame); the icons and the panel
+ * are drawn here, from the same positions.
  */
 
 const SPRITE_VERTEX = `#version 300 es
@@ -21,10 +38,12 @@ precision highp float;
 in vec2 aPos;
 uniform vec2 uCentre;
 uniform vec2 uSize;
+uniform float uPad;
 out vec2 vUv;
 void main() {
-  vUv = vec2(aPos.x * 0.5 + 0.5, 0.5 - aPos.y * 0.5);
-  gl_Position = vec4(uCentre + aPos * uSize * 0.5, 0.0, 1.0);
+  vec2 q = aPos * (1.0 + 2.0 * uPad);
+  vUv = vec2(q.x * 0.5 + 0.5, 0.5 - q.y * 0.5);
+  gl_Position = vec4(uCentre + q * uSize * 0.5, 0.0, 1.0);
 }`;
 
 const SPRITE_FRAGMENT = `#version 300 es
@@ -32,23 +51,65 @@ precision mediump float;
 in vec2 vUv;
 uniform sampler2D uTex;
 uniform float uAlpha;
+uniform float uDesat;
+uniform float uBoost;
+uniform float uRim;
+uniform vec2 uRimUv;
 out vec4 o;
+float inside(vec2 uv) { return step(0.0, uv.x) * step(0.0, uv.y) * step(uv.x, 1.0) * step(uv.y, 1.0); }
+float alphaAt(vec2 uv) { return inside(uv) * texture(uTex, clamp(uv, 0.0, 1.0)).a; }
 void main() {
-  o = texture(uTex, vUv) * uAlpha;
+  vec4 c = texture(uTex, clamp(vUv, 0.0, 1.0)) * inside(vUv);
+  float l = dot(c.rgb, vec3(0.299, 0.587, 0.114));
+  c.rgb = mix(c.rgb, l * vec3(0.72, 0.86, 1.0), uDesat) * uBoost;
+  if (uRim > 0.0 && c.a < 0.5) {
+    float n = max(max(alphaAt(vUv + vec2(uRimUv.x, 0.0)), alphaAt(vUv - vec2(uRimUv.x, 0.0))),
+                  max(alphaAt(vUv + vec2(0.0, uRimUv.y)), alphaAt(vUv - vec2(0.0, uRimUv.y))));
+    float r = step(0.5, n) * uRim;
+    c = vec4(c.rgb + vec3(0.45, 0.85, 1.0) * r * (1.0 - c.a), max(c.a, r));
+  }
+  o = c * uAlpha;
 }`;
 
-export const TRAVEL_IN_MS = 600;
-export const TRAVEL_OUT_MS = 300;
+/** The pull from the orbit to the centre, along the tendril. */
+export const TRAVEL_IN_MS = 520;
+/** Sent back: from the centre out to its orbit. */
+export const TRAVEL_OUT_MS = 380;
 export const PANEL_OPEN_MS = 250;
+/** The tendril reaching from the surface to the item; it starts as the turn settles. */
+export const REACH_MS = 300;
+/** The tendril drawing back into the surface once the item is home. */
+export const RECEDE_MS = 300;
 const ICON_PX = 18;
 const ORBIT_R = 1.32;
+/** The centre in view space: in front of the globe on the axis, so it projects to the middle. */
+const CENTRE: Readonly<Vec3> = [0, 0, 1.3];
+
+interface SpriteFx { desat: number; boost: number; rim: number; padPx: number }
+const PLAIN: SpriteFx = { desat: 0, boost: 1, rim: 0, padPx: 0 };
 
 interface Traveller {
   item: HoloItem;
   focus: HoloFocus | null;
-  /** 'in' travels pin → centre, 'held' sits, 'out' travels centre → pin, then is dropped. */
+  /** 'in': turning, reaching and pulling; 'held' at the centre; 'out': pushed back, then the tendril recedes. */
   phase: 'in' | 'held' | 'out';
+  /** 'in': when it was chosen; 'held': when it arrived; 'out': when it was sent back. */
   since: number;
+  /** When the tendril starts to reach and the pull starts; known from the first frame after it was chosen. */
+  reachAt?: number;
+  pullAt?: number;
+  /** The orbit point the pull began from, view space. */
+  launch?: Vec3;
+  /** 'out': where it left from, or null when it never left its orbit; how far its tendril reached. */
+  from?: Vec3 | null;
+  fromGrow?: number;
+  /** Back on its orbit (its trail starts again). */
+  returned?: boolean;
+  /** This frame: the icon's view-space position, how far the tendril reaches, and how much it looks like the centre (0 orbit .. 1 centre). */
+  pos: Vec3 | null;
+  grow: number;
+  centred: number;
+  seed: number;
 }
 
 function hashId(id: string): number {
@@ -56,6 +117,8 @@ function hashId(id: string): number {
   for (let i = 0; i < id.length; i++) { h ^= id.charCodeAt(i); h = Math.imul(h, 16777619); }
   return h >>> 0;
 }
+
+const clamp01 = (t: number): number => Math.min(1, Math.max(0, t));
 
 export interface View {
   rot: Mat3;
@@ -66,16 +129,26 @@ export interface View {
   now: number;
 }
 
-export class SceneLayer {
+/** One frame's placement, shared by the intensity pass (`frame`) and the overlay (`draw`). */
+interface Layout {
+  now: number;
+  /** The globe's turned orientation this frame. */
+  rot: Mat3;
+  /** The globe's scale against the icons' resting scale (the bass may breathe the globe). */
+  ratio: number;
+}
+
+export class SceneLayer implements GlobeClient {
   private scene: HoloScene = EMPTY_SCENE;
   private readonly program: Program;
   private readonly quad: Buffer;
   private readonly textures = new Map<string, WebGLTexture>();
   private readonly loading = new Set<string>();
   private readonly orbits = new Map<string, Orbit>();
+  private readonly moonOrbits = new Map<string, Orbit>();
   private readonly paperCache = new Map<string, PaperView>();
   private current: Traveller | null = null;
-  private leaving: Traveller | null = null;
+  private leaving: Traveller[] = [];
   private contentTexture: WebGLTexture | null = null;
   private contentKeyShown = '';
   private paperKeyShown = '';
@@ -83,25 +156,42 @@ export class SceneLayer {
   private wireBuffer: Buffer | null = null;
   private wireCount = 0;
   private plate: { text: string; texture: WebGLTexture; w: number; h: number } | null = null;
-  private pinData = new Float32Array(0);
   private pinsDirty = true;
+  /** When each orbit item's trail began: its arrival, or its return from the centre. */
+  private readonly born = new Map<string, number>();
+  private layout: Layout | null = null;
+  private readonly layoutRot: Mat3 = new Float32Array([1, 0, 0, 0, 1, 0, 0, 0, 1]);
+  /** The icons' resting scale and the orbit spread, from the last `draw` (one frame behind is invisible). */
+  private restScale = 0;
+  private spread = 1;
+  private readonly spine = new Float32Array(37 * 3);
+  private readonly scratchLight = new LightWriter(64);
 
   constructor(private readonly gl: WebGL2RenderingContext, private readonly globe: Globe) {
-    this.program = createProgram(gl, SPRITE_VERTEX, SPRITE_FRAGMENT, ['aPos'], ['uCentre', 'uSize', 'uTex', 'uAlpha']);
+    this.program = createProgram(gl, SPRITE_VERTEX, SPRITE_FRAGMENT, ['aPos'], ['uCentre', 'uSize', 'uPad', 'uTex', 'uAlpha', 'uDesat', 'uBoost', 'uRim', 'uRimUv']);
     this.quad = createBuffer(gl, QUAD);
+    globe.attach(this);
   }
 
-  /** How much the centre is occupied, 0..1: the renderer fades the grid by it. */
+  /** How much the centre is occupied, 0..1: the renderer fades the grid by it. The grid stays bright while the globe turns. */
   focusStrength(now: number): number {
+    let s = 0;
     const t = this.current;
-    if (!t) return this.leaving ? 1 - Math.min(1, (now - this.leaving.since) / TRAVEL_OUT_MS) : 0;
-    if (t.phase === 'in') return easeOutCubic((now - t.since) / TRAVEL_IN_MS);
-    return 1;
+    if (t) {
+      if (t.phase === 'held') s = 1;
+      else if (t.pullAt !== undefined && now >= t.pullAt) s = easeOutCubic((now - t.pullAt) / TRAVEL_IN_MS);
+    }
+    for (const l of this.leaving) {
+      if (l.from) s = Math.max(s, 1 - clamp01((now - l.since) / TRAVEL_OUT_MS));
+    }
+    return s;
   }
 
   setScene(scene: HoloScene, now: number): void {
     this.scene = scene;
     this.pinsDirty = true;
+    const live = new Set(scene.orbit.map((i) => i.id));
+    for (const id of [...this.born.keys()]) if (!live.has(id)) this.born.delete(id);
     const next = scene.focus;
     const cur = this.current;
     if (next && cur && cur.item.id === next.item.id) {
@@ -111,24 +201,34 @@ export class SceneLayer {
       return;
     }
     if (cur) {
-      this.leaving = { ...cur, phase: 'out', since: now };
+      this.leaving.push({ ...cur, phase: 'out', since: now, from: cur.centred > 0 && cur.pos ? cur.pos : null, fromGrow: cur.grow, returned: false });
+      if (this.leaving.length > 3) this.leaving.shift();
     }
-    this.current = next ? { item: next.item, focus: next, phase: 'in', since: now } : null;
+    if (next) this.leaving = this.leaving.filter((l) => l.item.id !== next.item.id);
+    this.current = next ? { item: next.item, focus: next, phase: 'in', since: now, pos: null, grow: 0, centred: 0, seed: (hashId(next.item.id) % 1000) / 100 } : null;
+    this.globe.focus(next ? next.item : null, now);
     if (!next) { this.terminal = null; this.contentKeyShown = ''; }
   }
 
-  /** Unit-sphere positions of every orbit item's pin, for the globe's point pass. */
+  /** Unit-sphere positions of every globe item's pin, for the globe's point pass; moon items' pins go to their moons. */
   pins(): Float32Array | null {
     if (!this.pinsDirty) return null;
     this.pinsDirty = false;
-    const items = this.scene.orbit;
-    const data = new Float32Array(items.length * 4);
-    items.forEach((item, i) => {
+    const onGlobe: HoloItem[] = [];
+    const onMoons: MoonPin[] = [];
+    for (const item of this.scene.orbit) {
+      const weight = this.current?.item.id === item.id ? 1 : 0.6;
+      const spec = moonSpec(item.moon);
+      if (spec) onMoons.push({ moon: spec.id, lat: item.lat, lon: item.lon, weight });
+      else onGlobe.push(item);
+    }
+    this.globe.setMoonPins(onMoons);
+    const data = new Float32Array(onGlobe.length * 4);
+    onGlobe.forEach((item, i) => {
       const p = latLonToXyz(item.lat, item.lon);
       data[i * 4] = p[0]; data[i * 4 + 1] = p[1]; data[i * 4 + 2] = p[2];
       data[i * 4 + 3] = this.current?.item.id === item.id ? 1 : 0.6;
     });
-    this.pinData = data;
     return data;
   }
 
@@ -141,6 +241,148 @@ export class SceneLayer {
       this.orbits.set(item.id, o);
     }
     return o;
+  }
+
+  /** A moon item's small orbit round its moon, a little under twice the moon's radius out. */
+  private moonOrbitOf(item: HoloItem, moonRadius: number): Orbit {
+    let o = this.moonOrbits.get(item.id);
+    if (!o) {
+      o = orbitFor(hashId(item.id) ^ 0x5bd1e995);
+      o.radius = moonRadius * (1.9 + (hashId(item.id + 'm') % 40) / 100);
+      o.squash = Math.max(o.squash, 0.85);
+      o.speed *= 0.7;
+      this.moonOrbits.set(item.id, o);
+    }
+    return o;
+  }
+
+  /** Where an item is on its orbit at `now`, view space at the icons' scale. */
+  private orbitPos(item: HoloItem, now: number, rot: Mat3, ratio: number): Vec3 {
+    const moon = this.globe.moonBody(moonSpec(item.moon)?.id);
+    if (moon) {
+      const p = apply3(rot, orbitAt(this.moonOrbitOf(item, moon.spec.radius), now, 1));
+      return [(moon.centre[0] + p[0]) * ratio, (moon.centre[1] + p[1]) * ratio, (moon.centre[2] + p[2]) * ratio];
+    }
+    return apply3(rot, orbitAt(this.orbitOf(item), now, this.spread));
+  }
+
+  /** Move a traveller on for this frame; false when a leaving one is home and its tendril gone. */
+  private place(t: Traveller, now: number, rot: Mat3, ratio: number): boolean {
+    const orbit = this.orbitPos(t.item, now, rot, ratio);
+    if (t.phase === 'in') {
+      if (t.pullAt === undefined || t.reachAt === undefined) {
+        const done = Math.max(t.since, this.globe.turnDoneAt());
+        t.reachAt = Math.max(t.since, done - REACH_MS * 0.5);
+        t.pullAt = t.reachAt + REACH_MS;
+      }
+      if (now < t.pullAt) {
+        t.pos = orbit;
+        t.centred = 0;
+        t.grow = now < t.reachAt ? 0 : easeOutCubic((now - t.reachAt) / REACH_MS);
+        return true;
+      }
+      if (!t.launch) t.launch = orbit;
+      const s = (now - t.pullAt) / TRAVEL_IN_MS;
+      t.grow = 1;
+      if (s >= 1) {
+        t.phase = 'held';
+        t.since = t.pullAt + TRAVEL_IN_MS;
+        t.pos = [CENTRE[0], CENTRE[1], CENTRE[2]];
+        t.centred = 1;
+      } else {
+        t.pos = swingPoint(t.launch, CENTRE, easeInOutCubic(s));
+        t.centred = easeOutCubic(s);
+      }
+      return true;
+    }
+    if (t.phase === 'held') {
+      t.pos = [CENTRE[0], CENTRE[1], CENTRE[2]];
+      t.grow = 1;
+      t.centred = 1;
+      return true;
+    }
+    const elapsed = now - t.since;
+    const travel = t.from ? TRAVEL_OUT_MS : 0;
+    if (t.from && elapsed < travel) {
+      const e = easeInOutCubic(elapsed / travel);
+      t.pos = swingPoint(t.from, orbit, e);
+      t.grow = 1;
+      t.centred = 1 - e;
+      return true;
+    }
+    if (!t.returned) { t.returned = true; this.born.set(t.item.id, now); }
+    const r = (elapsed - travel) / RECEDE_MS;
+    if (r >= 1) return false;
+    t.pos = orbit;
+    t.centred = 0;
+    t.grow = (t.from ? 1 : t.fromGrow ?? 0) * (1 - easeInOutCubic(r));
+    return true;
+  }
+
+  /**
+   * The globe's per-frame call (from `Globe.use`, after it has turned and the moons have moved):
+   * place the travellers, then write every trail and tendril into the intensity pass.
+   */
+  frame(f: GlobeFrame): void {
+    const now = f.now;
+    const rest = this.restScale || f.scale;
+    const ratio = f.scale / rest;
+    this.layoutRot.set(f.rot);
+    this.layout = { now, rot: this.layoutRot, ratio };
+    const rot = this.layoutRot;
+    if (this.current) this.place(this.current, now, rot, ratio);
+    this.leaving = this.leaving.filter((l) => this.place(l, now, rot, ratio));
+
+    const proj: Projection = { scale: rest, aspect: f.aspect, width: f.width, height: f.height };
+    for (const item of this.scene.orbit) this.trail(item, f, proj, rot, ratio);
+    for (const t of [this.current, ...this.leaving]) {
+      if (t && t.pos && t.grow > 0.002) this.tendril(t, f, proj, ratio);
+    }
+  }
+
+  private trail(item: HoloItem, f: GlobeFrame, proj: Projection, rot: Mat3, ratio: number): void {
+    const now = f.now;
+    let fade = 1;
+    const cur = this.current;
+    if (cur && cur.item.id === item.id && cur.reachAt !== undefined) fade = 1 - clamp01((now - cur.reachAt) / (REACH_MS + TRAVEL_IN_MS * 0.5));
+    for (const l of this.leaving) if (l.item.id === item.id && !l.returned) fade = 0;
+    if (fade <= 0.01) return;
+    let born = this.born.get(item.id);
+    if (born === undefined) { born = now; this.born.set(item.id, now); }
+    const moon = this.globe.moonBody(moonSpec(item.moon)?.id);
+    if (moon) {
+      const o = this.moonOrbitOf(item, moon.spec.radius);
+      const c: Vec3 = [moon.centre[0] * ratio, moon.centre[1] * ratio, moon.centre[2] * ratio];
+      pushTrail(f.light, proj, mul3(rot, o.tilt), c, o.radius * ratio, o.squash, o.phase + o.speed * now, o.phase + o.speed * born, f.reduced, ITEM_TRAIL_I * 0.85, ratio, fade);
+      return;
+    }
+    const o = this.orbitOf(item);
+    pushTrail(f.light, proj, mul3(rot, o.tilt), [0, 0, 0], o.radius * this.spread, o.squash, o.phase + o.speed * now, o.phase + o.speed * born, f.reduced, ITEM_TRAIL_I, ratio, fade);
+  }
+
+  /** The tendril from the item's pin (on the globe or its moon) to wherever the item is now. */
+  private tendril(t: Traveller, f: GlobeFrame, proj: Projection, ratio: number): void {
+    const s = this.globe.surfaceOf(t.item);
+    const root: Vec3 = [s.point[0] * ratio, s.point[1] * ratio, s.point[2] * ratio];
+    const centre: Vec3 = [s.centre[0] * ratio, s.centre[1] * ratio, s.centre[2] * ratio];
+    tendrilSpine(root, t.pos!, centre, f.reduced ? 0 : f.now, t.seed, f.reduced ? 0 : 1, this.spine);
+    let pulse = -1;
+    const now = f.now;
+    if (t.phase === 'in' && t.reachAt !== undefined && t.pullAt !== undefined) {
+      // A bright band runs out along it as it reaches, and back in along it as it pulls.
+      if (now < t.pullAt) pulse = clamp01((now - t.reachAt) / REACH_MS);
+      else pulse = 1 - clamp01((now - t.pullAt) / TRAVEL_IN_MS);
+    }
+    pushRibbon(f.light, proj, this.spine, t.grow, { i0: 0.95, i1: 0.7, w0: 2.6, w1: 1.3, pulse, globeR: ratio });
+  }
+
+  /** When no globe frame has come lately (a renderer that never called `Globe.use`): place things from the view. */
+  private ensureLayout(view: View): Layout {
+    const now = performance.now();
+    if (this.layout && now - this.layout.now < 250) return this.layout;
+    this.scratchLight.reset();
+    this.frame({ now, quat: [0, 0, 0, 1], rot: view.rot, scale: view.scale, aspect: view.aspect, width: view.width, height: view.height, reduced: prefersReducedMotion(), light: this.scratchLight });
+    return this.layout!;
   }
 
   private textureFor(item: HoloItem): WebGLTexture | null {
@@ -169,29 +411,56 @@ export class SceneLayer {
     return glyph;
   }
 
-  /** NDC position of an item's pin on the (undistorted) globe, plus its depth. */
-  private pinNdc(item: HoloItem, view: View): [number, number, number] {
-    return project(apply3(view.rot, latLonToXyz(item.lat, item.lon)), view.scale, view.aspect);
-  }
-
-  private orbitNdc(item: HoloItem, view: View, spread: number): [number, number, number] {
-    return project(apply3(view.rot, orbitAt(this.orbitOf(item), view.now, spread)), view.scale, view.aspect);
-  }
-
-  private drawSprite(texture: WebGLTexture, cx: number, cy: number, wPx: number, hPx: number, alpha: number, view: View): void {
+  private drawSprite(texture: WebGLTexture, cx: number, cy: number, wPx: number, hPx: number, alpha: number, view: View, fx: SpriteFx = PLAIN): void {
     const gl = this.gl;
     const p = this.program;
     gl.uniform2f(p.uniforms['uCentre']!, cx, cy);
     gl.uniform2f(p.uniforms['uSize']!, (2 * wPx) / view.width, (2 * hPx) / view.height);
     gl.uniform1f(p.uniforms['uAlpha']!, alpha);
+    gl.uniform1f(p.uniforms['uDesat']!, fx.desat);
+    gl.uniform1f(p.uniforms['uBoost']!, fx.boost);
+    gl.uniform1f(p.uniforms['uRim']!, fx.rim);
+    gl.uniform1f(p.uniforms['uPad']!, fx.padPx > 0 ? fx.padPx / Math.max(1, wPx) : 0);
+    gl.uniform2f(p.uniforms['uRimUv']!, fx.padPx / Math.max(1, wPx), fx.padPx / Math.max(1, hPx));
     gl.activeTexture(gl.TEXTURE0);
     gl.bindTexture(gl.TEXTURE_2D, texture);
     gl.uniform1i(p.uniforms['uTex']!, 0);
     gl.drawArrays(gl.TRIANGLES, 0, 6);
   }
 
+  /**
+   * An icon at a view-space position, with its depth: far is small, dim and grey, near is large and
+   * bright with a rim, behind the globe it is all but hidden. `centred` (0..1) blends to the centre
+   * look. Whole pixels: the size is rounded and the quad's edges land on pixel boundaries.
+   */
+  private drawIcon(item: HoloItem, pos: Vec3, centred: number, touched: boolean, view: View, ratio: number): void {
+    const tex = this.textureFor(item);
+    if (!tex) return;
+    const near = nearness(pos[2]);
+    const occ = globeOcclusion(pos[0], pos[1], pos[2], ratio);
+    const orbitSize = ICON_PX * (0.55 + 0.8 * near) * (touched ? 1.12 : 1);
+    const orbitAlpha = (0.28 + 0.72 * near) * occ;
+    const rimNear = clamp01((near - 0.55) / 0.45) * 0.9;
+    const size = Math.max(4, Math.round(orbitSize + (ICON_PX * 1.6 - orbitSize) * centred));
+    const alpha = (touched ? Math.max(orbitAlpha, 0.9 * occ) : orbitAlpha) * (1 - centred) + centred;
+    const pxScale = Math.max(1, Math.round(view.height / 480));
+    const fx: SpriteFx = {
+      desat: (1 - near) * 0.65 * (1 - centred),
+      boost: 0.85 + 0.3 * near * (1 - centred) + 0.15 * centred,
+      rim: (touched ? Math.max(rimNear, 0.75) : rimNear) * occ * (1 - centred) + 0.35 * centred,
+      padPx: pxScale
+    };
+    const ndc = project(pos, view.scale, view.aspect);
+    // Snap so the quad's edges sit on device pixels.
+    const left = Math.round(((ndc[0] + 1) * view.width) / 2 - size / 2);
+    const top = Math.round(((ndc[1] + 1) * view.height) / 2 - size / 2);
+    const cx = ((left + size / 2) * 2) / view.width - 1;
+    const cy = ((top + size / 2) * 2) / view.height - 1;
+    this.drawSprite(tex, cx, cy, size, size, alpha, view, fx);
+  }
+
   /** Prepare the centre panel's texture for this frame; skipped when the frame budget is spent. */
-  private updateContent(view: View, allowPaint: boolean): { texture: WebGLTexture; w: number; h: number } | null {
+  private updateContent(now: number, allowPaint: boolean): { texture: WebGLTexture; w: number; h: number } | null {
     const t = this.current;
     if (!t || !t.focus) return null;
     const content = t.focus.content;
@@ -200,13 +469,13 @@ export class SceneLayer {
     let canvas: HTMLCanvasElement | null = null;
     let changed = false;
     if (content.type === 'paper') {
-      const elapsedS = Math.max(0, (view.now - t.focus.since) / 1000);
+      const elapsedS = Math.max(0, (now - t.focus.since) / 1000);
       const scroll = content.scrollFrom + elapsedS * PAPER_LINES_PER_S;
       const pv = paintPaper(content, scroll, this.paperCache);
       if (pv.key !== this.paperKeyShown || key !== this.contentKeyShown) { canvas = pv.canvas; changed = true; this.paperKeyShown = pv.key; }
     } else if (content.type === 'terminal') {
       if (!this.terminal || this.terminal.key !== key.slice(5) || key !== this.contentKeyShown) this.terminal = new TerminalPlayer(content);
-      if (this.terminal.update(Math.max(0, view.now - t.focus.since), view.now) || key !== this.contentKeyShown) { canvas = this.terminal.canvas; changed = true; }
+      if (this.terminal.update(Math.max(0, now - t.focus.since), now) || key !== this.contentKeyShown) { canvas = this.terminal.canvas; changed = true; }
     } else if (key !== this.contentKeyShown) {
       canvas = content.type === 'folder' ? paintFolder(content) : paintNone(content.title, t.item.kind);
       changed = true;
@@ -241,53 +510,38 @@ export class SceneLayer {
   }
 
   /**
-   * Draw the layer onto the canvas (after post): orbiting icons back to front, the leaving and
-   * arriving items, the centre panel, and the queue plate. `allowPaint` gates 2D repaints.
+   * Draw the layer onto the canvas (after post): every icon far to near (the travellers among them,
+   * at the positions this frame's light was drawn from), the centre panel, and the queue plate.
+   * `allowPaint` gates 2D repaints.
    */
   draw(view: View, allowPaint: boolean, spread: number): void {
     const gl = this.gl;
-    const now = view.now;
+    this.restScale = view.scale;
+    this.spread = spread;
+    const L = this.ensureLayout(view);
+    const now = L.now;
     gl.enable(gl.BLEND);
     gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
     gl.useProgram(this.program.program);
     bindAttrib(gl, this.program.attribs['aPos']!, this.quad, 2);
 
-    // Orbit icons, sorted far to near so the near ones draw last.
-    const focusId = this.current?.item.id;
-    const placed = this.scene.orbit
-      .filter((item) => item.id !== focusId && item.id !== this.leaving?.item.id)
-      .map((item) => ({ item, ndc: this.orbitNdc(item, view, spread) }))
-      .sort((a, b) => a.ndc[2] - b.ndc[2]);
-    for (const { item, ndc } of placed) {
-      const tex = this.textureFor(item);
-      if (!tex) continue;
-      const near = ndc[2] * 0.5 + 0.5;
-      const px = ICON_PX * (0.7 + 0.5 * near);
-      this.drawSprite(tex, ndc[0], ndc[1], px, px, 0.35 + 0.65 * near, view);
+    const travellers = [...this.leaving, ...(this.current ? [this.current] : [])];
+    const moving = new Set(travellers.map((t) => t.item.id));
+    const placed: { item: HoloItem; pos: Vec3; centred: number; touched: boolean }[] = [];
+    for (const item of this.scene.orbit) {
+      if (!moving.has(item.id)) placed.push({ item, pos: this.orbitPos(item, now, L.rot, L.ratio), centred: 0, touched: false });
     }
-
-    // The item leaving the centre: back to its pin, shrinking.
-    if (this.leaving) {
-      const k = Math.min(1, (now - this.leaving.since) / TRAVEL_OUT_MS);
-      if (k >= 1) this.leaving = null;
-      else {
-        const e = easeInOutCubic(k);
-        const pin = this.pinNdc(this.leaving.item, view);
-        const tex = this.textureFor(this.leaving.item);
-        if (tex) this.drawSprite(tex, pin[0] * e, pin[1] * e, ICON_PX * (1.6 - 0.6 * e), ICON_PX * (1.6 - 0.6 * e), 1 - 0.5 * e, view);
-      }
+    for (const t of travellers) {
+      if (!t.pos) continue;
+      // A leaving item that has dropped out of the orbit fades as it gets home.
+      if (t.phase === 'out' && t.returned && !this.scene.orbit.some((i) => i.id === t.item.id)) continue;
+      placed.push({ item: t.item, pos: t.pos, centred: t.centred, touched: t === this.current || t.grow > 0.05 });
     }
+    placed.sort((a, b) => a.pos[2] - b.pos[2]);
+    for (const p of placed) this.drawIcon(p.item, p.pos, p.centred, p.touched, view, L.ratio);
 
     const t = this.current;
     if (!t) { this.drawPlate(view); return; }
-    const k = t.phase === 'in' ? Math.min(1, (now - t.since) / TRAVEL_IN_MS) : 1;
-    if (t.phase === 'in' && k >= 1) { t.phase = 'held'; t.since = now; }
-    const e = easeOutCubic(k);
-    const pin = this.pinNdc(t.item, view);
-    const tex = this.textureFor(t.item);
-    const ix = pin[0] * (1 - e);
-    const iy = pin[1] * (1 - e);
-    if (tex) this.drawSprite(tex, ix, iy, ICON_PX * (1 + 0.6 * e), ICON_PX * (1 + 0.6 * e), 1, view);
 
     // The panel, once the icon has arrived.
     const openFor = t.phase === 'held' ? now - t.since : 0;
@@ -298,14 +552,14 @@ export class SceneLayer {
       if (t.focus?.content.type === 'wire') {
         this.wireGeometry();
         if (this.wireBuffer && this.wireCount) {
-          const spin = mul3(view.rot, mul3(rotationY(now * 0.0009), rotationX(0.4)));
-          this.globe.use({ rot: spin, scale: view.scale * 0.45 * open, aspect: view.aspect, bands: [], rms: 0, gridAlpha: 1, pointSize: 2 });
+          const spin = mul3(L.rot, mul3(rotationY(now * 0.0009), rotationX(0.4)));
+          this.globe.useModel({ rot: spin, scale: view.scale * 0.45 * open, aspect: view.aspect, bands: [], rms: 0, gridAlpha: 1, pointSize: 2 });
           this.globe.drawLines(this.wireBuffer, this.wireCount, 0.9 * open, 1, [0.72, 0.96, 1]);
           gl.useProgram(this.program.program);
           bindAttrib(gl, this.program.attribs['aPos']!, this.quad, 2);
         }
       } else {
-        const panel = this.updateContent(view, allowPaint);
+        const panel = this.updateContent(now, allowPaint);
         if (panel) {
           const integer = Math.max(1, Math.floor(maxW / panel.w));
           const w = panel.w * integer * open;
@@ -332,6 +586,7 @@ export class SceneLayer {
 
   destroy(): void {
     const gl = this.gl;
+    this.globe.attach(null);
     for (const t of this.textures.values()) gl.deleteTexture(t);
     this.textures.clear();
     if (this.contentTexture) gl.deleteTexture(this.contentTexture);

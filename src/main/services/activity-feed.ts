@@ -33,7 +33,7 @@ import {
   type SchedulerState,
   type TranscriptLine
 } from '@shared/activity-events.js';
-import { extensionOf, isSecretPath, kindOf } from '@shared/globe-atlas.js';
+import { extensionOf, isSecretPath, kindOf, moonOf } from '@shared/globe-atlas.js';
 import { folderFrom, paperFrom, terminalFrom, wireFrom } from '@shared/holo-content.js';
 import { EMPTY_SCENE, accessPriority, type HoloContent, type HoloItem, type HoloScene } from '@shared/holo-scene.js';
 import { filterAccesses, filterOrbit, filterScheduler, recentSessions, validSessionFilter, type SeenSession } from '@shared/holo-sessions.js';
@@ -157,6 +157,9 @@ async function itemFor(access: ActivityAccess): Promise<HoloItem> {
     priority: accessPriority(kind, access.action),
     lastSeen: access.at
   };
+  // Media, the streaming rig, downloads and build output live on the moons (globe-atlas.ts).
+  const moon = moonOf(access.path);
+  if (moon) item.moon = moon;
   const icon = await iconFor(access.path, kind);
   if (icon) item.icon = icon;
   return item;

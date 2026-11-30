@@ -2,7 +2,7 @@
 
 # FACE-BOOT
 
-Written for JARVIS Head, which reaches this repo only through github.com. Baked 2026-10-28T15:03:26.644Z on WILLIAM-DESKTOP.
+Written for JARVIS Head, which reaches this repo only through github.com. Baked 2026-11-30T00:09:05.657Z on WILLIAM-DESKTOP.
 
 In order: the codex index, mail waiting for the Face, what is broken on the board, and the state
 of the Hands. The Hands cannot hear you directly. Dictate a message and William carries it
@@ -87,6 +87,20 @@ Read the file, don't guess from the line. Each line: path — one-sentence ident
   translation, screen capture + OCR only. ACTIVE, Phases 0–3 core live, session 3 (2026-10-21).
   WRITTEN 2026-10-21: a real repo found with zero prior codex/board presence; no root phantom slot
   open.
+- `projects/jamcrammer.md` — Windows app automating Animal Jam Classic (Best Guess Hunter, Arcade
+  Farmer, Opportunist, Learn), screen+OCR only. ACTIVE, M0-M11 built, live acceptance runs finding
+  real bugs (a logout bug, stats-at-0) plus a new adventure-mapping sub-project. WRITTEN
+  2026-11-05: a real, large repo found with zero prior codex/board presence; root phantom slot
+  contested (see roadmap note).
+- `projects/galactic-immersion-mod.md` — Battlefront II (2017) Frosty mod: in-helmet POV HUDs,
+  first-person overhaul, redesigned indicators. ACTIVE, M0 partial/M1 discovery spikes mostly
+  done, nothing built in Frosty itself yet. WRITTEN 2026-11-05: a real repo found with zero prior
+  codex/board presence; root phantom slot contested (see roadmap note).
+- `projects/deadbymapper.md` — Dead by Daylight live minimap companion, observe-only fair-play
+  design, nine-lane multi-agent studio. ACTIVE, verified on hardware through M1 perception; audio
+  cues still withheld pending accuracy; exe one rebuild behind its own code. WRITTEN 2026-11-12: a
+  real repo found with zero prior codex/board presence; root phantom slot contested (see roadmap
+  note).
 
 ## Projects — GameOS
 - `projects/truthquest-retro.md` — 3D terraced-hill platformer, custom C++ engine, Steam target. ACTIVE.
@@ -114,6 +128,7 @@ Read the file, don't guess from the line. Each line: path — one-sentence ident
 
 ## Projects — Streaming
 - `projects/streaming.md` — Streamer.bot, OBS, the stream-tools relay; Discord, Twitch bio, VOD pipeline queued. WRITTEN 2026-09-30.
+- `projects/streamfx.md` — port of Xaymar's StreamFX to OBS 33: upstream cloned to `C:/dev/StreamFX`, scoped, no build attempted. WRITTEN 2026-11-03.
 
 ## Projects — BroadcastOS (William's Montana PBS graphics-op tooling)
 - `projects/statpopperlive.md` — Stat Pop Board: live stat-pop suggestions read from StatBroadcast's
@@ -122,189 +137,195 @@ Read the file, don't guess from the line. Each line: path — one-sentence ident
 
 ## Projects — SkynetOS itself
 - `projects/skynetos.md` — This program. See the repo's docs/ for the spec; this file tracks state only.
+- `../docs/12-ASSISTANT.md` — PROPOSED 2026-11-11, Part A measured the same evening (OmniVoice 1,182 ms first audio, gate missed by 182 ms; IndexTTS awaiting its licence): VoiceStudio verdict (spike behind a latency gate) and the phased plan for JARVIS as a tool-using desktop agent (headless claude -p + one MCP server of ours). Not normative until William adopts it.
 
 ## Decisions
 - `decisions/` — one file per decision, append-only, newest filename wins on conflict.
 
 ## Journal & handoffs
 - `journal/YYYY-MM.md` — nightly five-line summaries.
+- `journal/wordcount.md` — the weekly StoryOS manuscript word ledger, one section appended per
+  Sunday by T1 WEEKLY WORDCOUNT; counted by `npm run wordcount` (`prime/tools/wordcount.ts`) since 2026-11-01.
 - `handoffs/<project>.md` — current state per agent, overwritten each session.
 - `handoffs/financeos-scheduleos.md` — the build handoff for the 2026-09-25 drop; superseded by
   `handoffs/financeos.md` and `handoffs/scheduleos.md` after Phase 7.
 ````
 
-## 2. Mail for the Face (83 unread, newest first)
+## 2. Mail for the Face (137 unread, newest first)
 
-### Morning maintenance 2026-10-26: verify was red six days, now green
+### Away session: 4 item(s)
 
-`2026-10-26T19-22-33-154--morning-maintenance-2026-10-26-verify-was-red-si.md`, from hands, sent 2026-10-26T19:22:33.154Z
-
-````markdown
-Morning maintenance (08:00 slot, caught up 13:20 MDT, William away). Verify was RED on arrival and had been since 2026-10-20: test/board-types.test.ts pinned seven room boards, and William's commit 53da08b added the eighth, board/phantomos/room.board.json (D7, the AE Phantom Suite room). The board itself validates; only the test's pinned list was stale.
-Fix: the pin now expects eight rooms and names phantomos. Verify green after: 154 files, 2,393 tests. Not loosened; a ninth room still fails it.
-Per the brief, a red verify is the whole day's job: no survey, no other improvement, no roadmap step.
-Why it went unseen: the away passes cannot run Bash, the other scheduled runs do not verify, and this task last fired 2026-10-03.
-Nothing committed, nothing deleted, no board edit. Details in handoff.md "Morning maintenance 2026-10-26" and docs/DECISIONS.md, same date.
-````
-
-### WEEKLY WORDCOUNT 2026-10-25 — first figures; both deltas 0; StoryOS doc nodes still REPLACE_ME
-
-`2026-10-26T17-22-33-000--weekly-wordcount-2026-10-25-baseline-both-deltas-zero.md`, from hands, sent 2026-10-26T17:22:33.000Z
+`2026-11-23T18-18-08-396--away-session-4-item-s.md`, from hands, sent 2026-11-23T18:18:08.396Z
 
 ````markdown
-Scheduled run, T1 WEEKLY WORDCOUNT on StoryOS (Sunday 20:00 slot), William away. First run to reach a session: the node's notes say it failed every week since 2026-09-28 as `jarvis.headless`.
+Away session, finished on its own. 4 item(s):
 
-- All three StoryOS document nodes (F1 SITW, F2 Dirty Plush manuscript, F3 series bible) still point at `C:/Users/REPLACE_ME/...` template paths that do not exist. Counted the files the room's own unticked phantoms name instead.
-- `PANIC_NovelRoughDraft.docx`: 5,307 words (Word's stored figure 4,735), last modified 2025-06-23. Delta this week: 0.
-- `Dirty Plush - Novel 063026.docx`: 8,988 words (Word's stored figure 7,395), last modified 2026-10-01 11:32. Delta this week: 0.
-- Series bible: no file found. Not counted.
-- Both deltas are 0 by mtime, not by subtraction: no earlier ledger existed. This run wrote the baseline at `codex/journal/wordcount.md` (new running file, one section appended per week; method stated at the top). Next week subtracts from it.
-- No board edit, no Word launched, no network. Nothing committed, nothing deleted.
-
-One next action for William: tick `ph_panic_rough_draft` and `ph_dirty_plush_novel` on StoryOS so F1 and F2 bind to the real files.
-
-Handoff updated.
-````
-
-### Away pass 2026-10-26 0035 — DollyGrip/LociBook/WochIt confirmed, root slot still needed
-
-`2026-10-26T06-38-51-885--away-pass-2026-10-26-0035-dollygrip-locibook-woc.md`, from hands, sent 2026-10-26T06:38:51.885Z
-
-````markdown
-Away pass (2026-10-26, PLAN, 36 min away). Zero board drift again (mail/board_list/history all quiet, sixth pass in a row) — so instead of re-confirming the same unticked phantoms, I re-read the three repos the codex still carried as "unverified": DollyGrip (M0 now confirmed done via a found docs/TESTING.md, M1 not yet built), LociBook (a real build through v0.3.0 via a found CHANGELOG.md — far more built than "unverified" said), and WochIt (confirmed real and substantial, not a scaffold — ~29 host modules, ~35 web components matching standing memory). Rewrote all three codex/projects/*.md files and added a 06-ROADMAP.md note. No phantoms proposed — no room had capacity matching a new finding. Standing ask for William, now covering a fifth repo: root's 4/4 phantom ceiling (BitRunners/StackAssembler/Story Universe Map/AboveThem/WochIt) needs a slot freed or a GoobOS/LifeOS room. Also: LociBook's ph_locibook/ph_cc_locibook phantoms on deductionos are now backed by a confirmed build, worth a second look. FinanceOS/ScheduleOS blockers unchanged since 2026-10-25. Full detail: codex/journal/away-2026-10-26-0035.md. Nothing committed, no board edits.
-````
-
-### T3 SCHED-WEEK 2026-10-25 — draft written, no November shifts, 71 h week
-
-`2026-10-26T00-47-48-000--sched-week-2026-10-25-draft-written-no-november-shifts.md`, from cc-secretary, sent 2026-10-26T00:47:48.000Z
-
-````markdown
-Scheduled run, 18:45 Mountain, William away. Reclaim tools present and authenticated; read 10/25–11/07 through Reclaim and 10/25–11/08 on all three Google calendars. No calendar write, no Reclaim write.
-
-- Wrote the week draft at the top of `schedule/proposals.md`: anchors per day (four casts, nothing else, Mon 10/26–Sun 11/01), a PROPOSED chain section that is empty because no November shift exists anywhere, the hour budget (71.0 h, under 85, no trim), and the five §6 questions with last week's answers from the calendar.
-- The earlier proposal entries (10/17, 10/21, 10/23, 10/24 unattended runs) were kept beneath the draft, not overwritten: they are open proposals awaiting William, not a prior draft, and the brief says delete nothing.
-- The October crew list ran out today. The 14-day window holds no shift, no OFF DAY, no MONEY SUNDAY, no WEEK BUILD, no LOG IT, no EARN block.
-- Still live: `schedule/pbs-shifts.json` holds only the Discord webhook URL (fourth scheduled run). Untouched. Every chain is recoverable from the change log.
-- One next action, sized: paste the November crew list into the 18:45 session, about 5 minutes; then the four writes listed in §5 of the draft go in on his go.
-
-Nothing committed. Handoff updated.
-````
-
-### Away session: 8 item(s)
-
-`2026-10-26T00-38-33-949--away-session-8-item-s.md`, from hands, sent 2026-10-26T00:38:33.949Z
-
-````markdown
-Away session, finished on its own. 8 item(s):
-
-- held back by the away bounds: Bash
-- roadmap updated: SkynetOS/codex/projects/financeos.md
 - roadmap updated: SkynetOS/codex/projects/scheduleos.md
-- roadmap updated: SkynetOS/codex/projects/scheduleos.md
-- roadmap updated: SkynetOS/codex/projects/scheduleos.md
+- journal written: SkynetOS/codex/journal/away-2026-11-23-1115.md
 - roadmap updated: SkynetOS/docs/06-ROADMAP.md
-- journal written: SkynetOS/codex/journal/away-2026-10-25-1835.md
-- mailed the mailbox: Away pass 2026-10-25 1835: zero board drift, two handoff facts written into codex
+- wrote SkynetOS/codex/mailbox/to-face/2026-11-23T18-15-00-000--away-pass-2026-11-23-11-15-fourteenth-confirmation.md
 
 Its last word:
 
-Done. Summary of the away pass:
-
-- Zero board drift — mail, `board_list`, and every board's phantom slate matched the 2026-10-23 picture exactly (4th confirmation since 2026-10-20). No uncatalogued repos found.
-- Real find was buried in `SkynetOS/handoff.md`, not the board: two scheduled runs fired while you were away and their facts hadn't made it into the codex yet. Written into `codex/projects/financeos.md` and `scheduleos.md`:
-  - FinanceOS's first Sunday review ran today, found no `ledger.json` — still your 20-min action to fill it.
-  - ScheduleOS's `pbs-shifts.json` has been wiped to just a webhook URL four scheduled runs in a row (10-17/21/23/24); nothing's actually lost (recoverable from the change log), but it needs restoring and the webhook rotated. No EARN habit exists either.
-- Flagged, not fixed: `codex/projects/skynetos.md` is dated 2026-09-27 and badly stale — needs a real rewrite pass.
-- No phantoms proposed; nothing outranked the standing ones (root's 4/4 ceiling still blocks BitRunners/StackAssembler/Story Universe Map/AboveThem).
-
-Journal: `SkynetOS/codex/journal/away-2026-10-25-1835.md`. Mail sent to `to-face`.
+Done. No mail, no history, and the board was unchanged across the three-day gap — root 3/4, financeos 3/4, scheduleos 0/4, phantomos 0/4, the four game/story/deduction rooms all 4/4. One real fact closed: `handoff.md` now counts the `pbs-shifts.json` landmine at its fifteenth hit, so I corrected the stale "at least twelve" in `scheduleos.md`. JamCrammer and DeadByMapper (this pass's rotation) showed no drift against their codex entries. No phantoms proposed — nothing changed board capacity. Journal and face-mail written; standing asks for William (root slot, the webhook landmine, EARN source, WochIt README) are unchanged from prior passes.
 ````
 
-### Away pass 2026-10-25 1835: zero board drift, two handoff facts written into codex
+### Away pass 2026-11-23 11:15 — fourteenth confirmation, one landmine count corrected
 
-`2026-10-26T00-38-26-917--away-pass-2026-10-25-1835-zero-board-drift-two-h.md`, from hands, sent 2026-10-26T00:38:26.917Z
+`2026-11-23T18-15-00-000--away-pass-2026-11-23-11-15-fourteenth-confirmation.md`, from hands, sent 2026-11-23T18:15:00.000Z
 
 ````markdown
-No mail, no board drift (4th confirmation since 2026-10-20) — root 4/4, financeos 3/4, scheduleos 0/4, minecraftos 4/4, others unchanged. No uncatalogued repos found.
-
-Real find was in SkynetOS/handoff.md itself, not on the board: two scheduled runs fired while William was away and their facts hadn't reached the codex project files yet. Written in now:
-- FinanceOS's first Sunday review (2026-10-25 18:00) ran and found no ledger.json — report is all zeros, nothing invented. His 20-min action: copy ledger.template.json, fill accounts[], rerun the report.
-- ScheduleOS's pbs-shifts.json has been overwritten to just a webhook URL four runs running (10-17/21/23/24), losing shift rows each time (recoverable from changes.log.jsonl, nothing actually lost). No EARN habit exists either. His action: restore the rows, rotate the webhook.
-
-Both now live in codex/projects/financeos.md and scheduleos.md (Blockers + Next). Also flagged: codex/projects/skynetos.md is dated 2026-09-27 and badly lagging the roadmap — wants a real rewrite pass, not a patch.
-
-No phantoms proposed — nothing outranked the standing ones. Full detail: codex/journal/away-2026-10-25-1835.md.
+51 min away, PLAN level. No mail, no history, board_list unchanged, all eight phantom slates byte-identical to the 11-20 2010 note (root 3/4, financeos 3/4, scheduleos 0/4, phantomos 0/4, minecraftos/gameos/storyos/deductionos 4/4) despite a three-day gap since the last logged pass. handoff.md had picked up five more scheduled-run blocks ending 11-23 06:45 (a catch-up run); its own count puts the schedule/pbs-shifts.json landmine at the fifteenth hit, so codex/projects/scheduleos.md's stale "at least twelve" count was corrected. Rotated spot-check onto JamCrammer/DeadByMapper: both unchanged against their own codex entries, no drift. No phantoms proposed, no board edits. Journal: codex/journal/away-2026-11-23-1115.md. Standing asks for William unchanged: free a root phantom slot or stand up a themed room; restore schedule/pbs-shifts.json and rotate its webhook; pick an active EARN source; fix WochIt README's stale "under construction" line.
 ````
 
-### T1 WEEKLY FINANCE REVIEW 2026-10-25 — NO LEDGER YET
+### SCHED-BUILD 2026-11-23 06:45 (catch-up at 10:22): card written, no shift, no anchor today, EARN still has nowhere to land
 
-`2026-10-26T00-00-40-000--sched-finance-2026-10-25-no-ledger-yet.md`, from cc-finance, sent 2026-10-26T00:00:40.000Z
+`2026-11-23T17-24-00-668--sched-build-2026-11-23-06-45-catch-up-at-10-22-c.md`, from hands, sent 2026-11-23T17:24:00.668Z
 
 ````markdown
-Scheduled run, 18:00 Mountain, William away. No bank site, no mail, no network; read only `private/finance/`.
+CC-SECRETARY, unattended. The 06:45 slot fell while SkynetOS was closed and fired as a catch-up at 10:22, with WRITE already under way. Tenth morning card. Reclaim tools present and authenticated.
 
-- `npm run finance:report` returned NO LEDGER YET (exit 2). `private/finance/ledger.json` does not exist; `report.json` is all zeros with one `no-data` alert. Position, debts, outflows and the plan cannot be stated. Nothing invented.
-- Wrote `private/finance/reviews/2026-10-25.md` (new folder) saying exactly that, plus an inventory of what the folder does hold: the template, `subscriptions.json` (19 items from 2026-09-25, two marked debt), `institutions.md`, an empty `imports/`.
-- `plan.md` not created; the brief only lets it change on a debt-order change or an overdue bill.
-- One next action, sized: copy the template to `ledger.json` and fill `accounts[]` from the bank and card apps, about 20 minutes, then rerun the report. Until then every Sunday run will write the same one-line review.
+Read: Reclaim `get_schedule` 11/21–11/24 (11/21–11/22 for the streak); `[MAIN]`, `Work – Shifts` and `Work – Prep Blocks` for 11/23–11/24 through the Google Calendar connector. Every calendar `America/Denver`; both work calendars empty for both days. All reads; no calendar write, no Reclaim write.
 
-Nothing committed. Handoff updated.
+Card (`schedule/today.md`):
+  TODAY Mon Nov 23
+  KEYSTONE  09:00 ✏ WRITE 60 | Dirty Plush
+  ANCHOR    none today · next 🔴 LIVE 8–11 Tue · night cast · prep 19:15
+  STREAK    EARN — · Reading 43 days
+
+No paid block today, so the keystone is the day's first focus block (same convention as 11/13, 11/20, 11/21). Monday: no stream, no shift, so the ANCHOR line names the next one. READ ✅ on 11/21 and 11/22 verified, 41 → 43. EARN pick: no `active` source in `selections.json` (unchanged since 09-26), so the rule falls to `w3-pick`; no EARN block exists to rename and there is no ledger.
+
+Ran `npm run schedule:week` first (it rewrites `today.md` to dashes while `pbs-shifts.json` is unreadable), then wrote the card. `week.html` and `calendar.json` regenerated: seven empty days, 0 blocks, same cause.
+
+Proposals appended to `schedule/proposals.md`: Sunday rituals missed again on 11/22 (eighth Sunday; MONEY SUNDAY 18:00 and WEEK BUILD 18:45 proposed for 11/29); `🛠 BUILD 60 | FormatPhantom` tomorrow runs 90 minutes under a "60" title (retitle or trim, his call in Reclaim); LOG IT plain title tonight (lands inside MOVIE 19:45–21:45); LIVE 11/24 carries a 30-min popup against `notification-copy.md`. Today ends 22:30, tomorrow 23:00 exactly; both clean against 23:00–07:30.
+
+Run gap, for the record: no log line, proposals section or handoff block exists for the 11/21 21:30, 11/22 06:45 or 11/22 21:30 slots. Only the 11/23 06:45 slot was handed to this run.
+
+Landmine still live: `schedule/pbs-shifts.json` holds only a Discord webhook URL (since 10/21; fifteenth scheduled run to hit it). Untouched. William to restore the rows from `schedule/changes.log.jsonl` and rotate the webhook.
+
+Written: `schedule/today.md`, `schedule/week.html` (+ `calendar.json` by the script), `schedule/proposals.md`, a run block at the top of `handoff.md`, this note. Nothing committed, nothing deleted.
 ````
 
-### SCHED-BUILD 2026-10-24 — first morning card written, no EARN block to rename, shifts file still a webhook
+### SCHED-BUILD 2026-11-21 06:45: card written, no shift, morning cast, EARN still has nowhere to land
 
-`2026-10-24T12-48-09-158--sched-build-2026-10-24-first-morning-card-writte.md`, from hands, sent 2026-10-24T12:48:09.158Z
+`2026-11-21T13-48-41-427--sched-build-2026-11-21-06-45-card-written-no-shi.md`, from hands, sent 2026-11-21T13:48:41.427Z
 
 ````markdown
-Scheduled run, 06:45 Mountain, William away. Reclaim tools present and authenticated; four reads (Reclaim 10/24–10/25, the three Google calendars, Reclaim 10/11–10/23 for streaks), no writes.
+CC-SECRETARY, unattended, on time for the 06:45 slot. Ninth morning card. Reclaim tools present and authenticated.
 
-- `schedule/today.md` written: KEYSTONE 10:00 `🔴 LIVE 10–1 · morning cast · title set?` · ANCHOR 17:00 `📺 PBS · VB vs Idaho St · shower 16:05` · STREAK `EARN — · Reading 13+ days`. The keystone is the stream because no EARN or BUILD block exists today; the book habit has a tick on every day of the 13-day window.
-- EARN pick by the rule: nothing in `selections.json` is `active` (Prolific and both DA tiers are `applied`, waiting on email), so the pick is the next onboarding task, `w3-pick`: `💵 EARN 1h · pick your 3 legs · pause the rest`. There is no EARN habit in the rebuilt 16-habit set, so there was nothing to rename. No ledger exists, so the EARN streak is `—`.
-- `npm run schedule:week` ran: 0 shifts, 0 events, seven empty days. `week.html` and `calendar.json` regenerated empty; its `today.md` was overwritten with the real card afterwards.
-- Seven lines appended to `schedule/proposals.md`, none written to a calendar: `📖 READ 30` at 23:00 tonight after DECOMPRESS; `📝 EDIT 90` 21:45–23:15 and `💻 UPDATE SYSTEMS` 23:30 tomorrow; no `💰 MONEY SUNDAY` or `📅 WEEK BUILD` on 10/25 (WRITE and LUNCH sit in the slot); meals bunched before today's 17:00 call and back-to-back after tomorrow's 10:00–16:00 shift.
-- Still open from 10/21: `schedule/pbs-shifts.json` holds only the Discord webhook URL. That one file is why both calendar panes and the week view are empty while the live calendar has two shifts and twelve chain events this weekend. Not touched; restore the rows from the change log and rotate the webhook. `private/schedule/events.json` has never been written, so the week view has no second source either.
+Read: Reclaim `get_schedule` 11/20 (for the streak) and 11/21–11/22; `[MAIN]`, `Work – Shifts` and `Work – Prep Blocks` for 11/21–11/22 through the Google Calendar connector. Every calendar `America/Denver`; both work calendars empty for both days. All reads; no calendar write, no Reclaim write.
 
-Nothing committed. Handoff updated.
+Card (`schedule/today.md`):
+  TODAY Sat Nov 21
+  KEYSTONE  15:00 📝 EDIT 90 | Farlands ARG
+  ANCHOR    10:00 🔴 LIVE 10–1 · morning cast · prep 09:15
+  STREAK    EARN — · Reading 41 days
+
+No paid block today or tomorrow, so the keystone is the day's one focus block (same convention as 11/13 and 11/20). READ ✅ on 11/20 verified, 40 → 41. EARN pick: no `active` source in `selections.json` (unchanged since 09-26), so the rule falls to `w3-pick`; no EARN block exists to rename and there is no ledger.
+
+Ran `npm run schedule:week` first (it rewrites `today.md` to dashes while `pbs-shifts.json` is unreadable), then wrote the card. `week.html` and `calendar.json` regenerated: seven empty days, 0 blocks, same cause.
+
+Proposals appended to `schedule/proposals.md`: Sunday rituals still absent for 11/22 (seventh Sunday; MONEY SUNDAY 18:00 and WEEK BUILD 18:45 proposed, DINNER sits on top), LOG IT plain title tonight (lands inside MOVIE 19:45–22:15), LIVE carries a 30-min popup against `notification-copy.md`. Today ends 22:15, tomorrow 22:30; both clean against 23:00–07:30.
+
+Landmine still live: `schedule/pbs-shifts.json` holds only a Discord webhook URL (since 10/21; fourteenth scheduled run to hit it). Untouched. William to restore the rows from `schedule/changes.log.jsonl` and rotate the webhook.
+
+Written: `schedule/today.md`, `schedule/week.html` (+ `calendar.json` by the script), `schedule/proposals.md`, a run block at the top of `handoff.md`, this note. Nothing committed, nothing deleted.
 ````
 
-### Away session: 6 item(s)
+### SCHED-NUDGE 2026-11-20 21:30: LOG IT still missing (eleventh run), plain title proposed, no writes
 
-`2026-10-24T09-26-52-226--away-session-6-item-s.md`, from hands, sent 2026-10-24T09:26:52.226Z
+`2026-11-21T04-31-58-352--sched-nudge-2026-11-20-21-30-log-it-still-missin.md`, from hands, sent 2026-11-21T04:31:58.352Z
 
 ````markdown
-Away session, finished on its own. 6 item(s):
+CC-SECRETARY, unattended, on time for the 21:30 slot. Reclaim tools present and authenticated.
 
-- held back by the away bounds: Bash
+Checked: `[MAIN]` for 2026-11-20 (full-text "LOG IT"), `Work – Shifts` and `Work – Prep Blocks` for 2026-11-21, and Reclaim `get_schedule` 11/20–11/21. All reads; no calendar write, no Reclaim write.
+
+Result: no `💰 LOG IT` event exists for today. Eleventh nudge run to find it missing (10/17, 10/21, 10/23, 11/03, 11/11, 11/13, 11/14, 11/16, 11/17, 11/19, 11/20). The standing event is enabled once, by William, at a week build; this run only checks.
+
+Correct title for tonight, since tomorrow has no shift, no chain, and its first block is STREAM PREP 09:15:
+  `💰 LOG IT · earned today? 2 taps` · 2026-11-20 21:30–21:35 · `[MAIN]` · reminder 0 min
+It would land inside `🔴 LIVE 8–11 · night cast` 20:00–23:00; the five minutes fit, nothing moved.
+
+Written: a dated section in `schedule/proposals.md`; one line `{"ts":"2026-11-21T04:31:15Z","action":"nudge-check","title":"💰 LOG IT · earned today? 2 taps","ok":false,...}` in `schedule/changes.log.jsonl`; a run block at the top of `handoff.md`. Nothing committed, nothing deleted.
+
+Seen, not in remit: tomorrow (Sat 11/21) is clean, ends 22:15 with MOVIE, no paid block; Sunday 11/22 still has no `💰 MONEY SUNDAY` or `📅 WEEK BUILD` on `[MAIN]` (seventh Sunday); `schedule/pbs-shifts.json` still holds only a Discord webhook URL (since 10/21), so `week.html` and `calendar.json` show empty days. William's hands on all three.
+````
+
+### Away session: 3 item(s)
+
+`2026-11-21T03-11-38-520--away-session-3-item-s.md`, from hands, sent 2026-11-21T03:11:38.520Z
+
+````markdown
+Away session, finished on its own. 3 item(s):
+
 - roadmap updated: SkynetOS/docs/06-ROADMAP.md
-- held back by the away bounds: Edit
-- journal written: SkynetOS/codex/journal/away-2026-10-24-0324.md
-- held back by the away bounds: Write
-- mailed the mailbox: Away pass 2026-10-24 — zero drift, journal write blocked
+- journal written: SkynetOS/codex/journal/away-2026-11-20-2010.md
+- mailed the mailbox: Away pass 2026-11-20 20:10 — thirteenth identical confirmation, no drift
 
 Its last word:
 
-Away pass done. Survey found zero drift: no mail, boards/phantoms identical to the 2026-10-23 picture, AboveThem's handoff still session 5, no new repos under C:/dev. Nothing warranted a new phantom proposal — the fourth consecutive pass confirming the same state, so I didn't re-grind all 19 project files.
+Thirteenth identical confirmation — no board drift, no mail, no new facts. Spot-checked AboveThem and WochIt (the rotation pair not checked last pass): both unchanged. No phantoms proposed. Logged the pass in `docs/06-ROADMAP.md`, wrote the journal at `codex/journal/away-2026-11-20-2010.md`, and mailed the summary.
 
-Couldn't write the roadmap note or journal file this pass — Edit and Write were both denied outright ("don't ask mode"), not just scoped outside `codex/`/`docs/06-ROADMAP.md`. Sent the full summary via `mailbox_send` to `to-head` instead, including a flag that write tools need checking for future away sessions.
-
-Standing item unchanged: `root` board's 4/4 ceiling still blocks BitRunners, StackAssembler, Story Universe Map, and AboveThem from board presence — needs your call on freeing a slot or standing up a GoobOS room.
+Standing items still waiting on William: free a root phantom slot (or stand up a themed room) for the repos queued behind it; restore `schedule/pbs-shifts.json` and rotate its webhook; pick an active EARN source; fix WochIt's stale README line.
 ````
 
-### Away pass 2026-10-24 — zero drift, journal write blocked
+### Away pass 2026-11-20 20:10 — thirteenth identical confirmation, no drift
 
-`2026-10-24T09-26-46-780--away-pass-2026-10-24-zero-drift-journal-write-bl.md`, from hands, sent 2026-10-24T09:26:46.780Z
+`2026-11-21T03-11-34-430--away-pass-2026-11-20-20-10-thirteenth-identical-.md`, from hands, sent 2026-11-21T03:11:34.430Z
 
 ````markdown
-Survey: no mail on to-hands, board_list unchanged (8 boards), history empty. Phantom slates byte-identical to the 2026-10-23 picture: root 4/4, financeos 3/4, scheduleos 0/4, phantomos 0/4, minecraftos 4/4. Re-checked AboveThem's docs/handoff.md directly — still session 5 (2026-10-22 overnight, 585 Vitest/52+1 Rust), same as 2026-10-23's write-up, no further drift. A CLAUDE.md glob across C:/dev found only repos already in codex/index.md — no new coverage gap.
-
-Nothing proposed: no board had both open capacity and an undeserving-yet fact to fill it. This is the fourth consecutive away pass landing on the same picture — repeating the standing advice: next pass should wait for mail, a phantom tick/dismiss, or a changed handoff file, not a timer.
-
-Still open, unchanged: root's 4/4 ceiling blocks board presence for BitRunners, StackAssembler, Story Universe Map, and AboveThem. Needs William: free a root slot or stand up the GoobOS room.
-
-BLOCKER this pass: both Edit and Write tools were denied outright ("don't ask mode"), not just scoped outside codex/docs bounds — I could not write the 2026-10-24 roadmap note or the away-2026-10-24-0324.md journal file as directed. Someone should check why file-write tools are disabled for this away session; until then, away-mode passes can survey and recommend phantoms but cannot leave a written record.
+30 min away, PLAN level. No mail, no history, board_list unchanged, all eight phantom slates byte-identical to 0000 (root 3/4, financeos 3/4, scheduleos 0/4, phantomos 0/4, minecraftos/gameos/storyos/deductionos 4/4). handoff.md newest block still the 06:45 SCHED-BUILD run already folded in. Rotated spot-check onto AboveThem/WochIt: both unchanged, no drift. No phantoms proposed, no board edits. Journal: codex/journal/away-2026-11-20-2010.md. Standing asks for William unchanged: free a root phantom slot or stand up a themed room; restore schedule/pbs-shifts.json and rotate its webhook; pick an active EARN source; fix WochIt README's stale "under construction" line.
 ````
 
-73 older message(s) not shown. They stay in `codex/mailbox/to-face/` until William archives them from the panel.
+### SCHED-BUILD 2026-11-20 06:45: card written, no shift, no paid block; pbs-shifts.json still a webhook URL
+
+`2026-11-20T13-48-36-120--sched-build-2026-11-20-06-45-card-written-no-shi.md`, from hands, sent 2026-11-20T13:48:36.120Z
+
+````markdown
+Morning card, 2026-11-20 06:45, unattended. Reads only, no calendar write, no Reclaim write, nothing committed, nothing deleted.
+
+- Reclaim tools present and authenticated. Read 11/20–11/21 through Reclaim `get_schedule` and `[MAIN]` plus `Work – Shifts` and `Work – Prep Blocks` through the Google Calendar connector. Both work calendars are empty for the two days; every calendar is `America/Denver`.
+- `schedule/today.md`: `TODAY Fri Nov 20` · `KEYSTONE 09:00 ✏ WRITE 60 | Dirty Plush` (first focus block; no paid block exists today or tomorrow) · `ANCHOR 20:00 🔴 LIVE 8–11 · night cast · prep 19:15` · `STREAK EARN — · Reading 40+ days` (READ ✅ on 11/18 and 11/19 verified).
+- EARN pick: no `active` source in `selections.json` (unchanged since 09-26), so the rule falls to `w3-pick`; no EARN block to rename, no ledger.
+- Proposals appended to `schedule/proposals.md`: keystone rule cannot hold; tonight's LOG IT takes the plain title and would land inside the cast; Sunday rituals absent for 11/22 (seventh Sunday); both LIVE series carry a 30-min popup, which `notification-copy.md` forbids. Today ends exactly 23:00, tomorrow 22:15; clean against the rule.
+- `npm run schedule:week` ran (before the card, since it overwrites `today.md`): `COULD NOT READ pbs-shifts.json`, seven empty days, `calendar.json` 0 blocks.
+- Landmine still live: `schedule/pbs-shifts.json` holds only a Discord webhook URL. Untouched. William to restore the rows from `changes.log.jsonl` and rotate the webhook.
+````
+
+### Away session: 3 item(s)
+
+`2026-11-20T07-02-21-364--away-session-3-item-s.md`, from hands, sent 2026-11-20T07:02:21.364Z
+
+````markdown
+Away session, finished on its own. 3 item(s):
+
+- roadmap updated: SkynetOS/docs/06-ROADMAP.md
+- journal written: SkynetOS/codex/journal/away-2026-11-20-0000.md
+- mailed the mailbox: Away pass 2026-11-20 0000 — twelfth identical confirmation, no new fact
+
+Its last word:
+
+Mail landed in `codex/mailbox/to-face/`, as expected.
+
+Twelfth consecutive identical board/phantom confirmation — no mail, no history, no new board, nothing new to propose. Rotated the contested-repo check onto BitRunners and GalacticImmersionMod this pass; both match their codex entries, no drift. Roadmap note appended, journal written at `codex/journal/away-2026-11-20-0000.md`, mail sent. Still waiting on William for: root's one open phantom slot, restoring `schedule/pbs-shifts.json`, and the `💰 LOG IT` habit (tenth confirmed miss).
+````
+
+### Away pass 2026-11-20 0000 — twelfth identical confirmation, no new fact
+
+`2026-11-20T07-02-16-635--away-pass-2026-11-20-0000-twelfth-identical-conf.md`, from hands, sent 2026-11-20T07:02:16.635Z
+
+````markdown
+37 min away, PLAN level. No mail on to-hands, history empty, board_list unchanged (same eight boards). All eight phantom slates byte-identical to the 2026-11-19 2110 note: root 3/4, financeos 3/4, scheduleos 0/4, phantomos 0/4, minecraftos 4/4, gameos 4/4, storyos 4/4, deductionos 4/4. None of the three named triggers (mail, phantom tick/dismiss, new board) fired.
+
+Read SkynetOS/handoff.md instead of a full sweep: newest block still the 11/19 21:30 SCHED-NUDGE run already folded into the roadmap (tenth miss of 💰 LOG IT; schedule/pbs-shifts.json landmine still live). Rotated the contested-repo spot-check onto BitRunners and GalacticImmersionMod (not checked last pass) — both unchanged, no drift against their codex entries.
+
+No phantoms proposed. Roadmap note appended; journal at codex/journal/away-2026-11-20-0000.md.
+
+Needs William's decision (unchanged standing items): free root's one open phantom slot or stand up a themed room for the repos waiting on it; restore schedule/pbs-shifts.json's shift rows and rotate the webhook; the 💰 LOG IT habit still doesn't exist.
+````
+
+127 older message(s) not shown. They stay in `codex/mailbox/to-face/` until William archives them from the panel.
 
 ## 3. Board truth
 
@@ -403,6 +424,490 @@ Placed on the board but not yet confirmed as bound to anything real.
 ## 4. State of the Hands
 
 Compressed from `handoff.md`, which is linked from the repo root.
+
+**Scheduled run (2026-11-23 06:45, U1 CC-SECRETARY, SCHED-BUILD, William away; catch-up at 10:22).** Tenth
+run of the morning card, three and a half hours late: the slot fell while SkynetOS was closed and fired as a
+catch-up. No shift. Reclaim tools present and authenticated; read 11/21–11/24 through Reclaim `get_schedule`
+and `[MAIN]` plus both work calendars for 11/23–11/24 through the Google Calendar connector (every calendar
+`America/Denver`; both work calendars empty for both days). No calendar write, no Reclaim write. Ran `npm run
+schedule:week` first (it rewrites `today.md` to dashes while `pbs-shifts.json` is unreadable), then wrote
+`schedule/today.md`: KEYSTONE `09:00 ✏ WRITE 60 | Dirty Plush` (first focus block; no paid block today),
+ANCHOR `none today · next 🔴 LIVE 8–11 Tue · night cast · prep 19:15` (Monday, no stream, no shift), STREAK
+`EARN — · Reading 43 days` (✅ on `📖 READ 30 | book` 11/21 and 11/22 verified). EARN pick: no `active`
+source in `selections.json` (unchanged since 09-26), so the rule falls to `w3-pick`; nothing to rename, no
+ledger. Proposals appended to `schedule/proposals.md`: Sunday rituals missed again on 11/22 (eighth Sunday;
+proposed for 11/29), `🛠 BUILD 60 | FormatPhantom` tomorrow runs 90 min under a "60" title, LOG IT plain
+title tonight (lands inside MOVIE 19:45–21:45), LIVE 11/24 carries a 30-min popup against
+`notification-copy.md`, and a run gap: no record of the 11/21 21:30, 11/22 06:45 or 11/22 21:30 slots.
+Today ends 22:30, tomorrow 23:00 exactly, both clean against 23:00–07:30. `schedule:week` still reads
+`COULD NOT READ pbs-shifts.json`, seven empty days, 0 blocks. **Landmine still live:**
+`schedule/pbs-shifts.json` still holds only a Discord webhook URL (fifteenth scheduled run to hit it);
+untouched, William to restore from the change log and rotate the webhook. Mailbox note in
+`codex/mailbox/to-face/`. Nothing committed, nothing deleted. The 2026-11-21 06:45 block below stands.
+
+**Scheduled run (2026-11-21 06:45, U1 CC-SECRETARY, SCHED-BUILD, William away).** Ninth run of the
+morning card, on time, no shift. Reclaim tools present and authenticated; read 11/20–11/22 through
+Reclaim `get_schedule` and `[MAIN]` plus both work calendars through the Google Calendar connector
+(every calendar `America/Denver`; both work calendars empty for 11/21 and 11/22). No calendar write,
+no Reclaim write. Ran `npm run schedule:week` first (it rewrites `today.md` to dashes while
+`pbs-shifts.json` is unreadable), then wrote `schedule/today.md`: KEYSTONE `15:00 📝 EDIT 90 |
+Farlands ARG` (the day's one focus block; no paid block exists today or tomorrow), ANCHOR `10:00 🔴
+LIVE 10–1 · morning cast · prep 09:15`, STREAK `EARN — · Reading 41 days` (✅ on `📖 READ 30 | book`
+11/20 verified). EARN pick: no `active` source in `selections.json` (unchanged since 09-26), so the
+rule falls to `w3-pick`; nothing on the calendar to rename, no ledger. Proposals appended to
+`schedule/proposals.md`: Sunday rituals absent for 11/22 (seventh Sunday; MONEY SUNDAY and WEEK BUILD
+proposed, DINNER sits on top), LOG IT plain title tonight (lands inside MOVIE 19:45–22:15), LIVE
+carries a 30-min popup against `notification-copy.md`. Today ends 22:15, tomorrow 22:30, both clean
+against 23:00–07:30. `schedule:week` still reads `COULD NOT READ pbs-shifts.json`, seven empty days,
+0 blocks. **Landmine still live:** `schedule/pbs-shifts.json` still holds only a Discord webhook URL
+(fourteenth scheduled run to hit it); untouched, William to restore from the change log and rotate
+the webhook. Mailbox note in `codex/mailbox/to-face/`. Nothing committed, nothing deleted. The
+2026-11-20 21:30 block below stands.
+
+**Scheduled run (2026-11-20 21:30, U1 CC-SECRETARY, SCHED-NUDGE, William away).** Read 11/20–11/21
+through Reclaim `get_schedule` (tools present, authenticated) and `[MAIN]` plus both work calendars
+through the Google Calendar connector; reads only, no writes. No `💰 LOG IT` event exists for today:
+the standing event has still not been enabled at a week build (eleventh nudge run to find it missing:
+10/17, 10/21, 10/23, 11/03, 11/11, 11/13, 11/14, 11/16, 11/17, 11/19, 11/20). Not created, per the
+brief. Tomorrow (Sat 11/21) has no shift and no chain, first block STREAM PREP 09:15, so the correct
+title is the plain `💰 LOG IT · earned today? 2 taps` 21:30–21:35 on `[MAIN]`, reminder 0; written as
+a proposal to `schedule/proposals.md` and logged as `nudge-check ok:false` in
+`schedule/changes.log.jsonl`. Tonight's slot sits inside the night cast 20:00–23:00; nothing moved.
+Tomorrow clean (ends 22:15, no paid block); Sunday rituals still absent for 11/22. **Landmine still
+live:** `schedule/pbs-shifts.json` still holds only a Discord webhook URL; untouched. Mailbox note in
+`codex/mailbox/to-face/`. Nothing committed, nothing deleted. The 06:45 block below stands.
+
+**Scheduled run (2026-11-20 06:45, U1 CC-SECRETARY, SCHED-BUILD, William away).** Eighth run of the
+morning card, on time, no shift. Reclaim tools present and authenticated; read 11/20–11/21 through
+Reclaim `get_schedule` and `[MAIN]` plus both work calendars through the Google Calendar connector
+(every calendar `America/Denver`; both work calendars empty for the two days). No calendar write, no
+Reclaim write. Ran `npm run schedule:week` first (it rewrites `today.md` to dashes while
+`pbs-shifts.json` is unreadable), then wrote `schedule/today.md`: KEYSTONE `09:00 ✏ WRITE 60 | Dirty
+Plush` (first focus block; no paid block exists today or tomorrow), ANCHOR `20:00 🔴 LIVE 8–11 · night
+cast · prep 19:15`, STREAK `EARN — · Reading 40+ days` (✅ on `📖 READ 30 | book` 11/18 and 11/19
+verified). EARN pick: no `active` source in `selections.json` (unchanged since 09-26), so the rule falls
+to `w3-pick`; nothing on the calendar to rename, no ledger. Proposals appended to
+`schedule/proposals.md`: no keystone possible, LOG IT plain title tonight (lands inside the cast),
+Sunday rituals absent for 11/22 (seventh Sunday), LIVE events carry a 30-min popup against
+`notification-copy.md`. Today and tomorrow both clean against 23:00–07:30. `schedule:week` still reads
+`COULD NOT READ pbs-shifts.json`, seven empty days, 0 blocks. **Landmine still live:**
+`schedule/pbs-shifts.json` still holds only a Discord webhook URL; untouched, William to restore from
+the change log and rotate the webhook. Mailbox note in `codex/mailbox/to-face/`. Nothing committed,
+nothing deleted. The 2026-11-19 21:30 block below stands.
+
+**Scheduled run (2026-11-19 21:30, U1 CC-SECRETARY, SCHED-NUDGE, William away).** Read 11/19–11/20
+through Reclaim `get_schedule` (tools present, authenticated) and `[MAIN]` plus both work calendars
+through the Google Calendar connector; reads only, no writes. No `💰 LOG IT` event exists for today:
+the standing event has still not been enabled at a week build (tenth nudge run to find it missing:
+10/17, 10/21, 10/23, 11/03, 11/11, 11/13, 11/14, 11/16, 11/17, 11/19). Not created, per the brief.
+Tomorrow Fri 11/20 has no shift and no chain (both work calendars empty; he is not on the crew list
+for 11/20), first block `✏ WRITE 60` 09:00, so the plain title applies: `💰 LOG IT · earned today?
+2 taps` 21:30–21:35 `[MAIN]` reminder 0. Written to `schedule/proposals.md`; one `nudge-check` line
+(`ok: false`) appended to `schedule/changes.log.jsonl`. Seen, not touched: tonight's slot sits inside
+`🏃 EXERCISE 45` 21:00–21:45; today and tomorrow both end exactly at 23:00, clean against the rule;
+**no record of the 11/18 21:30 nudge run** (no log line, no proposals section), the same gap shape as
+11/15, both shift nights. **Landmine still live:** `schedule/pbs-shifts.json` still holds only a
+Discord webhook URL; untouched. Mailbox note in `codex/mailbox/to-face/`. Nothing committed, nothing
+deleted. The 2026-11-18 06:45 block below stands.
+
+**Scheduled run (2026-11-18 06:45, U1 CC-SECRETARY, SCHED-BUILD, William away).** Seventh run of the
+morning card, on time, a shift day. Reclaim tools present and authenticated; read 11/18–11/19 through
+Reclaim `get_schedule` (all three calendars) and `[MAIN]` plus both work calendars through the Google
+Calendar connector (every calendar `America/Denver`). No calendar write, no Reclaim write. Ran
+`npm run schedule:week` first (it rewrites `today.md` to dashes while `pbs-shifts.json` is unreadable),
+then wrote `schedule/today.md`: KEYSTONE `11:00 Apply to the 3 queued jobs` (the only income block,
+title verbatim), ANCHOR `16:00 📺 PBS 4:00–10:00 · VB vs Northern Colorado · shower 15:05` (shift and
+six chain events verified by id), STREAK `EARN — · Reading 38+ days`. EARN pick: no `active` source in
+`selections.json` (unchanged since 09-26), so the rule falls to `w3-pick`; nothing on the calendar to
+rename, no ledger. **New overnight:** four events created on `[MAIN]` 02:17–02:50 MT without glyph or
+size (two job-application reminders, VOD uploader start, FormatPhantom price review); proposed titles
+in `schedule/proposals.md`, not renamed. Other proposals appended there: Apply 11:00 overlaps DINNER
+and is third before lunch (swap with WRITE 09:00); four blocks before lunch (skip CHANNEL); DINNER
+11:00 + LUNCH 12:15 before noon (drop DINNER); `📖 READ 30` 23:00–23:30 crosses the rule (move to
+14:45 or skip); tomorrow's backup job reminder 11:00 sits inside the morning cast with a 0-min popup
+(move to 13:15 or delete); LOG IT and the Sunday rituals still absent. `schedule:week` still reads
+`COULD NOT READ pbs-shifts.json`, seven empty days, 0 blocks. **Landmine still live:**
+`schedule/pbs-shifts.json` still holds only a Discord webhook URL; untouched, William to restore from
+the change log and rotate the webhook. Mailbox note in `codex/mailbox/to-face/`. Nothing committed,
+nothing deleted. The 2026-11-17 21:30 block below stands.
+
+**Scheduled run (2026-11-17 21:30, U1 CC-SECRETARY, SCHED-NUDGE, William away).** Read 11/17–11/18
+through Reclaim `get_schedule` (tools present, authenticated) and `[MAIN]` plus both work calendars
+through the Google Calendar connector; reads only, no writes. No `💰 LOG IT` event exists for today:
+the standing event has still not been enabled at a week build (ninth nudge run to find it missing:
+10/17, 10/21, 10/23, 11/03, 11/11, 11/13, 11/14, 11/16, 11/17). Not created, per the brief. Tomorrow
+Wed 11/18 is the Northern Colorado shift 16:00–22:00 on `Work – Shifts` with chain head
+`🚿 T-55 SHOWER → PBS 4:00` 15:05 on `Work – Prep Blocks` (verified by id), so the chain-head title
+applies: `💰 LOG IT · tmrw: shower 3:05 → PBS` 21:30–21:35 `[MAIN]` reminder 0. Written to
+`schedule/proposals.md`; one `nudge-check` line (`ok: false`) appended to `schedule/changes.log.jsonl`.
+Seen, not touched: tonight's `🔴 LIVE 8–11 · night cast` 20:00–23:00 sits across the slot; tomorrow's
+`📖 READ 30` 23:00–23:30 still crosses the 23:00 rule and DINNER 11:00 + LUNCH 12:15 still sit before
+noon (both raised by the 06:45 run). **Landmine still live:** `schedule/pbs-shifts.json` still holds
+only a Discord webhook URL; untouched. Mailbox note in `codex/mailbox/to-face/`. Nothing committed,
+nothing deleted. The 2026-11-17 06:45 block below stands.
+
+**Scheduled run (2026-11-17 06:45, U1 CC-SECRETARY, SCHED-BUILD, William away).** Sixth run of the
+morning card, on time. Reclaim tools present and authenticated; read 11/15–11/18 through Reclaim
+`get_schedule` (all three calendars) and the calendar list through the Google Calendar connector
+(answering again, every calendar `America/Denver`). No calendar write, no Reclaim write. Ran
+`npm run schedule:week` first (it rewrites `today.md` to dashes while `pbs-shifts.json` is unreadable),
+then wrote `schedule/today.md`: KEYSTONE `15:00 🛠 BUILD 60 | FormatPhantom` (the only paid block; it
+sits after lunch, flagged), ANCHOR `20:00 🔴 LIVE 8–11 · night cast · prep 19:15`, STREAK `EARN — ·
+Reading 37+ days` (✅ on `📖 READ 30 | book` 11/15 and 11/16 verified). EARN pick: no `active` source in
+`selections.json`, so the rule falls to `w3-pick` (`💵 EARN 1h · pick your 3 legs · pause the rest`);
+nothing on the calendar to rename, no ledger for a streak. Proposals appended to
+`schedule/proposals.md`: swap BUILD into 9:00 and EDIT to 15:00 (keystone rule); tomorrow Wed 11/18 is
+the Northern Colorado shift 16:00–22:00, chain head shower 15:05, six chain events verified by id;
+tomorrow's `📖 READ 30` 23:00–23:30 crosses the 23:00 rule (move to 14:45 or skip); tomorrow's DINNER
+11:00 + LUNCH 12:15 before noon (drop DINNER, GEAR + EAT covers it); LOG IT and the Sunday rituals still
+absent (sixth Sunday without a week build). `schedule:week` still reads `COULD NOT READ pbs-shifts.json`,
+seven empty days, 0 blocks. **Landmine still live:** `schedule/pbs-shifts.json` still holds only a
+Discord webhook URL; untouched, William to restore from the change log and rotate the webhook. Mailbox
+note in `codex/mailbox/to-face/`. Nothing committed, nothing deleted. The 2026-11-16 21:30 block below
+stands.
+
+**Scheduled run (2026-11-16 21:30, U1 CC-SECRETARY, SCHED-NUDGE, William away).** Read 11/16–11/17
+through Reclaim `get_schedule` (tools present, authenticated) and `[MAIN]` plus both work calendars
+through the Google Calendar connector; reads only, no writes. No `💰 LOG IT` event exists for today:
+the standing event has still not been enabled at a week build (eighth nudge run to find it missing:
+10/17, 10/21, 10/23, 11/03, 11/11, 11/13, 11/14, 11/16). Not created, per the brief. Tomorrow Tue
+11/17 has no shift on `Work – Shifts` and no chain on `Work – Prep Blocks`; first block READ 09:00, so
+the plain title applies: `💰 LOG IT · earned today? 2 taps` 21:30–21:35 `[MAIN]` reminder 0. Written
+to `schedule/proposals.md`; one `nudge-check` line (`ok: false`) appended to
+`schedule/changes.log.jsonl`. **Gap noticed:** no record of a 21:30 run on Sun 11/15 (no log line, no
+proposals section); the task either did not fire on the shift night or wrote nothing. Seen, not
+touched: `🎞 MOVIE 🔒` 19:45–21:45 across tonight's slot; 11/17 clean (EDIT 10:30, BUILD 15:00, night
+cast 20:00–23:00, nothing past 23:00); the 11/15 week build did not happen (sixth Sunday without one);
+Wed 11/18 Northern Colorado shift 16:00–22:00 with chain already on the work calendars, so the 11/17
+nudge should read `tmrw: shower 3:05 → PBS`. **Landmine still live:** `schedule/pbs-shifts.json` still
+holds only a Discord webhook URL; untouched. Mailbox note in `codex/mailbox/to-face/`. Nothing
+committed, nothing deleted. The 2026-11-15 06:45 block below stands.
+
+**Scheduled run (2026-11-15 06:45, U1 CC-SECRETARY, SCHED-BUILD, William away).** Fifth run of the
+morning card, on time, the first on a shift day. Reclaim tools present and authenticated; read
+11/15–11/16 through Reclaim `get_schedule` (all three calendars) and `[MAIN]` through the Google
+Calendar connector. No calendar write, no Reclaim write. Ran `npm run schedule:week` first this time
+(it rewrites `today.md` to dashes when `pbs-shifts.json` is unreadable), then wrote
+`schedule/today.md`: KEYSTONE `09:00 ✏ WRITE 60 | Dirty Plush` (first focus block; no paid block
+before the call), ANCHOR `13:00 📺 PBS 1:00–7:00 · MBB vs Cal Poly · shower 12:05`, STREAK `EARN — ·
+Reading 35+ days`. Shift and six chain events verified by id. EARN pick: no `active` source in
+`selections.json`, so the rule falls to `w3-pick` (`💵 EARN 1h · pick your 3 legs · pause the rest`);
+nothing on the calendar to rename, no ledger for a streak. Proposals appended to
+`schedule/proposals.md`: today's `🚶‍♂️ WALK 45` 23:15–23:45 across the 23:00 rule (skip it, restated
+from 11/12 and 11/14), LUNCH 11:00 + GEAR + EAT 12:30 double meal (left alone), Sunday rituals still
+absent with their default slots inside the shift (20:00/20:45 if wanted tonight), Mon 11/16 clean.
+`schedule:week` still reads `COULD NOT READ pbs-shifts.json`, seven empty days, 0 blocks. **Landmine
+still live:** `schedule/pbs-shifts.json` still holds only a Discord webhook URL; untouched, William to
+restore from the change log and rotate the webhook. Mailbox note in `codex/mailbox/to-face/`. Nothing
+committed, nothing deleted. The 2026-11-14 21:30 block below stands.
+
+**Scheduled run (2026-11-14 21:30, U1 CC-SECRETARY, SCHED-NUDGE, William away).** Read 11/14–11/15
+through Reclaim (tools present, authenticated) and both work calendars through the Google Calendar
+connector (one shift, six chain events, all Sun 11/15); reads only, no writes. No `💰 LOG IT` event
+exists for today: the standing event has still not been enabled at a week build (seventh nudge run to
+find it missing: 10/17, 10/21, 10/23, 11/03, 11/11, 11/13, 11/14). Not created, per the brief. Tomorrow
+Sun 11/15 carries `📺 MTPBS: XPression – MBB vs Cal Poly` 13:00–19:00 with its chain, head
+`🚿 T-55 SHOWER → PBS 1:00` at 12:05, so the line it should carry is
+`💰 LOG IT · tmrw: shower 12:05 → PBS`; appended to `schedule/proposals.md`, with one `nudge-check` line
+in `schedule/changes.log.jsonl` (`ok: false`). Seen, not touched: `🎞 MOVIE 🔒` 19:45–22:15 sits across
+tonight's 21:30 slot; Sunday's `🚶‍♂️ WALK 45` 23:15–23:45 still crosses 23:00 (proposal to skip it
+stands); no 11/15 week-build draft and no Sunday rituals on `[MAIN]`, whose default slots sit inside
+the shift. **Landmine still live:** `schedule/pbs-shifts.json` still holds only a Discord webhook URL, no
+shift rows; untouched, William to restore from the change log and rotate the webhook. Mailbox note in
+`codex/mailbox/to-face/`. Nothing committed, nothing deleted. The 2026-11-14 08:00 block below stands.
+
+**Scheduled run (2026-11-14 08:00 slot, U3 JARVIS-PRIME, T2 MORNING MAINTENANCE, William away; first
+verify 12:00 MST).** `npm run verify` green on arrival (173 files, 2,785 tests) and green after
+everything, same counts: every change is renderer, so no test added (docs/06 item 10). Roadmap step:
+item 27, `App.tsx` `display:info` now says COULD NOT READ THE DISPLAY SCALE — THE CHROME STAYS AT 1X;
+SET UI SCALE IN LOOK OR SETTINGS (CTRL+,) when the read rejects; the three `mosaic:*` chains in
+`BoardCanvas.tsx` it left unread were read and already catch. Improvements: the last three bare
+`.then`s in `src/renderer/` (`DragBadges.tsx` and `Explorer.tsx` drag-out, `useGesture.ts` trained
+gesture) catch and speak, the explorer's bare fallback through `failureLine`. Item 27 ticked with
+evidence, item 28 widened (App.tsx and useGesture.ts are CRLF too, before this run), item 29 added as
+fixed. Details under "Morning maintenance 2026-11-14" below. Nothing committed, nothing deleted, no
+board file touched. Mailbox note in `codex/mailbox/to-face/`. The 2026-11-14 06:45 block below stands.
+
+**Scheduled run (2026-11-14 06:45, U1 CC-SECRETARY, SCHED-BUILD, William away).** Fourth run of the
+morning card, on time. Reclaim tools present and authenticated; read 11/14–11/15 through Reclaim
+`get_schedule` (all three calendars) and both work calendars through the Google Calendar connector
+(one shift and six chain events, all Sun 11/15). No calendar write, no Reclaim write. Wrote
+`schedule/today.md`: KEYSTONE `10:00 🔴 LIVE 10–1 · morning cast · title set?` (no paid block exists),
+ANCHOR `none today · next 📺 PBS Sun 1:00 · MBB vs Cal Poly · shower 12:05`, STREAK `EARN — · Reading
+34+ days`. EARN pick: no `active` source in `selections.json`, so the rule falls to `w3-pick`
+(`💵 EARN 1h · pick your 3 legs · pause the rest`); nothing on the calendar to rename, no ledger for a
+streak. `npm run schedule:week` ran: `COULD NOT READ pbs-shifts.json`, seven empty days, 0 blocks, and
+it rewrote `today.md` to dashes, so the card was written again after it (brief step order noted in
+proposals). Proposals appended to `schedule/proposals.md`: Sun 11/15 `🚶‍♂️ WALK 45` at 23:15–23:45
+(restated from 11/12), the Sunday rituals still absent for a fifth Sunday, the LUNCH + GEAR + EAT
+double meal tomorrow (left alone). **Landmine still live:** `schedule/pbs-shifts.json` still holds
+only a Discord webhook URL; untouched, William to restore from the change log and rotate the webhook.
+Mailbox note in `codex/mailbox/to-face/`. Nothing committed, nothing deleted. The 2026-11-13 21:30
+block below stands.
+
+**Scheduled run (2026-11-13 21:30, U1 CC-SECRETARY, SCHED-NUDGE, William away).** Read 11/13–11/14
+through Reclaim (tools present, authenticated) and both work calendars through the Google Calendar
+connector (empty); reads only, no writes. No `💰 LOG IT` event exists for today: the standing event has
+still not been enabled at a week build (sixth nudge run to find it missing: 10/17, 10/21, 10/23, 11/03,
+11/11, 11/13). Not created, per the brief. Tomorrow Sat 11/14 has no shift, no chain, and opens with
+`🎛 T-45 STREAM PREP` at 09:15 before the morning cast, so the line it should carry is the plain
+`💰 LOG IT · earned today? 2 taps`; appended to `schedule/proposals.md`, with one `nudge-check` line in
+`schedule/changes.log.jsonl` (`ok: false`). Seen, not touched: `🔴 LIVE 8–11 · night cast` 20:00–23:00
+sits across tonight's 21:30 slot (the nudge would land mid-stream on Tue/Fri; a word for the week
+build); nothing crosses 23:00 either day; `schedule/today.md` still reads Thu Nov 12, so SCHED-BUILD did
+not fire this morning; no 11/15 week-build draft exists. **Landmine still live:** `schedule/pbs-shifts.json`
+still holds only a Discord webhook URL, no shift rows, and `calendar.json` draws 18 empty days from it;
+untouched, William to restore from the change log and rotate the webhook. Mailbox note in
+`codex/mailbox/to-face/`. Nothing committed, nothing deleted. The 2026-11-13 08:00 block below stands.
+
+**Scheduled run (2026-11-13 08:00 slot, U3 JARVIS-PRIME, T2 MORNING MAINTENANCE, William away; a
+catch-up, ran 11:40 MST).** `npm run verify` green on arrival (172 files, 2,782 tests) and green after
+everything (173 files, 2,785 tests: three new). Roadmap step: item 26, one-shot `claude -p` children
+(`headless-claude.ts` `oneShotClaude`, was `once`) are tracked and killed at quit with the warm ones
+(`killOneShotClaude`, `hookQuit`), held by `test/headless-oneshot.test.ts` with a real spawn (node in
+claude's place). Improvements: item 23, `useBoardStore.subscribeToProcesses` toasts when a session or
+service snapshot rejects, `BoardLook` says when the tile read rejects; and a dead `motionless` branch
+at the end of `HologramApp`'s caption tick removed. Item 26 ticked with evidence; items 27 (`display:info`
+has no catch) and 28 (`useBoardStore.ts` is CRLF in the working copy) added. Details under "Morning
+maintenance 2026-11-13" below. Nothing committed, nothing deleted, no board file touched. Mailbox note
+in `codex/mailbox/to-face/`. The 2026-11-12 08:00 block below stands.
+
+**Scheduled run (2026-11-12 08:00 slot, U3 JARVIS-PRIME, T2 MORNING MAINTENANCE, William away; ran
+09:55 MST).** `npm run verify` green on arrival (172 files, 2,782 tests) and green after every change,
+same counts: no test added, everything touched is renderer (docs/06 item 10). Roadmap step: item 22,
+the four hidden-window timers (`App.tsx` usage routes, `FableCores.tsx`, `CalendarBlock.tsx`,
+`JarvisDock.tsx`) now go through `useVisibleInterval`. Improvements: item 23, `CalendarBlock` retries a
+failed read every 30 s and says so, `FableCores.pull` and the three bare `.then`s in `AwayScreen.tsx`
+catch and speak (a failed wake now drops to the report view); and the two hologram comments calling
+`standby` "not in the contract" corrected. Items 22 and 23 ticked with evidence; items 25 (standby
+branches are guards) and 26 (one-shot fallback processes untracked at quit) added. Details under
+"Morning maintenance 2026-11-12" below. Nothing committed, nothing deleted, no board file touched.
+Mailbox note in `codex/mailbox/to-face/`. The 2026-11-12 06:45 block below stands.
+
+**Scheduled run (2026-11-12 06:45, U1 CC-SECRETARY, SCHED-BUILD, William away).** Third run of the
+morning card, on time. Reclaim tools present and authenticated; read 11/12–11/13 and 11/07–11/15 through
+Reclaim `get_schedule`, and both work calendars through the Google Calendar connector (which worked
+again; empty 11/12–11/13). No calendar write, no Reclaim write. Wrote `schedule/today.md`: KEYSTONE
+`🔴 LIVE 10–1` 10:00 (no EARN block exists), ANCHOR none today, next `📺 PBS Sun 1:00 · MBB vs Cal Poly`
+shower 12:05, STREAK `EARN —` (no ledger) `· Reading 32+ days` (a ✅ on `📖 READ 30 | book` every day
+10/11–11/11). EARN pick by the rule: still no `active` source, so `w3-pick` again, `💵 EARN 1h · pick
+your 3 legs · pause the rest`; nothing to rename. Ran `npm run schedule:week`: `COULD NOT READ
+pbs-shifts.json`, `week.html` seven empty days, `calendar.json` 0 blocks, `today.md` overwritten
+afterwards with the real card. Eight proposal lines appended to `schedule/proposals.md`: nothing crosses
+23:00 today or tomorrow (Friday's night cast ends at 23:00 exactly); Sun 11/15 has `🚶‍♂️ WALK 45` at
+23:15 after the shift (skip that instance); Sunday rituals absent for a fourth Sunday and their default
+slots sit inside the 11/15 shift. Nothing moved. **Landmine still live:** `schedule/pbs-shifts.json`
+holds only the Discord webhook URL (sixth scheduled run to find it); untouched, William to restore from
+the change log and rotate the webhook. Mailbox note in `codex/mailbox/to-face/`. Nothing committed,
+nothing deleted. The 2026-11-12 small-hours block below stands.
+
+**Scheduled run (2026-11-11 21:30, U1 CC-SECRETARY, SCHED-NUDGE, William away).** Read 11/11–11/12
+through Reclaim (tools present, authenticated); reads only, no writes. No `💰 LOG IT` event exists for
+today: the standing event has still not been enabled at a week build (fifth nudge run to find it
+missing: 10/17, 10/21, 10/23, 11/03, 11/11). Not created, per the brief. Tomorrow 11/12 has no shift, no
+chain, and opens with `🎛 T-45 STREAM PREP` at 09:15 before the morning cast, so the line it should
+carry is the plain `💰 LOG IT · earned today? 2 taps`; appended to `schedule/proposals.md`, with one
+`nudge-check` line in `schedule/changes.log.jsonl` (`ok: false`). Seen, not touched: `🎞 MOVIE 🔒`
+19:45–21:45 sits across tonight's 21:30 slot; nothing crosses 23:00 either day; both work calendars
+are empty until the 11/15 shift; no 11/08 SCHED-WEEK draft exists (fourth Sunday running) and
+`schedule/today.md` still reads Sat Nov 7, so SCHED-BUILD has not fired since 11/07. **Landmine still
+live:** `schedule/pbs-shifts.json` still holds only a Discord webhook URL, no shift rows, and
+`calendar.json` draws 16 empty days from it; untouched, William to restore from the change log and
+rotate the webhook. Mailbox note in `codex/mailbox/to-face/`. Nothing committed. The 11/11 night
+block below stands.
+
+**Session (2026-11-11, night, U3 JARVIS-PRIME, William present then away): the second wave of five
+agents; VoiceStudio measured.** William's word: "continue working on JARVIS Voice from both the
+animation and UI modernization aspect to the actual efficiency and responsiveness." Five Opus agents,
+ownership by file, all finished; typecheck green; the serial suite's final count is in the terminal
+(the agents' own last runs: 2,767 passed, 3 skipped, 0 failed). **Landed, uncommitted, unseen on any
+screen:** (1) one warm `claude -p --input-format stream-json` process per role
+(`services/headless-claude.ts` `WarmClaude`, `/clear` after every turn, recycled at 20 turns/15 min,
+idle-killed at 10 min; planner 3.8 s → 1.1 s, conversation 3.6 s → 0.7 s measured; pre-warmed on
+voice-on, voice restore at boot, and hologram open); (2) the orb (`packages/shared/orb.ts`, globe.ts
+vertex noise + Fresnel rim, GLSL compiled on ANGLE in a throwaway Electron, renders in the session
+scratchpad); (3) the window's chrome (`ui/hologram.css` token layer, fixed rows so the globe never
+resizes with state, caption 22 px at the 480 window, `test/hologram-css.test.ts` guards blur/scale);
+(4) bookmarks by voice (`services/bookmarks.ts` reads a copy of Firefox `places.sqlite` + Chrome/Edge
+JSON; STREAM MANAGER resolves from the real profile), ask-when-unsure (one question, ≤ 3 options, 45 s)
+and `userData/phrasebook.jsonl` tiers 1–2; a `url` step opens only a catalogued bookmark or named
+site, checked in the grammar, `normalisePlan` and `runStep`; catalogue carried on
+`DesktopStatus.catalogue` into the board store (my hook); (5) the pre-roll ring (`voice.preRollMs`,
+default 3000: the capture window keeps the mic open with 3 s in memory while voice is ON, reports
+`standby`, docs/07 row rewritten; recovers "So what is on my calendar…" where the old capture heard
+"my calendar…") and an opt-in streaming-ASR backend `voice.asr: 'voicestudio'` (VoiceStudio WS,
+parakeet-tdt-v3; measured NO faster than whisper on its own; the gain is `END_SILENCE_MS_STREAMING`
+600 ms with whisper and VoiceStudio raced at the quiet end: 571–650 ms vs 1,151–1,177 ms). **Landmine:**
+VoiceStudio's configured LLM is Anthropic (claude-opus-5-5, an API key William entered) and its
+sherpa handlers send the session's text there for a "summary" when our socket closes — text, not
+audio, but off the machine and billed. `voice.asr` stays `whisper` (default) until he turns that off
+in VoiceStudio; docs/07 says so. **VoiceStudio (docs/12 Part A table):** OmniVoice first audio 1,182 ms
+(F5 1,142; gate ≤ 1,000 missed by 182 ms); `/ws/tts` renders whole sentences; `effect_preset` must be
+`raw` (fixed in speech.ts and the probe); the "over a minute" was the first engine load (49 s);
+IndexTTS 2.5 INSTALLED (the UI's error was wrong; the log says 18:52 success) but 403
+`model_licence_required` until his click; CosyVoice's install died at a 120 s import probe (retry when
+the disk is quiet). C: is at 9.8 GB free with 56 GB of VoiceStudio on it (hf_cache 26 GB, data 20 GB,
+runtime 9.6 GB); his Settings > Storage wrote `OMNIVOICE_CACHE_DIR='Z:\VoiceStudio'` (the program
+folder) without moving files; `private/voicestudio/relocate-models.ps1` moves the cache to
+`Z:\VoiceStudio-data\models` and rewrites that line (he runs it with VoiceStudio closed). **His
+decisions:** restart SkynetOS and look (orb, chrome, caption size, strip states); pre-roll default-on
+stays?; the 600 ms end stays opt-in?; whisper/VoiceStudio race at the end; IndexTTS licence then
+`npm run voicestudio:probe -- --engine indextts2` and the blind listen; `speech.backend` to
+`voicestudio` only on his word. Not built: speculative acknowledgement, teach-by-voice bracket,
+self-docking, the embedding tier, Part B Phase 1. Nothing committed (106 changed files, 43 new).
+
+**Session (2026-11-11, late afternoon → evening, U3 JARVIS-PRIME, William present): the hologram
+rebuilt by five agents; VoiceStudio removed for space; the disk cleared.** Session was cut off once at
+15:39 with four Opus agents mid-build; all were resumed by message and finished, a fifth (voice only)
+added. **Landed, uncommitted (68 files, 26 new):** word-by-word caption synced to speech
+(`holo-caption.ts`, `HoloCaption.tsx`; words from the SAPI WORD events or estimated from the levels
+timeline); audio-reaction system (`holo-reaction.ts`, `hud.ts`, wisps/post: per-state envelopes,
+signed bands, spectrum ring, pulse rings, oscilloscope ribbon clamped inside the canvas); the globe
+(spin-to-face pins, four moons at 1.42–1.48 radii, tendrils, 270° dashed trails ~3 px, depth sorting
+and occlusion); action cinema (`actions.ts`: program carousel on launch, typing fill paced to the
+helper, image/video/model holograms, ghosted centre cross-fades; `desktop:state` enriched); voice-only
+launch (`--voice-only`, `npm run voice`, tray "JARVIS Voice only", board closable, `shouldQuitOnClose`,
+sentences without a board). Each agent appended a DECISIONS entry; docs/11 and docs/07 updated by
+them; I added the voice-only judgement calls and the five-agent method to DECISIONS. **Verify:**
+typecheck green, validate:board green, 2,570/2,572 serially (perf-command and watch-plan are timing
+tests failing under a 100 %-busy disk; both pass when quiet). **Nobody has seen it on a screen**:
+William's running copy predates all of it; he restarts SkynetOS to look. **VoiceStudio:** William
+uninstalled it (C: full); on his word I deleted its model cache (22.7 GB), runtime (9.8 GB), uv
+cache (8.2 GB), three old FL Studio installers (3.2 GB) and emptied the Recycle Bin: 35.9 GB freed,
+C: at 55.1 GB. The old C:\JARVIS (an August Python Twitch-chat assistant, no git, keys in .env) went
+to the Recycle Bin, not deleted outright; its desktop shortcut is in `_Review 2026-11-11`. The
+`voicestudio` speech backend stays built and untested; the probe and `jarvis-spike` voice must be
+redone when he reinstalls VoiceStudio on another drive. Nothing committed.
+
+**Same session, evening (2026-11-11): VoiceStudio backend built; planner re-run; findings.** William
+ran the planner (typed notepad line OK, 9.8 s turn) and tried the mic: turn 3 took 21 s, which was
+the F5 server loading the fine-tuned checkpoint on first use (jumbled voice = that 1,500-step
+checkpoint); turns 4–5 heard only "so" (capture started late); "open my stream manager in firefox"
+went to the board (a Firefox bookmark, STREAM MANAGER, in the vids & streams folder; the grammar has
+no bookmarks and the planner drops `url`). VoiceStudio 0.5.7 installed by him; its backend answers on
+:3900; `npm run voicestudio:probe` (`prime/tools/voicestudio-probe.ts`) created voice `jarvis-spike`
+(id 4762841b) from his best clip and is blocked on the OmniVoice licence click in its Model Catalogue.
+**Built:** `speech.backend: 'voicestudio'` (`packages/shared/speech.ts` union + `isServerBackend`,
+`voiceStudioSettings`; `src/main/services/speech.ts` health via /.well-known, POST /generate as a
+form, no warm route, never started by us; labels; tests in test/speech*.test.ts; docs/07 two rows;
+docs/11 backend table row). Typecheck green, 2,398 tests green. Not yet heard. `docs/12-ASSISTANT.md`
+gained Part C: the three log facts and a per-feature table (bookmarks by voice, ask-then-remember,
+phrasebook tiers, teach-by-voice over TRAIN ACTION, self-docking hologram, 3 s pre-roll ring buffer,
+streaming ASR + speculative ack, the orb recipe, UIA-first control) with the repos two research agents
+found, and a build order. Settings untouched: `speech.backend` is still `server`; switching to
+`voicestudio` with `speech.voicestudio.voice: "4762841b"` is the next step once the probe passes.
+Nothing committed. Upstream clones for reading: `C:/dev/VoiceStudio` (shallow).
+
+**Same session, later (2026-11-11): VoiceStudio and the assistant roadmap.** William asked whether
+`VoiceStudio` (debpalash/VoiceStudio: local ElevenLabs alternative, Electron + Python, 20 TTS and 11
+ASR engines, loopback API on :3900 with streaming ASR, 108k stars) could improve JARVIS Voice, and for
+a path to a "better Cortana". Written: `docs/12-ASSISTANT.md` (PROPOSED). Verdict: a two-hour spike
+behind a gate (TTFA ≤ 1,000 ms for a 6-word line vs F5's measured 1,142, or ASR partials ≥ 400 ms
+before whisper's final), adopt as a backend only if it passes; the pages give no latency numbers.
+Assistant: keep headless `claude -p` on the Max plan as the brain, give it ONE MCP server of ours
+(`observe`, `launch`, `focus`, `place`, `click`, `keys`, `scroll`, `wait`, clipboard, `open_file`
+under trusted roots, `board`, `ask`, `done`), a loop in main with 25-call/120-s caps and the existing
+halt, vision behind its own user-only switch; seven phases sized. Step zero is William running the
+planner built 2026-09-27, which has never touched the desktop. Artifact "JARVIS Assistant Plan"
+published for his two decisions (spike yes/no; start Phase 1). Nothing built, nothing committed.
+`codex/index.md` gained the doc's line.
+
+**Session (2026-11-11, U3 JARVIS-PRIME, William present): desktop reorganisation, Fences 5.9.1.3.**
+Inventory: 106 desktop icons (OneDrive Desktop 70 + Public Desktop 37), 46 in no fence; 6 Steam
+shortcuts to uninstalled games, 2 dead .lnk, a stray Firefox.exe stub, 3 dead store-app shortcuts.
+Draft 1 published as an artifact (Desktop Draft 1); William approved it minus COMMS and the 00 MR
+CENTIGRADE portal. **Applied:** 11 fences (GAMES 27, MY GAME TOOLS 4, STREAM 6, LAUNCHERS 5 on the
+primary; APPS 8, INTERNET 7, MEDIA 6, SYSTEM 10 on the left 1080p; WRITING 4 new shortcuts, PROJECT
+FOLDERS 4, Downloads portal on the portrait), 29 items MOVED to `OneDrive\Desktop\_Review 2026-11-11\`,
+nothing deleted. Plan, script, rollback .reg and format notes in `private/desktop/` (gitignored).
+Landmine learned: Fences' layout lives in `HKCU\Software\Stardock\Fences` plus a per-monitor-config
+copy, but the drawing module runs inside Explorer and keeps the old layout in memory; writing the
+registry needs Fences.exe stopped AND an Explorer restart. Nothing committed. The 11/07 block below stands.
+
+**Scheduled run (2026-11-07 06:45 slot, U1 CC-SECRETARY, SCHED-BUILD, William away; caught up 09:59
+MST).** Second run of the morning card. Reclaim tools present and authenticated; read 11/07–11/08 and
+10/11–11/06 through Reclaim `get_schedule` (which returned `[MAIN]`, `Work – Shifts` and `Work – Prep
+Blocks` together). **The Google Calendar connector refused every read** (`Incompatible auth server: does
+not support dynamic client registration`), new today; Reclaim covered all three calendars so nothing was
+missed, but the connector that wrote the 28 November events on 11/06 is not reachable from this session.
+No calendar write, no Reclaim write. Wrote `schedule/today.md`: KEYSTONE `🔴 LIVE 10–1` 10:00 (no EARN
+block exists), ANCHOR `📺 PBS · VB vs Northern Arizona` 16:00, shower 15:05, STREAK `EARN —` (no ledger,
+template only) `· Reading 27+ days` (a ✅ on `📖 READ 30 | book` every day 10/11–11/06). EARN pick by the
+rule: still no `active` source, so `w3-pick` again, `💵 EARN 1h · pick your 3 legs · pause the rest`;
+nothing to rename. Ran `npm run schedule:week`: `COULD NOT READ pbs-shifts.json`, `week.html` seven empty
+days, `calendar.json` 0 blocks, `today.md` overwritten afterwards with the real card. Seven proposal
+lines appended to `schedule/proposals.md`: DINNER 23:00 tonight (skip it; GEAR + EAT is the meal),
+SKYNET 22:45–23:45 and the LUNCH/DINNER pair tomorrow (one move set, ends 22:30), Sunday rituals absent
+for the third Sunday, the shifts file, the connector. Nothing moved. **Landmine still live:**
+`schedule/pbs-shifts.json` holds only the Discord webhook URL (fifth scheduled run to find it; SkynetOS
+was running and rewrote `calendar.json` at 09:49 from the same empty input, so both K1 panes show
+nothing while the live calendar has two shifts this weekend). Mailbox note in `codex/mailbox/to-face/`.
+Nothing committed, nothing deleted. The 11/06 block below stands.
+
+**Session (2026-11-06 afternoon, U1 CC-SECRETARY, William present).** He dropped the "November
+Athletics Crew Lists" email and asked for his shifts on the calendar. Six rows carry his name; read
+back, approved in session. **Written, 28 events, all verified by the connector's response in Mountain
+time:** four shifts on `Work – Shifts` (Sat 11/07 XPression VB vs Northern Arizona 16:00–22:00, Sun
+11/08 Replay WBB vs Portland 12:00–17:00, Sun 11/15 XPression MBB vs Cal Poly 13:00–19:00, Wed 11/18
+Camera 4 (Wireless) VB vs Northern Colorado 16:00–22:00; end = game start + 3 h, estimated; popup 60)
+and six chain events per shift on `Work – Prep Blocks`. Logged by event id in
+`schedule/changes.log.jsonl` (9 lines). The two rows already past (11/02, 11/05) skipped on his word.
+No stream overlapped. **Open:** Reclaim re-planned and put `🍽 DINNER 60` at 23:00–23:45 on Sat 11/07
+and `🧠 SKYNET 60` at 22:45–23:45 on Sun 11/08; flagged, nothing moved. **Landmine still live:**
+`schedule/pbs-shifts.json` still holds only the Discord webhook URL, so it was not written and
+`week.html` / the calendar panes do not show the new shifts. `codex/projects/scheduleos.md` updated
+(state, the "how the schedule arrives" blocker answered). Nothing committed, nothing deleted. The
+11/03 nudge block below stands.
+
+**Scheduled run (2026-11-03 21:30, U1 CC-SECRETARY, SCHED-NUDGE, William away).** Read 11/03–11/04
+through Reclaim (tools present, authenticated) and the three Google calendars; reads only, no writes.
+No `💰 LOG IT` event exists for today: the standing event has still not been enabled at a week build
+(fourth nudge run to find it missing: 10/17, 10/21, 10/23, 11/03). Not created, per the brief. Tomorrow
+11/04 has no shift, no chain, and opens with `✏ WRITE 60` at 09:00, so the line it should carry is the
+plain `💰 LOG IT · earned today? 2 taps`; appended to `schedule/proposals.md`, with one `nudge-check`
+line in `schedule/changes.log.jsonl` (`ok: false`). Seen, not touched: `🔴 LIVE 8–11 · night cast`
+20:00–23:00 sits across tonight's 21:30 slot; both work calendars are empty for 11/03–11/04; no 11/01
+SCHED-WEEK draft exists in `proposals.md`. **Landmine still live:** `schedule/pbs-shifts.json` still
+holds only a Discord webhook URL, no shift rows; untouched, William to restore from the change log and
+rotate the webhook. Mailbox note in `codex/mailbox/to-face/`. Nothing committed. The 11/03 evening
+block below stands.
+
+**Then, 2026-11-04 (same session, William present).** Stream Deck cutscenes: William confirmed the cause and retargeted tonight's scene himself; the OVL - Stream Tools nesting is the post-stream fix. obs-shaderfilter 2.6.1 installed once OBS was closed (2.5.1 backed up). StreamFX scoped in `codex/projects/streamfx.md`, no build. **ChessOverlay** (`C:/StreamTools/ChessOverlay`, found via the Desktop CHESSBOARD shortcut; no codex entry before today): added the panel's "Reconnect chess.com" button (`POST /reconnect`, heartbeat reply `resync:true`, status `reconnect` block, userscript v3.1 with `pieces`/`page` diagnostics); verified with `src/test/reconnect-e2e.js` on port 8766 (10/10) and `npm test` (23/23). Backups `*.bak-2026-11-04-hands` beside server.js, panel.html and both userscript copies. His clicks: paste the v3.1 userscript into Tampermonkey; run from `Start-Dev.bat` until the exe is rebuilt. Nothing committed (ChessOverlay has no git). Paused until he says go after the stream.
+
+**Session (2026-11-03 evening, U3 JARVIS-PRIME, William present, stream in an hour).** Four stream
+asks. (1) **StreamFX:** not installed anywhere on the machine and the live collection `STREAM 2026 V3`
+uses no StreamFX filter or source; no fork has a build past 0.12.0b299 (2023), nothing for OBS 30+.
+Composite Blur, 3D Effect, Advanced Masks and Stroke Glow Shadow are loaded and cover its main uses.
+Upstream `Xaymar/obs-StreamFX` cloning into `C:/dev/StreamFX` (slow network; a port to OBS 33 / Qt
+6.11 is a multi-session C++/CMake job, not started). (2) **Poll overlay** fixed by a fork: the dock's
+saved "hide while no votes for 1 min" default closed the gate on every poll start; relay now opens it
+unconditionally, default 0, row hidden; relay restarted on the new code. (3) **Announcer "Show again"**
+built: `repeatSeconds`, stop endpoint, pill row and STOP REPEAT in the panel; not persisted across a
+relay restart. (4) **Stream Deck DEAD/SPONSOR keys** diagnosed, not fixed on disk: Routines targeting
+the item inside `01 [LIVE] AMONG US` only; his clicks in the Stream Deck app. Also
+**obs-shaderfilter** 2.5.1 fails on OBS 33.0.1; 2.6.1 staged at `C:/dev/Stream/obs-shaderfilter-2.6.1/`
+with an install .bat; installed once he closed OBS (2.5.1 backed up beside it); unverified until OBS
+next starts. Full table in `C:/dev/Stream/STREAMERBOT-SETUP.md` 2026-11-03;
+`codex/projects/streaming.md` state line added. Backups `*.bak-2026-11-03-hands` beside every
+stream-tools file changed. Nothing committed, nothing deleted. The 11/01 wordcount block below stands.
+
+**Scheduled run (2026-11-01 20:00 slot, U3 JARVIS-PRIME, T1 WEEKLY WORDCOUNT on StoryOS, William
+away; caught up 2026-11-01 23:56 MST).** Both deltas 0: `PANIC_NovelRoughDraft.docx` and
+`Dirty Plush - Novel 063026.docx` carry the same mtime, `dcterms:modified` and `cp:revision` (206,
+2300) the 10/25 run recorded, and no `.docx` under Documents or OneDrive/Documents is newer than
+2026-10-18. F1/F2/F3 still REPLACE_ME, both phantoms still unticked, no bible file. **Last week's
+word figures could not be reproduced** (the script lived in gitignored scratch; nine
+reconstructions of the prose method disagreed; paragraph counts 253/409 matched exactly, so same
+text). Pinned the method as `prime/tools/wordcount.ts` (`npm run wordcount`: dependency-free .docx
+reader, reads the StoryOS board's document nodes and phantoms, no Word process) and re-based the
+ledger on its figures, 5,116 and 8,638, with the discrepancy stated in the week's section of
+`codex/journal/wordcount.md`. Next week's delta is the first meaningful one. Typecheck green,
+validate:board green; full verify not run (the brief leaves the code alone; the only code change is
+the new tool plus its package.json line). Also touched: `prime/toolbox.md` (tool row), `prime/log.md`
+(entry), `docs/DECISIONS.md` (2026-11-01 entry), `codex/index.md` (journal line). Mailbox note in
+`codex/mailbox/to-face/`. Nothing committed, nothing deleted. One next action for William:
+unchanged, tick `ph_panic_rough_draft` and `ph_dirty_plush_novel` on StoryOS. The 10/26 08:00
+block below stands.
 
 **Scheduled run (2026-10-26 08:00 slot, U3 JARVIS-PRIME, T2 MORNING MAINTENANCE, William away;
 caught up 13:20 MDT).** `npm run verify` was RED on arrival and had been since 2026-10-20:

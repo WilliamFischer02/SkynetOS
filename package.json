@@ -50,13 +50,16 @@
     "research:fetch": "node tools/fetch-research.mjs",
     "board:overlap": "vite-node --config vitest.config.ts prime/tools/board-overlap.ts",
     "board:snapshot": "vite-node --config vitest.config.ts prime/tools/board-snapshot.ts",
+    "wordcount": "vite-node --config vitest.config.ts prime/tools/wordcount.ts",
+    "voicestudio:probe": "vite-node --config vitest.config.ts prime/tools/voicestudio-probe.ts",
     "speech:probe": "vite-node --config vitest.config.ts tools/speech-probe.ts",
     "desktop:probe": "vite-node --config vitest.config.ts tools/desktop-probe.ts",
     "speech:install": "node tools/speech-install.mjs",
     "speech:serve": "node tools/speech-serve.mjs",
     "speech:finetune": "vite-node --config vitest.config.ts tools/speech-finetune.ts",
     "speech:eval": "vite-node --config vitest.config.ts tools/speech-finetune.ts eval",
-    "profile:import": "vite-node --config vitest.config.ts tools/profile-import.ts"
+    "profile:import": "vite-node --config vitest.config.ts tools/profile-import.ts",
+    "voice": "electron-vite dev -- --voice-only"
   },
   "devDependencies": {
     "@mediapipe/tasks-vision": "^1.0.1",

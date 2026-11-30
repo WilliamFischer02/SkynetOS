@@ -1,16 +1,21 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { upcomingBlocks, type CalendarBlock as Block, type CalendarStatus } from '@shared/schedule-calendar.js';
 import { SCHEDULE_TZ, dayKey, dayLabel, hhmm, zonedParts } from '@shared/schedule-week.js';
 import { relativeTime } from './TargetField.js';
+import { useVisibleInterval } from './useVisibleInterval.js';
 
 /**
  * A calendar pane in the inspector: the next three blocks as text, and where the calendar came from.
  *
  * The pane on the board is the picture; this is the same file read out, for when a pad is too small
  * to carry its title (calendar-face.ts). It shows schedule/calendar.json through `schedule:calendar`
- * and nothing else, asked once and then kept current by main's push. No calendar is said in words,
- * with the command that makes one. Times are America/Denver, as every schedule time is.
+ * and nothing else, asked once and then kept current by main's push; a read that fails is asked
+ * again every RETRY_MS while the pane is visible, and the pane says so (docs/06 item 23). No
+ * calendar is said in words, with the command that makes one. Times are America/Denver, as every
+ * schedule time is.
  */
+
+const RETRY_MS = 30_000;
 
 const clock = (ms: number): string => {
   const p = zonedParts(ms, SCHEDULE_TZ);
@@ -33,16 +38,21 @@ export function CalendarBlock(): React.JSX.Element {
   const [readError, setReadError] = useState<string | null>(null);
   const [now, setNow] = useState(() => Date.now());
 
-  useEffect(() => {
-    if (!available) return;
+  const read = useCallback(() => {
     window.skynet['schedule:calendar']()
       .then((next) => { setStatus(next); setReadError(null); })
       .catch((err: unknown) => setReadError((err as Error).message || 'NO ANSWER'));
-    const off = window.skynet.on('schedule:calendar', (next) => { setStatus(next); setReadError(null); });
-    // "Next" moves with the clock even when the file does not.
-    const tick = setInterval(() => setNow(Date.now()), 60_000);
-    return () => { off(); clearInterval(tick); };
-  }, [available]);
+  }, []);
+
+  useEffect(() => {
+    if (!available) return;
+    read();
+    return window.skynet.on('schedule:calendar', (next) => { setStatus(next); setReadError(null); });
+  }, [available, read]);
+  // Only a failed read is retried; a good one is kept current by main's push.
+  useVisibleInterval(read, available && readError ? RETRY_MS : 0);
+  // "Next" moves with the clock even when the file does not; not while the window is hidden (docs/06 item 22).
+  useVisibleInterval(() => setNow(Date.now()), available ? 60_000 : 0);
 
   if (!available) {
     return (
@@ -52,7 +62,14 @@ export function CalendarBlock(): React.JSX.Element {
       </div>
     );
   }
-  if (readError) return <div className="state warn"><div className="state-line">COULD NOT READ THE CALENDAR — {readError}</div></div>;
+  if (readError) {
+    return (
+      <div className="state warn">
+        <div className="state-line">COULD NOT READ THE CALENDAR — {readError}</div>
+        <div className="state-detail">{`IT TRIES AGAIN EVERY ${RETRY_MS / 1000} S`}</div>
+      </div>
+    );
+  }
   if (!status) return <div className="state ok"><div className="state-line">READING THE CALENDAR…</div></div>;
   if (!status.ready) {
     return (

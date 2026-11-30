@@ -153,6 +153,14 @@ export interface HeadlessOptions {
   system: string;
   /** A CLI older than `--safe-mode` / `--tools`: the 2026-09-24 argument list, unchanged. */
   legacy?: boolean;
+  /**
+   * The warm process (2026-11-11, src/main/services/headless-claude.ts `WarmClaude`): user messages
+   * as newline-delimited JSON on stdin and events on stdout, one `result` event per turn, so one
+   * process answers turn after turn instead of a CLI start per sentence. Only the input and output
+   * format change (and `--verbose`, which stream-json output requires); every other argument,
+   * every safety argument included, is the same list.
+   */
+  stream?: boolean;
 }
 
 /**
@@ -169,7 +177,8 @@ export interface HeadlessOptions {
  * The prompt still goes on stdin; no MCP server loads; every tool is denied by name too.
  */
 export function headlessClaudeArgs(o: HeadlessOptions): string[] {
-  const common = ['-p', '--output-format', 'text', '--model', o.model, '--permission-mode', 'dontAsk', '--strict-mcp-config', '--mcp-config', o.mcpConfig];
+  const io = o.stream ? ['--output-format', 'stream-json', '--input-format', 'stream-json', '--verbose'] : ['--output-format', 'text'];
+  const common = ['-p', ...io, '--model', o.model, '--permission-mode', 'dontAsk', '--strict-mcp-config', '--mcp-config', o.mcpConfig];
   if (o.legacy) return [...common, '--disallowedTools', ...HEADLESS_DISALLOWED, '--append-system-prompt', o.system];
   return [
     ...common,
@@ -185,4 +194,100 @@ export function headlessClaudeArgs(o: HeadlessOptions): string[] {
 /** The CLI refused an argument it does not know: retry once with the legacy list. */
 export function unknownOption(stderr: string): boolean {
   return /unknown option|unknown argument|error: option|unrecognized/i.test(stderr);
+}
+
+/* ────────────────────────── the warm process (2026-11-11) ────────────────────────── */
+
+/**
+ * One headless Claude Code process kept alive per role (the planner, conversation) instead of a
+ * `claude -p` per sentence: the CLI starting was ~1.6 s of every call (docs/11 § Where the time
+ * goes). The process, the timers and the fallback are src/main/services/headless-claude.ts
+ * (`WarmClaude`); this is the pure half: the protocol and the policy.
+ *
+ * Every call is independent. The planner's and conversation's prompts each carry their own
+ * history, so the session's own memory of earlier turns would only repeat it (and cost tokens on
+ * William's plan, more every turn). After every answered turn the process is sent `/clear`, which
+ * Claude Code runs locally in stream-json mode (a `conversation_reset` event, then a `result` with
+ * no turn and no tokens): the next turn starts from the system prompt alone. The process is also
+ * replaced after WARM_MAX_TURNS turns or WARM_MAX_AGE_MS, in the background, and killed after
+ * WARM_IDLE_MS without a call.
+ */
+
+/** No call for this long: the process is killed; the next call starts one. */
+export const WARM_IDLE_MS = 10 * 60_000;
+/** After this many answered turns the process is replaced (in the background, not by a caller). */
+export const WARM_MAX_TURNS = 20;
+/** …or once it is this old, whichever comes first. */
+export const WARM_MAX_AGE_MS = 15 * 60_000;
+/** The local command that empties the session between turns. Never reaches the model. */
+export const WARM_CLEAR = '/clear';
+/** How long a `/clear` may take; the first one on a new process includes the CLI starting. */
+export const WARM_CLEAR_TIMEOUT_MS = 15_000;
+/** This many warm calls in a row that died without an answer: one-shot calls for the rest of the run. */
+export const WARM_MAX_STRIKES = 3;
+
+/** One user message, as Claude Code's `--input-format stream-json` reads it: one JSON line. */
+export function warmUserLine(text: string): string {
+  return JSON.stringify({ type: 'user', message: { role: 'user', content: text } }) + '\n';
+}
+
+export interface WarmUsage {
+  input: number;
+  cacheRead: number;
+  cacheCreate: number;
+  output: number;
+}
+
+export type WarmEvent =
+  /** The end of a turn: its text (null when the CLI reports an error) and how many model turns it took. */
+  | { kind: 'result'; ok: boolean; text: string | null; turns: number; usage: WarmUsage; error?: string }
+  /** `/clear` ran: the session is empty again. */
+  | { kind: 'reset' }
+  | { kind: 'other'; type: string };
+
+function count(v: unknown): number {
+  return typeof v === 'number' && Number.isFinite(v) && v > 0 ? v : 0;
+}
+
+/** One stdout line of the warm process. Null for a line that is not a JSON object. */
+export function parseWarmLine(line: string): WarmEvent | null {
+  const trimmed = typeof line === 'string' ? line.trim() : '';
+  if (!trimmed.startsWith('{')) return null;
+  let o: Record<string, unknown>;
+  try {
+    const parsed: unknown = JSON.parse(trimmed);
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return null;
+    o = parsed as Record<string, unknown>;
+  } catch {
+    return null;
+  }
+  const type = typeof o['type'] === 'string' ? o['type'] : '';
+  if (type === 'conversation_reset') return { kind: 'reset' };
+  if (type !== 'result') return { kind: 'other', type };
+  const u = (o['usage'] && typeof o['usage'] === 'object' ? o['usage'] : {}) as Record<string, unknown>;
+  const usage: WarmUsage = { input: count(u['input_tokens']), cacheRead: count(u['cache_read_input_tokens']), cacheCreate: count(u['cache_creation_input_tokens']), output: count(u['output_tokens']) };
+  const ok = o['subtype'] === 'success' && o['is_error'] !== true;
+  const text = typeof o['result'] === 'string' ? o['result'] : null;
+  return {
+    kind: 'result',
+    ok,
+    text: ok ? text : null,
+    turns: count(o['num_turns']),
+    usage,
+    ...(ok ? {} : { error: (text ?? (typeof o['subtype'] === 'string' ? o['subtype'] : 'error')).slice(0, 300) })
+  };
+}
+
+/**
+ * Did `/clear` clear? Claude Code ran it locally: a reset came first, and the result spent no
+ * model turn and no token. Anything else means this CLI sent "/clear" to the model as text, and
+ * the warm process must then be replaced after every turn instead.
+ */
+export function clearWorked(sawReset: boolean, result: Extract<WarmEvent, { kind: 'result' }>): boolean {
+  return sawReset && result.ok && result.turns === 0 && result.usage.output === 0 && result.usage.input === 0;
+}
+
+/** Replace the process after this turn? (Checked when a turn ends, so no caller waits for it.) */
+export function warmShouldRecycle(s: { turns: number; spawnedAt: number }, now: number): boolean {
+  return s.turns >= WARM_MAX_TURNS || now - s.spawnedAt >= WARM_MAX_AGE_MS;
 }

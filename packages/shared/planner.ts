@@ -13,8 +13,8 @@
  * The process, the speech and the run are src/main/services/planner.ts.
  */
 
-import type { AppEntry, DesktopStep, DesktopWindow, MonitorInfo } from './desktop.js';
-import { MAX_PLAN_STEPS, PLANNER_MAX_TEXT, PLANNER_MAX_WAIT_MS } from './desktop.js';
+import type { AppEntry, CatalogueEntry, DesktopStep, DesktopWindow, MonitorInfo } from './desktop.js';
+import { MAX_PLAN_STEPS, PLANNER_MAX_TEXT, PLANNER_MAX_WAIT_MS, catalogueKey } from './desktop.js';
 import { isSensitiveTitle } from './actions.js';
 
 /** The whole prompt stays under this many characters, whatever the desktop holds. */
@@ -151,7 +151,16 @@ export interface PlannerInput {
   actions: readonly ExampleSource[];
   /** Raw lines of planner.log.jsonl, oldest first; the prompt keeps the last MAX_LOG_LINES. */
   log: readonly string[];
+  /**
+   * 2026-11-11: the merged catalogue (named sites and bookmarks). Only the NAMES of at most
+   * MAX_PROMPT_BOOKMARKS entries that share a word with the sentence travel, never an address:
+   * a planned `url` step names one and `normalisePlan` puts the catalogue's own address in.
+   */
+  catalogue?: readonly Pick<CatalogueEntry, 'name' | 'folder' | 'source' | 'keys'>[];
 }
+
+/** At most this many bookmark names travel in the prompt, and only those sharing a word with the sentence. */
+export const MAX_PROMPT_BOOKMARKS = 8;
 
 const RULES = [
   'You plan desktop actions on William\'s Windows PC for JARVIS, the voice of SkynetOS. You never act: you write a plan, JARVIS reads it aloud, then a separate program runs it under its own rules and drops any step outside them.',
@@ -164,7 +173,7 @@ const RULES = [
   '  {"kind":"uiaClick","window":"<words from a title>","control":"<the UI Automation name of a button, tab, menu item or list item>","type":"Button|MenuItem|TabItem|ListItem|Hyperlink|Edit|…, optional"}',
   `  {"kind":"keys","text":"<text to type, at most ${PLANNER_MAX_TEXT} characters>"}  or  {"kind":"keys","combo":"ctrl+s"}`,
   `  {"kind":"wait","ms":<at most ${PLANNER_MAX_WAIT_MS}>}`,
-  '- No coordinates, no mouse moves, no URLs, no file paths, no shell or terminal, no command line, no scripts.',
+  '- No coordinates, no mouse moves, no URLs (a web page opens only by its name from BOOKMARKS, when listed), no file paths, no shell or terminal, no command line, no scripts.',
   '- Never press alt+f4, win+l, ctrl+alt+delete, ctrl+shift+esc, win, win+r, win+x, ctrl+w or ctrl+q, or anything else with the Windows key.',
   '- Never close a program, answer a dialog (OK, Yes, Save, Delete, Allow, Don\'t Save …), sign in, send, buy or delete anything.',
   '- Launch only an installed program: a name from PROGRAMS (the list may be cut short; a well-known program by its usual name is checked against the full Start Menu). Refer to a window by words that are in its title in WINDOWS, or by the program you launched.',
@@ -235,6 +244,32 @@ function exampleLines(sentence: string, actions: PlannerInput['actions']): strin
   return lines;
 }
 
+/** The step kind a BOOKMARKS section allows, added to the rules only when the section lists something. */
+const URL_RULE = '- One more step kind, for a page listed in BOOKMARKS only: {"kind":"url","bookmark":"<a BOOKMARKS name, exactly>","browser":"<a browser from PROGRAMS, optional>"}. Never write an address.';
+
+/**
+ * Bookmark and site names that share a word with the sentence (2026-11-11), best overlap first, at
+ * most MAX_PROMPT_BOOKMARKS: the name, and the folder when it has one. No address is ever listed.
+ */
+export function bookmarkLines(sentence: string, catalogue: PlannerInput['catalogue']): string[] {
+  if (!catalogue?.length) return [];
+  const asked = new Set(catalogueKey(sentence).split(' ').filter((t) => t.length > 1 && !STOP.has(t)));
+  if (!asked.size) return [];
+  const seen = new Set<string>();
+  return catalogue
+    .map((e, i) => {
+      const own = new Set([e.name, ...(e.keys ?? [])].flatMap((n) => catalogueKey(n).split(' ')));
+      let hit = 0;
+      for (const t of asked) if (own.has(t)) hit++;
+      return { e, i, hit };
+    })
+    .filter((c) => c.hit > 0)
+    .sort((a, b) => b.hit - a.hit || a.i - b.i)
+    .filter((c) => { const k = catalogueKey(c.e.name); if (seen.has(k)) return false; seen.add(k); return true; })
+    .slice(0, MAX_PROMPT_BOOKMARKS)
+    .map(({ e }) => `- "${oneLine(e.name, 120).replace(/"/g, '\'')}"${e.folder ? ` (folder: ${oneLine(e.folder, 50)})` : e.source === 'site' ? ' (a named site)' : ''}`);
+}
+
 /** One planner.log.jsonl line as a short history line, or null. Only the sentence and what ran. */
 export function logLineForPrompt(raw: string): string | null {
   try {
@@ -258,7 +293,8 @@ export function logLineForPrompt(raw: string): string | null {
  */
 export function plannerPrompt(input: PlannerInput): string {
   const sentence = oneLine(typeof input.sentence === 'string' ? input.sentence : '', 400).replace(/"/g, '\'');
-  const head = [`# RULES\n${RULES}`, `# WILLIAM SAID\n"${sentence}"`];
+  const bookmarks = bookmarkLines(input.sentence, input.catalogue);
+  const head = [`# RULES\n${RULES}${bookmarks.length ? `\n${URL_RULE}` : ''}`, `# WILLIAM SAID\n"${sentence}"`, ...(bookmarks.length ? [`# BOOKMARKS (names only; a url step names one of these exactly)\n${bookmarks.join('\n')}`] : [])];
   const tail = [`# ${ANSWER}`];
   const monitors = monitorLines(input.monitors);
   const fixed = [...head, `# MONITORS (spoken numbers)\n${monitors.join('\n') || '- 1: unknown'}`, ...tail].join('\n\n');

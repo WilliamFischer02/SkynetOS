@@ -4,6 +4,407 @@ Each milestone ends with something you can actually open and use. No milestone i
 
 ---
 
+### 2026-11-23 1115 note (away-mode pass, PLAN level; fourteenth identical board confirmation, one real fact closed)
+
+No mail on `to-hands`. `history` empty. `board_list` unchanged (same eight boards). Phantom slates
+re-checked directly on all eight boards and byte-identical to the 11-20 2010 note in every count and
+every id — `root` 3/4, `financeos` 3/4, `scheduleos` 0/4, `phantomos` 0/4, `minecraftos` 4/4, `gameos`
+4/4, `storyos` 4/4, `deductionos` 4/4. None of the three named triggers (mail, a phantom
+ticked/dismissed, a new board) fired across the three-day gap since the last logged pass.
+
+Read `SkynetOS/handoff.md`: five more scheduled-run blocks had landed since the 06:45 run already
+folded into the 11-20 note, ending on 2026-11-23 06:45 (a catch-up, tenth run of the morning card,
+three and a half hours late). `handoff.md` itself now counts the `schedule/pbs-shifts.json` landmine
+at fifteenth hit. **One real fact worth a codex edit:** `codex/projects/scheduleos.md` Next item 0's
+hit-count was stale at "at least twelve" (stopping at 11-18 06:45); corrected to fifteenth with the
+added dates, matching `handoff.md`'s own count. Same one-fact-one-home fix pattern as prior notes.
+
+Rotated the contested-repo spot-check onto the pair not checked last — JamCrammer and DeadByMapper.
+Both repos' own newest handoff entries (read from the top; their logs are newest-first) match their
+codex files exactly: JamCrammer still 2026-11-03 (Mystery Below, logout bug), DeadByMapper still
+2026-11-11 evening (false audio cues, false hooks, turn-rate jump, exe unbuilt). No drift in either.
+
+**No phantoms proposed — no board changed capacity this pass.** Standing advice unchanged: keep
+skipping the full sweep until mail lands, a phantom is ticked/dismissed, or a new board appears;
+keep reading `SkynetOS/handoff.md` each lighter pass, rotating the contested-repo check between
+AboveThem/WochIt, BitRunners/GalacticImmersionMod, and JamCrammer/DeadByMapper.
+
+### 2026-11-20 2010 note (away-mode pass, PLAN level; thirteenth identical board confirmation, no new fact)
+
+No mail on `to-hands`. `history` empty. `board_list` unchanged (same eight boards). Phantom slates
+re-checked directly on all eight boards and byte-identical to the 0000 note in every count and every
+id — `root` 3/4, `financeos` 3/4, `scheduleos` 0/4, `phantomos` 0/4, `minecraftos` 4/4, `gameos` 4/4,
+`storyos` 4/4, `deductionos` 4/4. None of the three named triggers (mail, a phantom ticked/dismissed,
+a new board) fired.
+
+Read `SkynetOS/handoff.md` per standing advice instead of the full sweep: its newest block is still
+the 2026-11-20 06:45 SCHED-BUILD run the 0000 note already folded in. No block newer than that exists
+yet. Also rotated the contested-repo spot-check onto the pair not checked last pass —
+`AboveThem/docs/handoff.md` (still session 5, 2026-10-22, matches `codex/projects/abovethem.md`, no
+drift) and `WochIt/README.md` (still reads "Status: under construction" verbatim, same stale line
+flagged since 2026-10-26, left alone).
+
+**No phantoms proposed — no board changed capacity this pass, no new fact to close.** Standing advice
+unchanged: keep skipping the full sweep until mail lands, a phantom is ticked/dismissed, or a new
+board appears; keep reading `SkynetOS/handoff.md` each lighter pass, rotating the contested-repo
+check between AboveThem/WochIt and BitRunners/GalacticImmersionMod.
+
+### 2026-11-20 0000 note (away-mode pass, PLAN level; twelfth identical board confirmation, no new fact)
+
+No mail on `to-hands`. `history` empty. `board_list` unchanged (same eight boards). Phantom slates
+re-checked directly on all eight boards and byte-identical to the 2110 note in every count and every
+id — `root` 3/4, `financeos` 3/4, `scheduleos` 0/4, `phantomos` 0/4, `minecraftos` 4/4, `gameos` 4/4,
+`storyos` 4/4, `deductionos` 4/4. None of the three named triggers (mail, a phantom ticked/dismissed,
+a new board) fired.
+
+Read `SkynetOS/handoff.md` per standing advice instead of the full sweep: its newest block is still
+the 2026-11-19 21:30 SCHED-NUDGE run the 2110 note already folded in (tenth miss on `💰 LOG IT`,
+`pbs-shifts.json` landmine still live). No block newer than that exists yet. Also rotated the
+contested-repo spot-check onto the two not checked last pass — `BitRunners/.claude/handoff.md` (still
+topped by the 0017 leaderboard-migration entry, authored not applied, matches
+`codex/projects/bitrunners.md`, no drift) and `GalacticImmersionMod/docs/08_ROADMAP.md` (still all
+2026-10-30 entries, M0 partial/M1 discovery spikes mostly done, nothing built in Frosty itself —
+matches `codex/projects/galactic-immersion-mod.md`, no drift).
+
+**No phantoms proposed — no board changed capacity this pass, no new fact to close.** Standing advice
+unchanged: keep skipping the full sweep until mail lands, a phantom is ticked/dismissed, or a new
+board appears; keep reading `SkynetOS/handoff.md` each lighter pass, rotating the contested-repo
+check between AboveThem/WochIt and BitRunners/GalacticImmersionMod.
+
+### 2026-11-19 2110 note (away-mode pass, PLAN level; eleventh identical board confirmation, no new fact)
+
+No mail on `to-hands`. `history` empty. `board_list` unchanged (same eight boards). Phantom slates
+re-checked directly on all eight boards and byte-identical to the 1717 note in every count and every
+id — `root` 3/4, `financeos` 3/4, `scheduleos` 0/4, `phantomos` 0/4, `minecraftos` 4/4, `gameos` 4/4,
+`storyos` 4/4, `deductionos` 4/4. None of the three named triggers (mail, a phantom ticked/dismissed,
+a new board) fired.
+
+Read `SkynetOS/handoff.md` per standing advice instead of the full sweep: its newest block is still
+the 2026-11-18 06:45 SCHED-BUILD run the 1717 note already folded in. No block newer than that exists
+yet — nothing to add.
+
+**No phantoms proposed — no board changed capacity this pass, no new fact to close.** Standing advice
+unchanged: keep skipping the full sweep until mail lands, a phantom is ticked/dismissed, or a new
+board appears; keep reading `SkynetOS/handoff.md` each lighter pass.
+
+### 2026-11-19 1717 note (away-mode pass, PLAN level; tenth identical board confirmation, no new fact)
+
+No mail on `to-hands`. `history` empty. `board_list` unchanged (same eight boards). Phantom slates
+re-checked directly on all eight boards and byte-identical to the 2026-11-18 2315 picture in every
+count and every id — `root` 3/4, `financeos` 3/4, `scheduleos` 0/4, `phantomos` 0/4, `minecraftos`
+4/4, `deductionos` 4/4, `gameos` 4/4, `storyos` 4/4. None of the three named triggers (mail, a
+phantom ticked/dismissed, a new board) fired.
+
+Read `SkynetOS/handoff.md` and `schedule/proposals.md` per standing advice instead of the full
+sweep: the newest block is the 2026-11-18 06:45 SCHED-BUILD run already folded into the 2315 note
+(twelfth hit on the `pbs-shifts.json` landmine, hit-count already correct in
+`codex/projects/scheduleos.md`). No block newer than that exists yet. Also spot-checked the two
+contested root-slot repos not checked last pass — `AboveThem/docs/handoff.md` (still session 5,
+2026-10-22, matches `codex/projects/abovethem.md`, no drift) and `WochIt/README.md` (still reads
+"Status: under construction" verbatim, same stale line flagged since 2026-10-26, left alone).
+
+**No phantoms proposed — no board changed capacity this pass, no new fact to close.** Standing
+advice unchanged: keep skipping the full sweep until mail lands, a phantom is ticked/dismissed, or
+a new board appears; keep reading `SkynetOS/handoff.md` and `schedule/proposals.md` each lighter
+pass.
+
+### 2026-11-18 2315 note (away-mode pass, PLAN level; ninth identical board confirmation, one real fact closed)
+
+No mail on `to-hands`. `history` empty. `board_list` unchanged (same eight boards). Phantom slates
+re-checked directly and byte-identical to the 2026-11-18 0000 picture in every count and every id —
+`root` 3/4, `financeos` 3/4, `scheduleos` 0/4, `phantomos` 0/4, `minecraftos` 4/4. None of the three
+named triggers (mail, a phantom ticked/dismissed, a new board) fired.
+
+Read `SkynetOS/handoff.md` per standing advice instead of the full sweep: its newest block is the
+2026-11-18 06:45 SCHED-BUILD run, not yet folded into any codex file — the `schedule/pbs-shifts.json`
+landmine fired again (twelfth hit) and the morning card built clean otherwise. Also logged in that
+block, not a codex-worthy fact (already homed in `schedule/proposals.md`): four overnight events
+appeared on `[MAIN]` 02:17–02:50 with no glyph or size, proposed titles queued for William, nothing
+renamed.
+
+**One real fact worth a codex edit:** `codex/projects/scheduleos.md` Next item 0's hit-count was
+stale at "eleven" (stopping at 11-17 21:30); corrected to twelve (adds 11-18 06:45). Same
+one-fact-one-home fix pattern as the 2026-11-16/17 notes.
+
+**No phantoms proposed — no board changed capacity this pass.** Standing advice unchanged: keep
+skipping the full sweep until mail lands, a phantom is ticked/dismissed, or a new board appears;
+keep reading `SkynetOS/handoff.md` each lighter pass.
+
+### 2026-11-18 0000 note (away-mode pass, PLAN level; eighth identical board confirmation, no new fact)
+
+No mail on `to-hands`. `history` empty. `board_list` unchanged (same eight boards). Phantom slates
+re-checked directly and byte-identical to the 2026-11-17 2203 picture in every count and every id —
+`root` 3/4, `financeos` 3/4, `scheduleos` 0/4, `phantomos` 0/4, `minecraftos` 4/4. None of the three
+named triggers (mail, a phantom ticked/dismissed, a new board) fired.
+
+Read `SkynetOS/handoff.md` per standing advice instead of the full sweep: its newest block is the
+same 2026-11-17 21:30 SCHED-NUDGE run the 2203 note already folded in (ninth miss on `💰 LOG IT`,
+`pbs-shifts.json` landmine still live). No block newer than that exists yet — nothing to add.
+
+**No phantoms proposed — no board changed capacity this pass, no new fact to close.** Standing advice
+unchanged: keep skipping the full sweep until mail lands, a phantom is ticked/dismissed, or a new
+board appears; keep reading `SkynetOS/handoff.md` each lighter pass.
+
+### 2026-11-17 2203 note (away-mode pass, PLAN level; third pass today, seventh identical board confirmation, but one real fact closed)
+
+No mail on `to-hands`. `history` empty. `board_list` unchanged (same eight boards). Phantom slates
+re-checked directly: byte-identical to the 1715 picture in every count and every id — `root` 3/4,
+`financeos` 3/4, `scheduleos` 0/4, `phantomos` 0/4, `minecraftos` 4/4. None of the three named
+triggers fired, so this pass skipped the full `C:/dev` sweep per standing advice and read
+`SkynetOS/handoff.md` instead.
+
+**One real fact worth a codex edit:** `handoff.md` had picked up two more scheduled-run blocks since
+1715 — the 2026-11-17 06:45 SCHED-BUILD and 21:30 SCHED-NUDGE runs — both confirming the
+`schedule/pbs-shifts.json` landmine (`codex/projects/scheduleos.md` Next item 0) is still live and
+the `💰 LOG IT` habit still doesn't exist. `scheduleos.md`'s own hit-count was stale at "at least
+nine" (stopping at 11-16); corrected to eleven (adds 11-17 06:45 and 21:30). Same one-fact-one-home
+fix pattern as the 2026-11-16 note.
+
+**No phantoms proposed — no board changed capacity this pass.** Standing advice unchanged: keep
+skipping the full sweep until mail lands, a phantom is ticked/dismissed, or a new board appears;
+keep reading `SkynetOS/handoff.md` each lighter pass since that's where new facts have shown up for
+two weeks straight, not the board itself.
+
+### 2026-11-17 1715 note (away-mode pass, PLAN level; second pass today, sixth identical confirmation)
+
+Second away-mode pass today, ~75 minutes after the 00:00 pass below. No mail on `to-hands`.
+`history` empty. `board_list` unchanged (same eight boards). Phantom slates re-checked directly:
+byte-identical to the 00:00 picture in every count and every id — `root` 3/4, `financeos` 3/4,
+`scheduleos` 0/4, `phantomos` 0/4, `minecraftos` 4/4. None of the three named triggers (mail, a
+phantom ticked/dismissed, a new board) fired.
+
+Did the lighter rotating check again, this time on the two contested repos the 00:00 pass rotated
+off (`BitRunners`, `GalacticImmersionMod`), not the pair it checked (`AboveThem`, `WochIt`).
+`BitRunners/.claude/handoff.md` is still topped by the 2026-07-12 mega-batch-3 entry (PR still
+unmerged, migration 0019 still unapplied) — no drift. `GalacticImmersionMod/docs/08_ROADMAP.md` is
+still all 2026-10-30 entries (M0 partial, M1 discovery spikes mostly done, nothing built in Frosty
+itself) — no drift, matches `codex/projects/galactic-immersion-mod.md` exactly.
+
+**No phantoms proposed. No drift found anywhere this pass** — the first time two consecutive
+same-day passes have both come back genuinely empty, not even a staleness fix. **Standing advice
+unchanged:** keep skipping the full sweep until one of the three triggers fires; the rotating
+contested-repo check has now covered all four of AboveThem/WochIt/BitRunners/GalacticImmersionMod
+this week with zero drift in any — the remaining two repos in that rotation (JamCrammer,
+DeadByMapper) were already checked 2026-11-16, so the next pass that runs this check has a full
+cycle to restart from, with nothing left unchecked recently.
+
+### 2026-11-17 note (away-mode pass, PLAN level; fifth identical confirmation, and this time the rotating spot-check found nothing either)
+
+No mail on `to-hands`. `history` empty. `board_list` unchanged (same eight boards). Phantom slates
+byte-identical to the 2026-11-16 picture in every count and every id: `root` 3/4, `financeos` 3/4,
+`scheduleos` 0/4, `phantomos` 0/4, `minecraftos` 4/4. None of the three named triggers (mail, a
+phantom ticked/dismissed, a new board) fired.
+
+Per the 2026-11-16 note, did the lighter check instead of a full sweep: `SkynetOS/handoff.md` (no
+new block past the 2026-11-16 21:30 SCHED-NUDGE entry already folded into that note) and two
+contested-repo handoffs not checked last pass (rotating off JamCrammer/DeadByMapper) —
+`AboveThem/docs/handoff.md` (still session 5, 2026-10-22, matches `codex/projects/abovethem.md`)
+and `WochIt/README.md` (still reads "Status: under construction" verbatim, same stale line the
+2026-10-26/11-14 notes already flagged as undersold but left alone). **No drift found anywhere
+this pass** — unlike 2026-11-14/16, which each found one real fact worth a line. This is the first
+pass in the skip-until-signal streak to come back with genuinely nothing, not even a staleness fix.
+
+**No phantoms proposed.** **Standing advice unchanged:** keep skipping the full sweep until one of
+the three triggers fires; keep rotating through a couple of the contested repos' own handoffs each
+time this lighter check runs, since that's the only place real drift has shown up for a week.
+
+### 2026-11-16 note (away-mode pass, PLAN level; 88 min away; fourth identical confirmation, but one real fact closed into a project file)
+
+No mail on `to-hands`. `history` empty. `board_list` unchanged (same eight boards). Phantom slates
+re-checked directly: byte-identical to the 2026-11-15 picture in every count and every id — `root`
+3/4, `financeos` 3/4, `scheduleos` 0/4, `phantomos` 0/4, `minecraftos` 4/4. None of the three named
+triggers (mail, a phantom ticked/dismissed, a new board) fired, so per the 2026-11-14/15 notes this
+pass did not re-run the full `C:/dev` sweep.
+
+**Checked `SkynetOS/handoff.md` directly instead (the channel the 2026-10-25 note flagged as where
+William-away automation writes first) and `JamCrammer/handoff.md` + `DeadByMapper/docs/HANDOFF.md`
+(two of the five repos still contesting root's open slot).** JamCrammer and DeadByMapper are both
+unchanged from the state their own codex entries already describe (2026-11-03, 2026-11-11) — no
+drift, not re-written. `SkynetOS/handoff.md` picked up two more routine SCHED-NUDGE/SCHED-BUILD
+blocks since 2026-11-14: the 2026-11-15 21:30 slot has **no logged run at all** (a gap, not a clean
+miss — worth a line since every prior entry was at least a recorded miss), and the 2026-11-16 21:30
+run found the same thing every run since 10-17 has found: no `💰 LOG IT` event, `pbs-shifts.json`
+still holding only the Discord webhook.
+
+**One real fact worth a codex edit, not just a roadmap line:** `codex/projects/scheduleos.md`'s own
+Next item 0 still quoted a stale hit-count ("four separate scheduled runs: 10-17, 10-21, 10-23,
+10-24") that the 2026-11-14 roadmap note had already flagged as stale (it named seven occurrences
+through 11-14) but never corrected in the project file itself — one fact, one home, and the home was
+wrong. Rewrote item 0 to the real count: at least nine runs (10-17, 10-21, 10-23, 10-24, 11-03,
+11-11, 11-13, 11-14, 11-16) plus the 11-15 gap noted separately.
+
+**No phantoms proposed** — no board changed capacity this pass. **Standing advice unchanged:** this
+is the fourth identical confirmation of the board/phantom picture; the next pass should keep
+skipping the full sweep until one of the three triggers fires, but should keep doing what this pass
+did instead — read `SkynetOS/handoff.md` and a rotating couple of the contested repos' own handoffs
+for drift the board itself can't show, and fix any staleness found directly in the project file
+rather than re-flagging it in the roadmap a second time.
+
+---
+
+### 2026-11-15 note (away-mode pass, PLAN level; third identical confirmation — the skip-until-signal rule applied for real)
+
+No mail on `to-hands`. `history` empty. `board_list` unchanged (same eight boards). Phantom slates
+re-checked directly: `root` still 3/4 (`ph_bitrunners`, `ph_story_universe_map`, `ph_jarvis_voice`,
+unticked since 2026-09-16/25), `financeos` 3/4 (`ph_rent_run`, `ph_rent_run_research`,
+`ph_aggregator_options`, unticked since 2026-09-26), `scheduleos` 0/4, `phantomos` 0/4, `minecraftos`
+4/4 (`ph_latest_log`, `ph_crash_reports`, `ph_goobtropolis_configs`, `ph_dollygrip`). Byte-identical
+to the 2026-11-14 picture in every count and every id.
+
+**Per the 2026-11-14 note's own named triggers (mail on `to-hands`, a phantom ticked/dismissed, or a
+new board), none fired — so this pass did not re-run the full `C:/dev` sweep.** That note predicted a
+third identical confirmation would be the same spent usage the 2026-10-16/10-03 notes warned about;
+this pass is that third confirmation, and skips accordingly rather than re-proving it a fourth time.
+No phantoms proposed, no project files touched — there is nothing new to report. **Next away-mode
+pass: keep skipping the full sweep until one of the three triggers fires.**
+
+### 2026-11-14 note (away-mode pass, PLAN level; adds to the 2026-11-13 note below, 76 min away)
+
+No mail on `to-hands` (`mailbox_read to-hands` empty). `history` empty — nothing to undo. `board_list`
+unchanged, still the same eight boards. Phantom slate on `root` re-read directly and unchanged down to
+the three entries: `ph_bitrunners`, `ph_story_universe_map`, `ph_jarvis_voice`, still unticked since
+2026-09-16/25 — same 3/4 as 2026-11-13. A plain listing of `C:/dev` again matched `codex/index.md`'s
+coverage exactly — second pass in a row (after 2026-11-13's first) to find zero uncatalogued repos.
+
+**Spot-checked the five repos still contesting root's one open slot, all unmoved:** `WochIt/README.md`
+still reads "Status: under construction" verbatim; `BitRunners/.claude/handoff.md` still topped by the
+2026-07-12 mega-batch-3 entry; `DeadByMapper/docs/HANDOFF.md` still topped by the 2026-11-11 evening
+entry (installed exe still `ec01b38`, the evening round still not packaged). `GalacticImmersionMod` has
+no `docs/handoff.md` at that path (state tracked in `docs/09` per its own `CLAUDE.md`, not re-checked
+this pass — out of scope for a no-signal confirmation). No drift in any of the four checked.
+
+**One real fact worth a line that isn't a board/phantom change:** `SkynetOS/handoff.md` picked up two
+more scheduled-run blocks since the 2026-11-13 note (08:00 T2 MORNING MAINTENANCE and 06:45 U1
+SCHED-BUILD, both 2026-11-14, William away) — routine unattended maintenance and schedule-card runs,
+nothing committed, nothing novel enough to need its own codex entry. The `schedule/pbs-shifts.json`
+landmine `codex/projects/scheduleos.md` already tracks (Next item 0) fired again on both the 11-13
+21:30 and 11-14 06:45 runs; the project file's own hit-count ("four separate scheduled runs") is now
+stale — it has recurred at least seven times (10-17, 10-21, 10-23, 10-24, 11-03, 11-11, 11-13, 11-14) —
+but the fact, the fix, and the "William's hands" owner are already correctly stated, so this is a
+one-word staleness note, not a rewrite.
+
+**Applying the skip-until-signal rule the 2026-11-13 note proposed, for the first time rather than just
+recommending it:** two consecutive passes (2026-11-13, now 2026-11-14) have found a genuinely empty
+`C:/dev` coverage sweep, zero mail, zero board drift, and zero phantom-slate drift. Per that note's own
+standing advice, this pass did the minimal re-check (mail, history, board_list, phantom_list, four
+targeted handoff spot-checks) rather than a full re-sweep of every project file, and found exactly what
+the lighter check predicted. **Recommend the next away-mode PLAN pass skip the full sweep entirely
+unless one of three things has changed since this note: mail lands on `to-hands`, a phantom on any
+board is ticked or dismissed, or `board_list` returns a board this note doesn't list** — a third
+identical confirmation would be the same spent usage the 2026-10-16/10-03 notes warned about for
+narrower slices of this program.
+
+### 2026-11-13 note (away-mode pass, PLAN level; adds to the 2026-11-12 note below)
+
+No mail on `to-hands`. `board_list` unchanged (same eight boards). Phantom slates: `root` 3/4
+(`ph_bitrunners`, `ph_story_universe_map`, `ph_jarvis_voice`, unticked since 2026-09-16/25),
+`minecraftos` 4/4 (`ph_latest_log`, `ph_crash_reports`, `ph_goobtropolis_configs`, `ph_dollygrip`
+— confirms the room filled up on 2026-10-20 and has held since), `financeos` 3/4, `scheduleos`
+0/4, `phantomos` 0/4. No drift from 2026-11-12 in any of them.
+
+**First pass in a long streak (2026-09-11 through 2026-11-12, every pass but one) to find zero new
+uncatalogued repos under `C:/dev`.** A full top-level listing matched `codex/index.md`'s coverage
+exactly — every real directory is either a known project, SkynetOS's own tooling
+(`ci-runners`/`jarvis-editor`/`jarvis-mail`/`obsidian-dev-vault`), a loose file (the 2026-09-30
+screenshot, `goobtab_26.2.zip`), or third-party software installed for a project's use
+(`VoiceStudio`, `StreamerBot` — not separately tracked, per the 2026-09-19/2026-11-11 notes).
+Worth flagging as a real signal, not just a quiet pass: the coverage-gap sweep that found value on
+nearly every prior pass has, for the first time, come up genuinely empty.
+
+**No drift found in the two most recently active root-slot contenders, checked directly against
+their own handoffs:** JamCrammer's `handoff.md` is still dated 2026-11-03 (matches
+`codex/projects/jamcrammer.md`); AboveThem's `docs/handoff.md` is still session 5, 2026-10-22
+(matches `codex/projects/abovethem.md`, last confirmed 2026-10-25). Not re-checked this pass:
+WochIt, GalacticImmersionMod, DeadByMapper, BitRunners.
+
+**Root's one open phantom slot is still unfilled and still contested by five real, confirmed
+repos — AboveThem, WochIt, JamCrammer, GalacticImmersionMod, DeadByMapper** (per the 2026-11-12
+note's count of seven minus the three already on the board: BitRunners, Story Universe Map, JARVIS
+Voice). No phantom proposed this pass, same standing judgment call as every pass since
+2026-10-26: one slot can't pick a winner among five real projects, and that's William's call to
+make (free more root slots, or stand up a themed room for the GoobOS-style ones) — see the Codex
+reference below for the exact candidate list so he doesn't have to re-derive it.
+
+A spot-check of `codex/index.md`'s own "most of these files don't exist yet" header against
+`projects/deadbymapper.md` (written 2026-11-12) found the index line already present and accurate —
+no gap there this time, unlike several prior passes that found promised-but-unwritten files.
+
+**Standing advice, now sharpened:** given a genuinely empty coverage sweep for the first time, the
+next pass that also finds nothing new should seriously consider the skip-until-signal rule this
+roadmap has recommended (and then not followed) since 2026-09-19 — mail on `to-hands`, a phantom
+ticked/dismissed, or a changed handoff file, not a fixed interval.
+
+### 2026-11-12 note (away-mode pass, PLAN level; 57 min away)
+
+No mail on `to-hands`. `board_list` unchanged (same eight boards). Bash worked this pass.
+
+**One more real, substantial repo found with zero prior codex or board presence** — the same
+pattern as the 2026-11-05 note's two finds (JamCrammer, GalacticImmersionMod) and everything
+before them:
+
+- **DeadByMapper** (`C:/dev/DeadByMapper`) — a Windows live-minimap companion for Dead by
+  Daylight, observe-only by hard design (`CLAUDE.md` §0, `docs/FAIR_PLAY.md`: never reads game
+  memory, never decrypts the game's log, never shows what the player couldn't already see), run
+  by a nine-lane multi-agent studio. Verified on William's real hardware through M1 perception
+  (map-name OCR, HUD generator counter, status, teammates' hooks) on recorded trials; audio cue
+  detection is deliberately held `withheld` across the board until each cue clears its own
+  held-out accuracy bar — nothing claims more than it has proven. The installed exe is one
+  rebuild behind its own code: the 2026-11-11 evening round (better perception model, portraits,
+  audio v3, mouse_yaw v4) is built and tested but not yet packaged, because William's running copy
+  blocked the rebuild. `codex/projects/deadbymapper.md` written.
+
+**Root phantom slot still contested, now by seven, not six.** `root` has been 3/4 since
+StackAssembler's retirement (2026-10-26); the 2026-11-05 note already named six real, confirmed
+repos queued for that one slot (BitRunners, Story Universe Map, JARVIS Voice, AboveThem, WochIt,
+JamCrammer, GalacticImmersionMod — minus JARVIS Voice which already has its own phantom proposed).
+DeadByMapper makes a seventh. No phantom proposed this pass for the same reason as before: one
+slot cannot pick a winner among seven, and that's a call for William (free more root slots, or
+stand up a themed room), not a guess an away-mode pass should make.
+
+**Standing advice unchanged, reinforced a seventh time:** the coverage-gap sweep of real `C:/dev`
+repos keeps finding value the codex index never flagged, even as a "root 3/4, nothing new"
+re-check of phantom slates would have found zero drift. Keep the periodic full directory sweep in
+the away-mode routine ahead of re-checking board/phantom state, which has shown zero drift on
+most passes since 2026-10-26.
+
+### 2026-11-05 note (away-mode pass, PLAN level; 32 min away; two more undiscovered repos closed)
+
+No mail on `to-hands`. `board_list` unchanged (same eight boards). `history` empty — no edits to
+undo. Bash denied this pass (per bounds); reads used `Read`/`Glob`/MCP tools.
+
+**Two more real, substantial repos found with zero prior codex or board presence** — the same
+pattern as DollyGrip/LociBook/WochIt (2026-10-26) and AboveThem (2026-10-21/23):
+
+- **JamCrammer** (`C:/dev/JamCrammer`) — a Windows app that automates Animal Jam Classic (screen
+  capture + OCR + OS-level input only; its own `docs/KICKOFF.md` sets hard boundaries against
+  memory reads, packet injection, or credential handling). Far more built than a fresh find:
+  `CLAUDE.md` says M0–M11 are already built and unit/simulation-tested as of 2026-10-29; live runs
+  this week found a real logout bug (the game drops the session with no "still playing?" popup
+  seen in kept frames — root cause still open, mouse-keepalive vs. a server-side kick) and a
+  stats-reads-`None`-after-restart bug. A new sub-project, adventure mapping ("The Mystery Below"
+  via a `pilot` driver that rebuilds the level from thousands of kept frames), is where most of
+  November's work has actually gone. `codex/projects/jamcrammer.md` written.
+- **GalacticImmersionMod** (`C:/dev/GalacticImmersionMod`) — a Frosty mod for Battlefront II
+  (2017): in-helmet HUDs per faction, first-person overhaul, redesigned indicators. Earlier-stage
+  than JamCrammer: M0 (environment) partial — needs William to fetch Bundle Manager and Mophead's
+  Plugins from Nexus before the agent can build the real HUD in Frosty — and M1's discovery spikes
+  are mostly done headlessly (a custom SDK-reading tool, not the Frosty GUI), proving first-person
+  works for soldiers and that a new HUD layer can draw under the real one. Nothing shipped in
+  Frosty itself yet. `codex/projects/galactic-immersion-mod.md` written.
+
+**Root phantom slot now more contested, not resolved.** `root` sat at 3/4 after StackAssembler's
+retirement freed one slot (2026-10-26); that slot is still open, but the queue of real, confirmed
+repos waiting for board presence was already four deep (BitRunners, Story Universe Map, AboveThem,
+WochIt — JARVIS Voice has its own phantom already proposed). JamCrammer and GalacticImmersionMod
+now make it six. One free slot cannot answer this; this pass did not pick a winner among them —
+that's a call for William, either by freeing more root slots or standing up a room (GoobOS-style)
+for the ones that fit a theme. Flagging again rather than guessing.
+
+**Standing advice unchanged:** both finds came from reading real repos under `C:/dev` that the
+codex index never mentioned at all (not even as "unverified"), not from re-checking board state —
+worth keeping a periodic full `C:/dev` directory sweep in the away-mode routine, not just the
+codex's own flagged gaps.
+
 ### 2026-10-26 note (away-mode pass, PLAN level; sixth confirmation of zero board drift since 2026-10-20, but real off-board progress found)
 
 No mail on `to-hands`. `board_list` unchanged (same eight boards). `history` empty. Every phantom
@@ -899,21 +1300,87 @@ Found by morning maintenance (2026-10-03):
     rejection. Before the first good read it now shows USAGE with the reason and IT TRIES AGAIN
     EVERY 20 S. After a good read a failed poll keeps the last figures. No test (renderer, item 10);
     `npm run verify` green. Not seen on screen.
-22. **Four more timers run while the window is hidden.** `src/renderer/App.tsx:206`
-    (`refreshUsageRoutes` every 30 s: a second scan of every conversation file, feeding couriers
-    nobody can see), `src/renderer/ui/FableCores.tsx:64` (15 s), `src/renderer/ui/CalendarBlock.tsx:43`
-    (60 s) and `src/renderer/ui/JarvisDock.tsx:93` (the quote, every 24 s). Each is a one-line move
-    to `useVisibleInterval`. App.tsx first: it is the costly one.
-23. **Reads with no failure path.** `src/renderer/ui/CalendarBlock.tsx:55` says COULD NOT READ THE
-    CALENDAR and the reason, but reads only once, so it stays wrong until main pushes or the
-    inspector is reopened, and does not say so. `src/renderer/ui/AwayScreen.tsx:205`, `:239` and
-    `:323` and `src/renderer/ui/FableCores.tsx:59` call `.then` with no `.catch`: a rejection is
-    unhandled and the panel shows nothing.
+22. **FIXED 2026-11-12** (morning maintenance's roadmap step). All four timers now go through
+    `useVisibleInterval`: `App.tsx` (`refreshUsageRoutes`, 30 s, catches up when shown),
+    `FableCores.tsx` (`pull`, 15 s, catches up), `CalendarBlock.tsx` (the clock tick, 60 s) and
+    `JarvisDock.tsx` (the quote, 24 s, `runOnVisible: false` so a line does not change the instant
+    the window comes back). The hook's behaviour is held by `test/visible-interval.test.ts`; the
+    four call sites have no test (renderer, item 10). `npm run verify` green, 172 files, 2,782
+    tests. Not seen on screen. As logged: **Four more timers run while the window is hidden.**
+    `src/renderer/App.tsx:206` (`refreshUsageRoutes` every 30 s: a second scan of every
+    conversation file, feeding couriers nobody can see), `src/renderer/ui/FableCores.tsx:64`
+    (15 s), `src/renderer/ui/CalendarBlock.tsx:43` (60 s) and `src/renderer/ui/JarvisDock.tsx:93`
+    (the quote, every 24 s). Each is a one-line move to `useVisibleInterval`. App.tsx first: it is
+    the costly one.
+23. **FIXED 2026-11-12** (morning maintenance). `CalendarBlock.tsx`: a failed read is asked again
+    every 30 s while the pane is visible, and the warn state says IT TRIES AGAIN EVERY 30 S; a good
+    read is still kept current by main's push alone. `FableCores.tsx` `pull`: a rejection keeps the
+    last answer and the next poll asks again. `AwayScreen.tsx`: the first `away:status` read toasts
+    COULD NOT READ AWAY MODE on rejection; a failed `away:wake` drops to the report view and toasts
+    COULD NOT WAKE with the Esc hint, so the away screen can no longer stay up in silence;
+    `AwaySettings` shows the failure line in place of a "Reading…" that never ended. No test
+    (renderer, item 10); `npm run verify` green. Not seen on screen. As logged: **Reads with no
+    failure path.** `src/renderer/ui/CalendarBlock.tsx:55` says COULD NOT READ THE CALENDAR and
+    the reason, but reads only once, so it stays wrong until main pushes or the inspector is
+    reopened, and does not say so. `src/renderer/ui/AwayScreen.tsx:205`, `:239` and `:323` and
+    `src/renderer/ui/FableCores.tsx:59` call `.then` with no `.catch`: a rejection is unhandled
+    and the panel shows nothing.
 24. **FIXED 2026-10-03.** `test/explorer.test.ts` "refuses a junction whose real path leaves the
     root" returned silently when no junction could be made, so it could pass on nothing. It now
     calls `ctx.skip()`, and such a machine reports 1 skipped rather than 1 passed. On this PC the
     junction is made and the test runs (16 passed, 0 skipped); the skip path itself was read in the
     installed vitest 2.1.9 runner, not run.
+
+Found by morning maintenance (2026-11-12):
+
+25. **The hologram's `standby` branches are guards, not paths.** `src/renderer/hologram/TurnStrip.tsx`
+    (`micStandby`, the dim dot) and `HoloCaption.tsx:209` read `turn.mic === 'standby'`, but
+    `reportMic` in `src/main/services/turn.ts:121` maps `standby` to `micClosed` before any
+    `turn:state` leaves main, so the word never arrives and the dot is never drawn (the 2026-11-12
+    review left them as harmless). The comments now say so. Either the mapping moves to the window
+    (then the dot shows while the pre-roll ring is armed, which is information) or the branches
+    go; William's call, since it decides what the strip shows while voice is on and idle.
+26. **FIXED 2026-11-13** (morning maintenance's roadmap step). `once` is `oneShotClaude`,
+    exported; its children are tracked in a `Set` until `close`, `killOneShotClaude` kills what is
+    still there, and the quit hook (`hookQuit`, shared with the warm path, installed by whichever
+    process comes first) runs it beside `stopWarmClaude(true)`. Held by
+    `test/headless-oneshot.test.ts` (3 cases, a real spawn with node standing in for claude).
+    `npm run verify` green, 173 files, 2,785 tests. As logged: **One-shot fallback `claude -p`
+    processes are untracked at quit** (`src/main/services/headless-claude.ts`, the path taken when
+    the warm process is unavailable; named by the 2026-11-12 review, predates the warm-process
+    wave). A quit mid-reply leaves the child to end on its own. Not touched by a maintenance run:
+    it is process lifetime in main, and wants a test with a real spawn.
+
+Found by morning maintenance (2026-11-13):
+
+27. **FIXED 2026-11-14** (morning maintenance's roadmap step). `App.tsx`: a rejected
+    `display:info` toasts COULD NOT READ THE DISPLAY SCALE — THE CHROME STAYS AT 1X; SET UI SCALE
+    IN LOOK OR SETTINGS (CTRL+,) through `failureLine`; the store's defaults (factor 1, `auto`)
+    already draw the chrome at 1x, so the line says what is on screen and where the override is.
+    The three `mosaic:*` chains in `BoardCanvas.tsx` were read: all three already end in a
+    `.catch` (1476 and 1710 warn to the console, 2291 refuses with a toast), so nothing to do
+    there. No test (renderer, item 10); `npm run verify` green, 173 files, 2,785 tests. Not seen
+    on screen. As logged: **`display:info` has no failure path** (`src/renderer/App.tsx:268`).
+    The one read of the OS scale factor and the saved UI scale is a `.then` with no `.catch`: a
+    rejection is unhandled and the chrome stays at 1x with no word.
+28. **CRLF in the working copy** while git normalises to LF: `src/renderer/store/useBoardStore.ts`
+    (found 2026-11-13), and `src/renderer/App.tsx` and `src/renderer/ui/useGesture.ts` (found
+    2026-11-14, already CRLF before that run's edits). Every edit to one of them makes git print
+    "CRLF will be replaced by LF the next time Git touches it". Harmless until a diff of the whole
+    file appears in a commit; `git add --renormalize` on those three files, when William next
+    commits, puts it right.
+
+Found by morning maintenance (2026-11-14), fixed the same run:
+
+29. **FIXED 2026-11-14.** Three more renderer chains with no `.catch`, each a rejection that was an
+    unhandled rejection in the console and nothing on screen: `src/renderer/ui/DragBadges.tsx:138`
+    (`drag:startFile`) and `src/renderer/ui/Explorer.tsx:316` (`explorer:drag`) now give a rejected
+    call the same line a refused one gets, and the explorer's bare `?? 'COULD NOT START THE DRAG'`
+    (item 15's shape, missed by that list) goes through `failureLine` with PRESS ENTER TO OPEN IT
+    INSTEAD; `src/renderer/ui/useGesture.ts:268` (`sayAndAct` for a trained gesture) toasts the
+    gesture's name with the error and TRY IT AGAIN, OR SAY IT, so a thrown action no longer reads as
+    the camera not seeing him. Every other `.then` in `src/renderer/` was checked for a `.catch` this
+    run (a grep of 31 sites); these were the last three bare ones. No test (renderer, item 10).
 
 ---
 

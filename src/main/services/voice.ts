@@ -25,15 +25,23 @@ import {
   CONTINUATION_REOPEN_MS,
   DEFAULT_ENDPOINT,
   SENTENCE_MAX_MS,
+  afterWakePhrase,
+  trimWavStart,
+  clampPreRollMs,
+  cutOffSign,
   encodeWav,
   endsInConnective,
   joinContinuation,
-  listenTimeoutMs
+  listenTimeoutMs,
+  preRollFor
 } from '@shared/voice-capture.js';
+import { asrStreamUrl, stablePartial, voiceAsrSettings } from '@shared/asr.js';
 import type { MicKind } from '@shared/turn.js';
 import { getSettings, setVoiceEnabled as saveVoiceEnabled } from './settings.js';
 import { allowMicrophoneOnly } from './permissions.js';
-import { dispatch as turnDispatch, onTurn, sentence as turnSentence, turnState } from './turn.js';
+import { dispatch as turnDispatch, onTurn, reportMic, sentence as turnSentence, speechQuietMs, turnState } from './turn.js';
+import { firstHeard, openAsrStream, warmAsrStream, type AsrStream } from './asr-stream.js';
+import { prewarmAllClaude, stopWarmClaude } from './headless-claude.js';
 
 /**
  * Voice control: the wake phrase, the microphone, and the speech engine — all on this machine.
@@ -62,10 +70,16 @@ import { dispatch as turnDispatch, onTurn, sentence as turnSentence, turnState }
  *
  * ── The guarantees, and where each is kept ───────────────────────────────────────────────────
  *
- *   - Nothing is transcribed before the wake phrase: only the closed grammar is listening.
- *   - Nothing is heard after the sentence: the capture window stops the stream when it ends.
- *   - Audio never leaves the machine: whisper-server binds 127.0.0.1 (checked in its own log) and the
- *     capture window's CSP allows no network at all.
+ *   - Nothing is transcribed before the wake phrase: only the closed grammar is listening. Since
+ *     2026-11-11 (William's ask; `voice.preRollMs`, 0 turns it off) the capture window keeps the last
+ *     3 s in memory while voice is on, so a sentence begun before its capture opened is heard whole;
+ *     the ring is sent nowhere until a wake phrase fires, and everything the recogniser writes
+ *     before that phrase is cut (`afterWakePhrase`).
+ *   - Nothing is heard after the sentence: the capture ends when the endpointer says so, and nothing
+ *     after it reaches a recogniser. (With the ring, the tracks themselves stay open for it.)
+ *   - Audio never leaves the machine: whisper-server binds 127.0.0.1 (checked in its own log), the
+ *     capture window's CSP allows no network at all, and the streaming backend (`voice.asr`) talks
+ *     only to VoiceStudio on 127.0.0.1 (`asrStreamUrl` refuses any other host).
  *   - No audio is written to disk. The sentence exists in memory between the window and the server.
  *   - Turning voice off stops every process — this switch is the hard mute, not a flag that is ignored.
  *   - Voice cannot approve a deletion (actOnIntent.ts), and no agent or phone can turn it on
@@ -121,6 +135,26 @@ let captureDetail: string | undefined;
 let continuationCapture = false;
 let continued = false;
 let carried = '';
+/*
+ * Each `voice:listen` is numbered, so a chunk, a stop or a stream's final from an earlier capture
+ * cannot land in a later one. The streaming backend's session for the capture in progress, and the
+ * pre-roll it was asked to start with (docs/07 § Voice): how much, and why it was less.
+ */
+let listenSeq = 0;
+let listenId = 0;
+let asr: AsrStream | null = null;
+let asrShown = '';
+let asrStopSent = false;
+let preRollAsked = 0;
+let preRollWhy = '';
+
+/** The streaming session, closed. Its summary (and VoiceStudio's refinement) is never waited for. */
+function dropAsr(): void {
+  if (asr) asr.close();
+  asr = null;
+  asrShown = '';
+  asrStopSent = false;
+}
 
 function resetCarry(): void {
   continuationCapture = false;
@@ -197,6 +231,9 @@ export function setVoiceEnabled(on: boolean): VoiceStatus {
     publish({ phase: 'unavailable', error: written.error ?? 'COULD NOT SAVE THE SETTING' });
     return voiceStatus();
   }
+  // The headless claude processes are kept warm only while he can talk to them (headless-claude.ts).
+  if (on) prewarmAllClaude();
+  else stopWarmClaude();
   if (!on) {
     stop();
     publish({ phase: 'off', error: undefined });
@@ -208,7 +245,10 @@ export function setVoiceEnabled(on: boolean): VoiceStatus {
 
 /** At launch: voice comes back on only if it was on when the app closed. */
 export function restoreVoice(): void {
-  if (getSettings().voice.enabled) void start();
+  if (!getSettings().voice.enabled) return;
+  void start();
+  // Voice back on at launch: the planner and conversation processes start now (2026-11-11), as on a switch-on.
+  prewarmAllClaude();
 }
 
 export function stopVoice(): void {
@@ -221,6 +261,7 @@ function stop(): void {
   followUpCapture = false;
   lastCaptureWasSilence = false;
   resetCarry();
+  dropAsr();
   captureKind = null;
   // The capture window is destroyed below and can no longer say its tracks stopped.
   if (turnState().mic !== 'closed') turnDispatch({ type: 'nothingHeard' });
@@ -294,9 +335,25 @@ async function start(): Promise<void> {
   await warmUp(voice.port);
   if (run !== mine) return;
 
-  // ── 3. the capture window, ready before it is needed; then the wake phrase ─────────────────
+  // ── 3. the capture window, ready before it is needed (its pre-roll ring starts with it); then
+  //       the wake phrase ─────────────────────────────────────────────────────────────────────
   ensureWindow();
   startWake(mine);
+
+  // ── 4. the streaming recogniser, when it is the backend: its model loaded before it is needed ─
+  const asrSettings = voiceAsrSettings(voice.asr);
+  if (asrSettings.backend === 'voicestudio') {
+    const target = asrStreamUrl(asrSettings);
+    if (!target.ok) console.warn(`[voice] VoiceStudio ASR refused: ${target.error}; whisper hears every sentence`);
+    else {
+      void warmAsrStream(target.url).then((warm) => {
+        if (run !== mine) return;
+        console.log(warm.ok
+          ? `[voice] VoiceStudio ASR ready (${asrSettings.model}) in ${warm.ms} ms`
+          : `[voice] VoiceStudio ASR not ready (${warm.error}); each sentence will try it, and whisper hears it if it still cannot`);
+      });
+    }
+  }
 }
 
 async function waitForServer(port: number, cancelled: () => boolean): Promise<boolean> {
@@ -399,17 +456,27 @@ function startWake(mine: number): void {
         launch('powershell.exe');
         return;
       }
-      if (run === mine) publish({ phase: 'unavailable', error: `THE WAKE PHRASE WOULD NOT START — ${err.message}` });
+      if (run === mine) { publish({ phase: 'unavailable', error: `THE WAKE PHRASE WOULD NOT START — ${err.message}` }); dropRing(); }
     });
     child.on('exit', (code) => {
       if (wake !== child) return;
       wake = null;
       if (run === mine && code !== 0) {
         publish({ phase: 'unavailable', error: 'THE WAKE PHRASE STOPPED — check Windows has a default microphone' });
+        dropRing();
       }
     });
   };
   launch('pwsh');
+}
+
+/**
+ * The pre-roll ring is let go when voice is UNAVAILABLE (review, 2026-11-12): before the ring, an
+ * unavailable voice held no open track, and a ring with no light on it must not outlive that rule.
+ * Voice ON again (`setVoiceEnabled`) asks for it afresh.
+ */
+function dropRing(): void {
+  if (win && !win.isDestroyed()) win.webContents.send('voice:listen', { captureLabel: getSettings().voice.captureLabel, standby: true, preRollMs: 0 });
 }
 
 function onWakeLine(raw: string, mine: number): void {
@@ -421,6 +488,7 @@ function onWakeLine(raw: string, mine: number): void {
   }
   if (line.type === 'fatal') {
     publish({ phase: 'unavailable', error: line.message });
+    dropRing();
     return;
   }
   if (line.type !== 'wake') return;
@@ -453,9 +521,19 @@ function openMicrophone(mine: number, confidence: number, phrase: string, reques
   publish({ phase: 'listening' });
   if (!request.continuation) handlers?.onWake({ confidence, phrase });
 
+  // The pre-roll this capture may start with: none for a follow-up, none over JARVIS's own line.
+  const id = ++listenSeq;
+  listenId = id;
+  const pre = preRollFor(request.continuation ? 'continuation' : request.followUp ? 'followUp' : 'wake', clampPreRollMs(getSettings().voice.preRollMs), speechQuietMs());
+  preRollAsked = pre.ms;
+  preRollWhy = pre.why;
+  dropAsr();
+  const streaming = openSentenceStream(id);
+  const message: VoiceListen = { ...request, id, ...(pre.ms > 0 ? { preRollMs: pre.ms } : {}), ...(streaming ? { stream: true } : {}) };
+
   const target = ensureWindow();
   const send = (): void => {
-    if (run === mine && !target.isDestroyed()) target.webContents.send('voice:listen', request);
+    if (run === mine && !target.isDestroyed()) target.webContents.send('voice:listen', message);
   };
   if (target.webContents.isLoading()) target.webContents.once('did-finish-load', send);
   else send();
@@ -466,22 +544,65 @@ function openMicrophone(mine: number, confidence: number, phrase: string, reques
 
 /**
  * The capture window's tracks (`voice:mic`, CAPTURE WINDOW ONLY): open, speech begun, closed.
- * Accepted only while a capture is actually open, like the levels. This, not `voice:listen` being
- * sent, is what turns the LISTENING light on and off (docs/11 § One turn at a time).
+ * Accepted only while a capture is actually open, like the levels; `standby` (the pre-roll ring)
+ * whenever voice is on, and it lights nothing. This, not `voice:listen` being sent, is what turns
+ * the LISTENING light on and off (docs/11 § One turn at a time).
  */
 export function voiceMic(state: VoiceMicState): { ok: boolean } {
-  if (!busy && !pendingRecord) return { ok: false };
   const phase = state?.phase;
-  if (phase === 'open') {
-    turnDispatch({ type: 'micOpened', kind: captureKind ?? 'press', ...(continuationCapture ? { continuation: true } : {}), ...(captureDetail ? { detail: captureDetail } : {}) });
-  } else if (phase === 'speech') {
-    turnDispatch({ type: 'speechStarted' });
-  } else if (phase === 'closed') {
-    turnDispatch({ type: 'micClosed' });
-  } else {
-    return { ok: false };
+  // The pre-roll ring's tracks (docs/07 § Voice): open the whole time voice is on, and shown as a
+  // closed microphone, because no sentence is being heard (`reportMic`, services/turn.ts).
+  if (phase === 'standby') return { ok: Boolean(win) && status.phase !== 'off' && reportMic('standby') };
+  if (!busy && !pendingRecord) return { ok: false };
+  return {
+    ok: reportMic(phase, { kind: captureKind ?? 'press', ...(continuationCapture ? { continuation: true } : {}), ...(captureDetail ? { detail: captureDetail } : {}) })
+  };
+}
+
+/**
+ * The streaming recogniser for capture `id`, when it is the backend (packages/shared/asr.ts).
+ * Opened now, so the connection and the model check are paid while he speaks. False means whisper.
+ */
+function openSentenceStream(id: number): boolean {
+  const settings = voiceAsrSettings(getSettings().voice.asr);
+  if (settings.backend !== 'voicestudio') return false;
+  const target = asrStreamUrl(settings);
+  if (!target.ok) {
+    console.warn(`[voice] VoiceStudio ASR refused: ${target.error}; whisper hears this sentence`);
+    return false;
   }
-  return { ok: true };
+  asr = openAsrStream(target.url, {
+    onPartial: (text) => asrPartial(id, text),
+    onFinal: (text) => asrFinal(id, text),
+    onFail: (reason) => {
+      if (id === listenId) console.log(`[voice] VoiceStudio ASR failed (${reason}); whisper hears this sentence`);
+    }
+  });
+  return true;
+}
+
+/** The words so far, without the wake phrase the pre-roll caught: what LISTENING shows as he speaks. */
+function heardSoFar(text: string): string {
+  return preRollAsked > 0 && !continuationCapture ? afterWakePhrase(text, getSettings().voice.phrases) : text;
+}
+
+function asrPartial(id: number, text: string): void {
+  if (id !== listenId || !busy || turnState().phase !== 'listening') return;
+  const next = stablePartial(asrShown, heardSoFar(text));
+  if (!next || next === asrShown) return;
+  asrShown = next;
+  turnDispatch({ type: 'partialTranscript', text: continuationCapture ? joinContinuation(carried, next) : next });
+}
+
+/**
+ * VoiceStudio committed an utterance while the capture window is still listening. Whichever ends
+ * the sentence first ends it: the window is told to stop, and its end brings the WAV whisper would
+ * need if the stream had failed. A final that is only the wake phrase ends nothing.
+ */
+function asrFinal(id: number, text: string): void {
+  if (id !== listenId || !busy || asrStopSent || !heardSoFar(text)) return;
+  asrStopSent = true;
+  if (win && !win.isDestroyed()) win.webContents.send('voice:listen', { captureLabel: getSettings().voice.captureLabel, id, stop: true });
 }
 
 /** Was a sentence heard within the last `ms`? services/speech.ts asks before a follow-up. */
@@ -578,12 +699,22 @@ export function voiceLevels(levels: AudioLevels): { ok: boolean } {
 
 /** A sentence, or the reason there is none, from the capture window. */
 export async function voiceCaptured(capture: VoiceCapture): Promise<{ ok: boolean }> {
+  // A piece of the sentence for the streaming recogniser (`stream` on the listen): forwarded as it
+  // is, to 127.0.0.1, and kept nowhere. Synchronous, so the pieces reach the socket in order.
+  if (capture && capture.chunk !== undefined) {
+    const piece = capture.chunk;
+    if (!busy || !asr || capture.listen !== listenId || !piece || !ArrayBuffer.isView(piece) || piece.byteLength > MAX_WAV_BYTES) return { ok: false };
+    asr.send(new Uint8Array(piece.buffer, piece.byteOffset, piece.byteLength));
+    return { ok: true };
+  }
   const mine = run;
   if (pendingRecord) {
     pendingRecord.resolve(capture);
     return { ok: true };
   }
   if (!busy) return { ok: false };
+  // The end of an earlier listen (a stop that crossed it) is not this capture's.
+  if (capture?.listen !== undefined && capture.listen !== listenId) return { ok: false };
   if (listenTimer) {
     clearTimeout(listenTimer);
     listenTimer = null;
@@ -592,9 +723,34 @@ export async function voiceCaptured(capture: VoiceCapture): Promise<{ ok: boolea
   // The tracks are stopped before a capture is delivered; should `voice:mic` not have said so, this does.
   closeMicInTurn();
   if (capture?.device) publish({ device: String(capture.device).slice(0, 120) });
+  // The stream belongs to this capture alone from here on: a wake that opens the next one starts its own.
+  const stream = asr;
+  const serverEnded = asrStopSent;
+  asr = null;
+  asrShown = '';
+  asrStopSent = false;
+  let included = Math.max(0, Math.round(Number(capture?.preRollMs) || 0));
 
   const raw = capture?.wav;
   const wav = raw && ArrayBuffer.isView(raw) ? new Uint8Array(raw.buffer, raw.byteOffset, raw.byteLength) : null;
+  if (!wav && stream) {
+    // VoiceStudio heard words the endpointer had not yet called a sentence when it ended it: its
+    // text stands. Otherwise nothing was said, and the stream is simply closed.
+    const early = transcriptOf({ text: stream.text() });
+    stream.close();
+    if (early && capture?.reason !== 'error') {
+      if (wakeNotFound(early, included)) {
+        // docs/07: nothing from before the wake phrase is shown or acted on. With no WAV to hear
+        // again without the ring, the words are dropped (review, 2026-11-12).
+        console.log('[voice] VoiceStudio\'s early text held no wake phrase after a pre-roll; dropped rather than shown');
+      } else {
+        publish({ phase: 'thinking' });
+        console.log('[voice] VoiceStudio ended the sentence before the endpointer heard it begin');
+        settleHeard(shapeHeard(early, included), closedAt, mine);
+        return { ok: true };
+      }
+    }
+  }
   if (!wav) {
     if (continuationCapture && capture?.reason !== 'error') {
       // He did not go on within the extension: the first half is the sentence.
@@ -617,26 +773,101 @@ export async function voiceCaptured(capture: VoiceCapture): Promise<{ ok: boolea
     return { ok: true };
   }
   if (wav.byteLength > MAX_WAV_BYTES || wav.byteLength < 44 || String.fromCharCode(wav[0]!, wav[1]!, wav[2]!, wav[3]!) !== 'RIFF') {
+    stream?.close();
     finish(continuationCapture ? carried : '', mine, continuationCapture ? undefined : 'THAT WAS NOT A SENTENCE');
     return { ok: false };
   }
 
   publish({ phase: 'thinking' });
   try {
-    const text = await transcribe(wav, getSettings().voice.port);
-    if (run !== mine) return { ok: true };
-    if (continuationCapture) {
-      finish(joinContinuation(carried, text), mine);
-    } else if (!continued && text && endsInConnective(text) && Date.now() - closedAt <= CONTINUATION_REOPEN_MS) {
-      continueSentence(text, wav.byteLength, mine);
-    } else {
-      if (text && endsInConnective(text) && !continued) console.log(`[voice] "${text}" ends on a connective, but the transcript took ${Date.now() - closedAt} ms (over ${CONTINUATION_REOPEN_MS}); not continued`);
-      finish(text, mine);
+    let heard = await hear(wav, stream, closedAt, serverEnded);
+    if (wakeNotFound(heard, included)) {
+      /*
+       * The ring was included but the transcript holds no wake phrase (a false wake while he was
+       * talking, or the recogniser spelt the phrase another way), so what came before the wake
+       * cannot be told from the sentence. docs/07: it is never shown or acted on. Whisper hears the
+       * capture again without the ring (review, 2026-11-12); the sentence may lose its first word,
+       * which is what the capture always lost before the ring existed.
+       */
+      console.log(`[voice] "${heard}" holds no wake phrase after a ${included} ms pre-roll; hearing it again without the ring`);
+      heard = await transcribe(trimWavStart(wav, included), getSettings().voice.port);
+      included = 0;
     }
+    const text = shapeHeard(heard, included);
+    if (run !== mine) return { ok: true };
+    settleHeard(text, closedAt, mine, wav.byteLength);
   } catch (err) {
     finish(continuationCapture ? carried : '', mine, continuationCapture ? undefined : `COULD NOT TRANSCRIBE — ${(err as Error).message}`);
   }
   return { ok: true };
+}
+
+/**
+ * The sentence's text. On whisper, whisper. On the streaming backend: VoiceStudio's final when it
+ * came first and ended the sentence itself; otherwise (the endpointer's 600 ms ended it) VoiceStudio
+ * and whisper are asked together for the same sentence and the first to write words down answers
+ * (`firstHeard`; parakeet's final measured 200–1,080 ms after the local end, whisper ~70 ms). A
+ * stream that failed or was refused leaves whisper alone, and the log says so: a sentence is never
+ * lost to the backend.
+ */
+async function hear(wav: Uint8Array, stream: AsrStream | null, closedAt: number, serverEnded: boolean): Promise<string> {
+  const port = getSettings().voice.port;
+  if (!stream) return transcribe(wav, port);
+  const already = transcriptOf({ text: stream.text() });
+  // A final that is only the wake phrase is not the sentence (review, 2026-11-12): the race below
+  // lets whisper's WAV, which holds the whole command, answer.
+  if (already && heardSoFar(already)) {
+    stream.close();
+    console.log(`[voice] VoiceStudio's final was in hand when the capture closed (${serverEnded ? 'it ended the sentence' : 'it committed before the endpointer ended it'})`);
+    return already;
+  }
+  const server = stream.finish().then((result) => {
+    if (!result.ok) throw new Error(result.reason);
+    return transcriptOf({ text: result.text });
+  });
+  try {
+    const first = await firstHeard([server, transcribe(wav, port)]);
+    const ms = Date.now() - closedAt;
+    if (first.index === 0) console.log(`[voice] VoiceStudio's final answered first, ${ms} ms after the endpointer ended the sentence`);
+    else if (first.index === 1) console.log(`[voice] whisper answered first, ${ms} ms after the endpointer ended the sentence${stream.failure() ? ` (VoiceStudio failed: ${stream.failure()})` : ''}`);
+    return first.text;
+  } finally {
+    stream.close();
+  }
+}
+
+/**
+ * What the recogniser wrote, as the sentence. With pre-roll, everything up to the wake phrase is cut
+ * (`afterWakePhrase`: nothing before it is acted on). Without it, a transcript that looks heard from
+ * its middle is logged with the reason the ring did not cover it.
+ */
+/** A pre-rolled transcript in which the wake phrase could not be found: the ring's words cannot be cut from it. */
+function wakeNotFound(text: string, includedMs: number): boolean {
+  if (!text || includedMs <= 0 || continuationCapture) return false;
+  return afterWakePhrase(text, getSettings().voice.phrases) === text;
+}
+
+function shapeHeard(text: string, includedMs: number): string {
+  if (!text || continuationCapture) return text;
+  if (includedMs > 0) return afterWakePhrase(text, getSettings().voice.phrases);
+  const sign = cutOffSign(text);
+  if (sign) {
+    const why = preRollAsked > 0 ? 'the ring held nothing (voice had just come on, or its microphone had failed)' : preRollWhy || 'none was asked for';
+    console.log(`[voice] "${text}" looks cut off (${sign === 'one-word' ? 'one word' : 'it starts mid-word'}) and no pre-roll was included: ${why}`);
+  }
+  return text;
+}
+
+/** A transcript, to the turn: the second half of a continued sentence, the first half of one, or a sentence. */
+function settleHeard(text: string, closedAt: number, mine: number, wavBytes = 0): void {
+  if (continuationCapture) {
+    finish(joinContinuation(carried, text), mine);
+  } else if (!continued && text && endsInConnective(text) && Date.now() - closedAt <= CONTINUATION_REOPEN_MS) {
+    continueSentence(text, wavBytes, mine);
+  } else {
+    if (text && endsInConnective(text) && !continued) console.log(`[voice] "${text}" ends on a connective, but the transcript took ${Date.now() - closedAt} ms (over ${CONTINUATION_REOPEN_MS}); not continued`);
+    finish(text, mine);
+  }
 }
 
 /**
@@ -651,7 +882,7 @@ function continueSentence(first: string, wavBytes: number, mine: number): void {
   continuationCapture = true;
   carried = first;
   turnDispatch({ type: 'partialTranscript', text: first });
-  const heardMs = Math.round(((wavBytes - 44) / 2 / 16_000) * 1000);
+  const heardMs = Math.max(0, Math.round(((wavBytes - 44) / 2 / 16_000) * 1000));
   const maxMs = Math.max(3000, SENTENCE_MAX_MS - heardMs);
   console.log(`[voice] "${first}" ends on a connective; listening ${CONNECTIVE_EXTENSION_MS} ms more for the rest`);
   openMicrophone(mine, wakeConfidence, 'continuation', { captureLabel: getSettings().voice.captureLabel, continuation: true, noSpeechMs: CONNECTIVE_EXTENSION_MS, maxMs }, captureKind ?? 'wake');
@@ -665,6 +896,7 @@ function finish(text: string, mine: number, error?: string): void {
   if (run !== mine) return;
   // A continuation that timed out or failed still has its first half: that is the sentence.
   if (!text && continuationCapture && carried) { text = carried; error = undefined; }
+  dropAsr();
   busy = false;
   followUpCapture = false;
   lastCaptureWasSilence = false;
@@ -716,6 +948,16 @@ function ensureWindow(): BrowserWindow {
   });
   win.on('closed', () => {
     win = null;
+  });
+  // The pre-roll ring (docs/07 § Voice): asked for every time the page loads, so a reloaded or
+  // re-created window holds it again. Never with `voice.preRollMs: 0`, which is the old capture.
+  const created = win;
+  created.webContents.on('did-finish-load', () => {
+    const voice = getSettings().voice;
+    const preRollMs = clampPreRollMs(voice.preRollMs);
+    if (preRollMs > 0 && voice.enabled && !created.isDestroyed()) {
+      created.webContents.send('voice:listen', { captureLabel: voice.captureLabel, standby: true, preRollMs });
+    }
   });
   const dev = process.env['ELECTRON_RENDERER_URL'];
   void (dev ? win.loadURL(`${dev}/voice.html`) : win.loadFile(join(__dirname, '../renderer/voice.html')));

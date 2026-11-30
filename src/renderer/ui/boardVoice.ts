@@ -176,7 +176,9 @@ export async function runBoardOp(op: BoardOp): Promise<{ ok: boolean; say?: stri
 
 // Warm the index a few seconds after the board window starts, so the first spoken "go to the
 // deduction room" does not find an empty one. Read-only, and refreshed every 15 s of use after.
-if (typeof window !== 'undefined') {
+// Only on the board page: the bridge exposes every channel on every page, and the JARVIS window
+// asking for board:load was refused in main with an error in its log (smoke, 2026-11-12).
+if (typeof window !== 'undefined' && !/^#(?:hologram|avatar|confirm)/.test(window.location.hash)) {
   setTimeout(() => {
     if (window.skynet && typeof window.skynet['board:load'] === 'function') void refreshBoardIndex();
   }, 3000);

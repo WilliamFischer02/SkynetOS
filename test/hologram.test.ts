@@ -12,6 +12,8 @@ import {
   SPHERE_SIZE,
   type SphereFrame
 } from '../packages/shared/hologram.js';
+import { listeningLight } from '../packages/shared/hologram.js';
+import type { TurnState } from '../packages/shared/turn.js';
 
 const frame = (over: Partial<SphereFrame> = {}): SphereFrame => ({ size: SPHERE_SIZE, t: 1234, mood: 'idle', level: 0, reducedMotion: false, flicker: false, ...over });
 const lit = (px: Uint8Array): number => px.reduce((n, v) => n + (v > 0 ? 1 : 0), 0);
@@ -158,5 +160,16 @@ describe('the window (2026-09-26): size, DESK layout, brightness, warming', () =
     expect(m.isWarming(null)).toBe(false);
     expect(m.isWarming({ speaking: false })).toBe(false);
     expect(m.isWarming({ speaking: false, warming: true, text: 'one moment' })).toBe(true);
+  });
+});
+
+describe('listeningLight and the pre-roll ring (2026-11-11)', () => {
+  it('is on for a sentence capture and dark for the ring\'s standby, as for closed', () => {
+    const mic = (m: string): Pick<TurnState, 'mic'> => ({ mic: m as TurnState['mic'] });
+    expect(listeningLight(mic('open'), 'listening')).toBe(true);
+    expect(listeningLight(mic('speech'), 'listening')).toBe(true);
+    expect(listeningLight(mic('closed'), 'waiting')).toBe(false);
+    expect(listeningLight(mic('standby'), 'waiting')).toBe(false);
+    expect(listeningLight(null, 'listening')).toBe(true);
   });
 });

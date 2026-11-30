@@ -17,3 +17,8 @@ export function setBoardContext(raw: unknown): { ok: boolean } {
 export function boardContext(): BoardContext | null {
   return last;
 }
+
+/** The board window closed (2026-11-11, Voice only): nothing is on screen, so the BOARD block says nothing. */
+export function clearBoardContext(): void {
+  last = null;
+}

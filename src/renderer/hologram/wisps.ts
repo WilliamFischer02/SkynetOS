@@ -1,3 +1,4 @@
+import { approach, simplex3 } from '@shared/holo-reaction.js';
 import { apply3, createBuffer, mul3, rotationX, rotationZ, updateBuffer, type Buffer, type Mat3 } from './gl.js';
 
 /**
@@ -7,11 +8,32 @@ import { apply3, createBuffer, mul3, rotationX, rotationZ, updateBuffer, type Bu
  *
  * Also the orbits the scene's icons ride: `orbitAt` is exported so an item can sit in the flow
  * of the tendrils rather than beside it.
+ *
+ * The audio reaction (2026-11-11, packages/shared/holo-reaction.ts): wisps SPAWN with energy (at
+ * rest about two in three are out; with a voice they all are, each new one fading in and rising
+ * from near the surface), the mids' turbulence displaces them through a 3D simplex field, JARVIS's
+ * own voice twists the outer ones into a spiral and pushes them out, and the microphone draws them
+ * in. Their clock is accumulated, so a change of speed (THINKING slows them) never makes them jump.
  */
 
 export const WISP_COUNT = 360;
 export const TRAIL = 7;
 const TRAIL_DT_MS = 42;
+
+/** Share of wisps out at rest, and how much energy adds (past 1, every one is fully out). */
+export const SPAWN_REST = 0.65;
+export const SPAWN_GAIN = 0.45;
+/** The fade band around each wisp's threshold. */
+const SPAWN_SOFT = 0.12;
+/** A wisp still fading in rides this far down its orbit (×radius), rising as it brightens. */
+const SPAWN_RISE_FROM = 0.84;
+/** Noise displacement at full turbulence, as a fraction of the radius. */
+const WISP_TURBULENCE = 0.14;
+/** Spiral twist at full voice, radians per unit of radius beyond the surface. */
+const WISP_TWIST = 1.6;
+/** Outward push at full voice, inward pull at a full microphone. */
+const WISP_PUSH = 0.06;
+const WISP_PULL = 0.1;
 
 export interface Orbit {
   tilt: Mat3;
@@ -47,10 +69,140 @@ export function orbitAt(o: Orbit, t: number, spread = 1): [number, number, numbe
   return apply3(o.tilt, [Math.cos(a) * o.radius * spread, 0, Math.sin(a) * o.radius * o.squash * spread]);
 }
 
+/** Each wisp's spawn threshold, evenly spread over 0..1 (the golden-ratio sequence). */
+export function spawnThreshold(index: number): number {
+  const v = index * 0.6180339887498949;
+  return v - Math.floor(v);
+}
+
+/** How far out a wisp is (0 hidden … 1 fully out) when `share` of them are spawned. */
+export function spawnAlpha(threshold: number, share: number): number {
+  const a = (share - threshold) / SPAWN_SOFT + 0.5;
+  return a > 0 ? (a < 1 ? a : 1) : 0;
+}
+
+/** One frame's inputs to the trail fill. */
+export interface WispFill {
+  /** The wisps' own clock, ms (accumulated at their speed). */
+  clock: number;
+  /** 0..1 loudness: brighter, longer tails. */
+  energy: number;
+  /** Every orbit pushed out (LISTENING breathes them out). */
+  spread: number;
+  /** Spawned share, 0..~1.1. */
+  share: number;
+  /** 0..1 noise displacement. */
+  turbulence: number;
+  /** Noise time, in noise units. */
+  noiseT: number;
+  /** 0..1 JARVIS's voice: spiral twist and outward push. */
+  twist: number;
+  /** 0..1 the microphone: inward pull. */
+  pull: number;
+}
+
+// Scratch for the orbit maths: the fill runs every frame and allocates nothing.
+let px = 0;
+let py = 0;
+let pz = 0;
+
+function placeOn(o: Orbit, t: number, rad: number): void {
+  const a = o.phase + o.speed * t;
+  const lx = Math.cos(a) * o.radius * rad;
+  const lz = Math.sin(a) * o.radius * o.squash * rad;
+  const m = o.tilt;
+  px = m[0]! * lx + m[6]! * lz;
+  py = m[1]! * lx + m[7]! * lz;
+  pz = m[2]! * lx + m[8]! * lz;
+}
+
+/** Push, pull, noise and twist on the point in the scratch: radial scale, then a turn about y. */
+function deform(noise: number, f: WispFill): void {
+  const r = Math.sqrt(px * px + py * py + pz * pz);
+  const k = (1 + f.turbulence * WISP_TURBULENCE * noise) * (1 + WISP_PUSH * f.twist) * (1 - WISP_PULL * f.pull);
+  px *= k; py *= k; pz *= k;
+  if (f.twist > 0.001) {
+    const a = f.twist * WISP_TWIST * Math.max(0, r * k - 1);
+    const c = Math.cos(a);
+    const s = Math.sin(a);
+    const x = px * c - pz * s;
+    pz = px * s + pz * c;
+    px = x;
+  }
+}
+
+/**
+ * Fill `out` with the trails as GL_LINES (xyz + weight per vertex) and return the vertex count.
+ * Wisps not yet spawned are left out altogether. Pure in its inputs (tested in test/hud.test.ts).
+ */
+export function fillWisps(orbits: readonly Orbit[], f: WispFill, out: Float32Array): number {
+  let o = 0;
+  const dt = TRAIL_DT_MS * (1 + f.energy * 0.6);
+  const noisy = f.turbulence > 0.001;
+  const glowGain = 0.18 + 0.32 * f.energy;
+  for (let i = 0; i < orbits.length; i++) {
+    const orbit = orbits[i]!;
+    const alpha = spawnAlpha(spawnThreshold(i), f.share);
+    if (alpha < 0.004) continue;
+    if (o + (TRAIL - 1) * 8 > out.length) break;
+    const rad = f.spread * (SPAWN_RISE_FROM + (1 - SPAWN_RISE_FROM) * alpha);
+    // The noise field is sampled at the head and the tail and blended along the trail: two noise
+    // calls a wisp rather than seven, and the trail still bends as one stroke.
+    let nHead = 0;
+    let nTail = 0;
+    if (noisy) {
+      placeOn(orbit, f.clock, rad);
+      nHead = simplex3(px * 1.4, py * 1.4, pz * 1.4 + f.noiseT);
+      placeOn(orbit, f.clock - (TRAIL - 1) * dt, rad);
+      nTail = simplex3(px * 1.4, py * 1.4, pz * 1.4 + f.noiseT);
+    }
+    placeOn(orbit, f.clock, rad);
+    deform(nHead, f);
+    let ax = px; let ay = py; let az = pz;
+    for (let k = 1; k < TRAIL; k++) {
+      placeOn(orbit, f.clock - k * dt, rad);
+      deform(nHead + (nTail - nHead) * (k / (TRAIL - 1)), f);
+      const fade = 1 - k / TRAIL;
+      const w = orbit.glow * glowGain * fade * alpha;
+      out[o++] = ax; out[o++] = ay; out[o++] = az; out[o++] = w * 1.15;
+      out[o++] = px; out[o++] = py; out[o++] = pz; out[o++] = w * fade;
+      ax = px; ay = py; az = pz;
+    }
+  }
+  return o / 4;
+}
+
+/** What the renderer hands the wisps each frame. */
+export interface WispDrive {
+  /** ms since the last frame. */
+  dt: number;
+  /** 0..1 loudness (the reaction's energy, or the LISTENING halo): brightens, lengthens, spawns. */
+  energy: number;
+  /** Every orbit pushed outward (LISTENING breathes them out). */
+  spread: number;
+  /** How fast the wisps' clock runs: 0 holds them still (a fault, reduced motion). */
+  speedScale: number;
+  /** 0..1 mids: noise displacement. */
+  turbulence?: number;
+  /** 0..1 JARVIS's voice: outward twist. */
+  twist?: number;
+  /** 0..1 the microphone: inward pull. */
+  pull?: number;
+  /** The reaction's motion clock, ms: drives the noise field. */
+  motionMs?: number;
+}
+
+const unit = (v: number | undefined): number => (typeof v === 'number' && Number.isFinite(v) ? Math.min(1, Math.max(0, v)) : 0);
+
 export class Wisps {
   readonly orbits: Orbit[];
   private readonly buffer: Buffer;
   private readonly data: Float32Array;
+  private clock = 0;
+  private spawn = 0;
+  private twist = 0;
+  private pull = 0;
+  private readonly fill: WispFill = { clock: 0, energy: 0, spread: 1, share: SPAWN_REST, turbulence: 0, noiseT: 0, twist: 0, pull: 0 };
 
   constructor(private readonly gl: WebGL2RenderingContext, count = WISP_COUNT) {
     this.orbits = [];
@@ -61,28 +213,28 @@ export class Wisps {
   }
 
   /**
-   * Fill the trails for time `t`. `energy` (0..1, the loudness) brightens and lengthens the tails a
-   * little; `spread` pushes every orbit outward (LISTENING breathes them out); `speedScale` slows
-   * them while THINKING.
+   * Fill and upload the trails for this frame; returns the vertex count to draw. Spawning, the
+   * twist and the pull are smoothed here (slow to let go), so a syllable does not blink wisps in
+   * and out or jerk the spiral.
    */
-  update(t: number, energy: number, spread: number, speedScale: number): number {
-    const d = this.data;
-    let o = 0;
-    const dt = TRAIL_DT_MS * (1 + energy * 0.6);
-    for (const orbit of this.orbits) {
-      const tt = t * speedScale;
-      let prev = orbitAt(orbit, tt, spread);
-      for (let k = 1; k < TRAIL; k++) {
-        const next = orbitAt(orbit, tt - k * dt, spread);
-        const fade = 1 - k / TRAIL;
-        const w = orbit.glow * (0.18 + 0.32 * energy) * fade;
-        d[o++] = prev[0]; d[o++] = prev[1]; d[o++] = prev[2]; d[o++] = w * 1.15;
-        d[o++] = next[0]; d[o++] = next[1]; d[o++] = next[2]; d[o++] = w * fade;
-        prev = next;
-      }
-    }
-    updateBuffer(this.gl, this.buffer, d);
-    return o / 4;
+  update(d: WispDrive): number {
+    const dt = Number.isFinite(d.dt) ? Math.min(100, Math.max(0, d.dt)) : 0;
+    this.clock += dt * (Number.isFinite(d.speedScale) ? Math.max(0, d.speedScale) : 0);
+    this.spawn = approach(this.spawn, unit(d.energy), dt, 140, 900);
+    this.twist = approach(this.twist, unit(d.twist), dt, 250, 900);
+    this.pull = approach(this.pull, unit(d.pull), dt, 120, 500);
+    const f = this.fill;
+    f.clock = this.clock;
+    f.energy = unit(d.energy);
+    f.spread = d.spread;
+    f.share = SPAWN_REST + SPAWN_GAIN * this.spawn;
+    f.turbulence = unit(d.turbulence);
+    f.noiseT = (d.motionMs ?? 0) * 0.0006;
+    f.twist = this.twist;
+    f.pull = this.pull;
+    const count = fillWisps(this.orbits, f, this.data);
+    updateBuffer(this.gl, this.buffer, this.data.subarray(0, Math.max(4, count * 4)));
+    return count;
   }
 
   get glBuffer(): Buffer { return this.buffer; }

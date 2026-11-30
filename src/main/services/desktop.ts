@@ -9,6 +9,8 @@ import {
   appKey,
   defaultBrowser,
   desktopScript,
+  isBrowserApp,
+  catalogueEntryFor,
   isRefusedCombo,
   matchApp,
   monitorOf,
@@ -35,10 +37,12 @@ import {
   type WindowLayout
 } from '@shared/desktop.js';
 import { isSensitiveTitle } from '@shared/actions.js';
+import { carouselPick, type HoloCarousel } from '@shared/holo-content.js';
 import { stepLabel, turnBusy } from '@shared/turn.js';
 import { currentTurnId, dispatch as turnDispatch, dispatchFor as turnDispatchFor, failTurn, finishTurn, turnState } from './turn.js';
 import { getSettings, setDesktopEnabled as writeDesktopEnabled } from './settings.js';
 import { markTurn } from './turn-timing.js';
+import { catalogue as bookmarkCatalogue, ensureBookmarks } from './bookmarks.js';
 
 /**
  * Desktop control (docs/11-JARVIS-VOICE.md § Desktop control; docs/07 § Desktop control).
@@ -324,6 +328,7 @@ export function desktopStatus(): DesktopStatus {
     busy,
     monitors: monitors(),
     apps: listApps().length,
+    catalogue: bookmarkCatalogue(),
     ...(helperError ? { error: helperError } : {})
   };
 }
@@ -445,9 +450,17 @@ async function runStep(step: DesktopStep, mons: MonitorInfo[]): Promise<{ ok: bo
       const browser = step.browser ? matchApp(step.browser, apps) : defaultBrowser(apps);
       if (!browser) return fail('No browser is in the Start Menu; add one to settings.json desktop.apps.');
       if (!/^https?:\/\//i.test(step.url)) return fail('Only an http or https address opens by voice.');
+      // 2026-11-11 (docs/07 § JARVIS Voice, the bookmarks row): a catalogued bookmark or a named
+      // site, or nothing; and only ever handed to a browser. Whatever made the plan, this is checked here.
+      await ensureBookmarks();
+      const page = catalogueEntryFor(step.url, bookmarkCatalogue());
+      if (!page) return fail('That address is neither a bookmark nor a named site, and I open only those.');
+      if (!isBrowserApp(browser)) return fail(`${browser.name} is not a browser; a page opens only in one.`);
       const before = new Set((await rawWindows()).map((w) => w.h));
       const target = await lnkTarget(browser.path);
-      const launched = await request('launch', { path: browser.path, args: [step.url] }, 30_000);
+      // The catalogue's own address is what the browser gets, never the step's spelling of it
+      // (review, 2026-11-12: the helper joins arguments unquoted, and the comparison strips what a raw string could carry).
+      const launched = await request('launch', { path: browser.path, args: [page.url] }, 30_000);
       if (launched['ok'] !== true) return fail(`${browser.name} would not start${typeof launched['error'] === 'string' ? ` — ${launched['error']}` : ''}.`);
       const pid = typeof launched['pid'] === 'number' ? launched['pid'] : 0;
       const names = [target ? processKey(target) : '', processKey(browser.path)].filter(Boolean);
@@ -549,6 +562,69 @@ async function runStep(step: DesktopStep, mons: MonitorInfo[]): Promise<{ ok: bo
 
 /** How long one UI Automation lookup may take (the replay's LOOKUP_BUDGET_MS). */
 const UIA_BUDGET_MS = 2000;
+
+/* ────────────────────────── the hologram's carousel (2026-11-11) ────────────────────────── */
+
+/** The last step's outcome for the next `desktop:state`: steps run in order, so its index is its place in `results`. */
+function previousOf(results: readonly DesktopStepResult[]): { previous?: { index: number; ok: boolean } } {
+  const last = results[results.length - 1];
+  return last ? { previous: { index: results.length - 1, ok: last.ok } } : {};
+}
+
+/** How long a step waits for one carousel icon before that card goes without (its glyph shows). */
+const CAROUSEL_ICON_BUDGET_MS = 400;
+/** Shell icons of catalogue entries, by path, for the life of the process: read once each. */
+const appIcons = new Map<string, Promise<string | null>>();
+
+/** A catalogue entry's icon as a data URL, read the way the activity feed reads a pin's. */
+function appIcon(path: string): Promise<string | null> {
+  let icon = appIcons.get(path);
+  if (!icon) {
+    icon = app.getFileIcon(path, { size: 'normal' })
+      .then((image) => (image.isEmpty() ? null : image.toDataURL()))
+      .catch(() => null);
+    appIcons.set(path, icon);
+  }
+  return icon;
+}
+
+function within<T>(promise: Promise<T>, ms: number): Promise<T | null> {
+  return new Promise((resolve) => {
+    const timer = setTimeout(() => resolve(null), ms);
+    promise.then((v) => { clearTimeout(timer); resolve(v); }, () => { clearTimeout(timer); resolve(null); });
+  });
+}
+
+/**
+ * The strip the hologram spins for a `launch` or a `focus` step (docs/11 § The globe, action
+ * holograms): the catalogue entry it names and its alphabetical neighbours (`carouselPick`), each
+ * with its shell icon when Windows gives one within the budget. Names and icons only: nothing is
+ * launched, and the window reads nothing from disk. A focus on a window the catalogue does not know,
+ * or on "that", has no carousel. Never throws.
+ */
+async function carouselFor(step: DesktopStep): Promise<HoloCarousel | undefined> {
+  try {
+    const wanted = step.kind === 'launch' ? step.app : step.kind === 'focus' && step.window !== FOREGROUND ? step.window : '';
+    if (!wanted) return undefined;
+    const apps = listApps();
+    const entry = matchApp(wanted, apps) ?? apps.find((a) => a.name === wanted) ?? null;
+    if (!entry) return undefined;
+    const pick = carouselPick(apps.map((a) => a.name), entry.name);
+    if (!pick.names.length) return undefined;
+    const pathOf = new Map<string, string>();
+    for (const a of apps) {
+      const key = a.name.trim().toLowerCase();
+      if (!pathOf.has(key)) pathOf.set(key, a.path);
+    }
+    const icons = await Promise.all(pick.names.map((name) => {
+      const path = pathOf.get(name.trim().toLowerCase());
+      return path ? within(appIcon(path), CAROUSEL_ICON_BUDGET_MS) : Promise.resolve(null);
+    }));
+    return { target: pick.target, entries: pick.names.map((name, i) => { const icon = icons[i]; return icon ? { name, icon } : { name }; }) };
+  } catch {
+    return undefined;
+  }
+}
 
 /* ────────────────────────── reaching a window by pointer (2026-09-27) ────────────────────────── */
 
@@ -658,6 +734,8 @@ export async function runPlan(plan: DesktopPlan, opts: { onStep?: (index: number
   markTurn('intent', { path: 'plan' });
   let finished = false;
   try {
+    // The hologram's carousels, read while the helper starts so no step waits on its icons for long.
+    const carousels = plan.steps.map((s) => carouselFor(s));
     push({ busy: true, index: 0, total: plan.steps.length, message: 'starting the desktop helper' });
     if (!(await startHelper())) {
       const message = helperError ?? 'THE DESKTOP HELPER COULD NOT START';
@@ -669,11 +747,14 @@ export async function runPlan(plan: DesktopPlan, opts: { onStep?: (index: number
     for (let i = 0; i < plan.steps.length; i++) {
       if (halted) break;
       const step = plan.steps[i]!;
+      // Before the strip and the step itself, so the carousel, the label and the step start together.
+      const carousel = await carousels[i];
+      if (halted) break;
       const label = stepLabel(step);
       turnDispatchFor(turnId, { type: 'step', index: i, of, label });
       try { opts.onStep?.(i, of, label); } catch (err) { console.warn('[desktop] onStep threw', err); }
-      push({ busy: true, index: i, total: plan.steps.length, step, message: describe(step) });
       const started = Date.now();
+      push({ busy: true, index: i, total: plan.steps.length, step, message: describe(step), startedAt: started, stepDelayMs: Math.max(0, settings.stepDelayMs ?? 250), ...(carousel ? { carousel } : {}), ...previousOf(results) });
       let outcome: { ok: boolean; message: string };
       // A step still running is progress: a launch may wait 30 s for the program and 20 s for its
       // window, and typing a long text takes as long as it takes. Every helper request has its own
@@ -705,7 +786,7 @@ export async function runPlan(plan: DesktopPlan, opts: { onStep?: (index: number
     // An exception past the steps: the turn must not be left ACTING.
     if (!finished) failTurn(turnId, 'THE PLAN STOPPED WITH AN ERROR');
     busy = false;
-    push({ busy: false, message: halted ? 'stopped' : 'done' });
+    push({ busy: false, message: halted ? 'stopped' : 'done', ...previousOf(results) });
     halted = false;
   }
 }

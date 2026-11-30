@@ -26,6 +26,7 @@ import {
   type TurnState
 } from '@shared/turn.js';
 import { FOREGROUND } from '@shared/desktop.js';
+import { micLit, turnOneLine } from '@shared/turn.js';
 import { dispatch, finishTurn, reportTurn, resetTurn, sentence, setTurnEffects, setTurnHandlers, turnState } from '../src/main/services/turn.js';
 
 /** Run events from a state, each a millisecond apart unless an event says `at`. */
@@ -460,5 +461,24 @@ describe('the engine in main (services/turn.ts)', () => {
     await finishTurn(turnState().turnId, undefined, { word: true });
     expect(log.said).toContain('Done.');
     expect(turnState().phase).toBe('done');
+  });
+});
+
+describe('the pre-roll ring never lights the strip or the dock (2026-11-11)', () => {
+  it('counts only a sentence capture\'s open or speech as a microphone', () => {
+    expect(micLit('open')).toBe(true);
+    expect(micLit('speech')).toBe(true);
+    expect(micLit('closed')).toBe(false);
+    expect(micLit('standby')).toBe(false);
+    expect(micLit(undefined)).toBe(false);
+  });
+
+  it('shows a standby that ever reached the state as closed: no ● MIC, no dock line', () => {
+    const standby = { ...TURN_IDLE, mic: 'standby' as unknown as TurnState['mic'] };
+    expect(turnView(standby).mic).toBe(false);
+    expect(turnOneLine(standby)).toBeNull();
+    const open = { ...TURN_IDLE, mic: 'open' as const };
+    expect(turnView(open).mic).toBe(true);
+    expect(turnOneLine(open)).not.toBeNull();
   });
 });

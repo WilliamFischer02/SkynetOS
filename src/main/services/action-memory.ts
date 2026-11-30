@@ -4,6 +4,7 @@ import { app } from 'electron';
 import { normalisePlan, type DesktopPlan } from '@shared/desktop.js';
 import { forgetIn, parseMemoryFile, recallFrom, rememberIn, type ActionMemoryEntry } from '@shared/action-memory.js';
 import { desktopMonitors, ensureHelper, helperWindows, listApps } from './desktop.js';
+import { catalogue } from './bookmarks.js';
 
 /**
  * Action memory (docs/11 § Reaching into windows, the board, and a terminal).
@@ -63,7 +64,7 @@ function save(entries: ActionMemoryEntry[]): void {
 export function recallPlan(sentence: string): DesktopPlan | null {
   const entry = recallFrom(load(), sentence);
   if (!entry) return null;
-  const checked = normalisePlan(entry.steps, { apps: listApps(), monitors: desktopMonitors().length || 1 });
+  const checked = normalisePlan(entry.steps, { apps: listApps(), monitors: desktopMonitors().length || 1, catalogue: catalogue() });
   if (checked.dropped.length || !checked.steps.length) {
     console.log(`[action-memory] "${entry.sentence}" no longer passes the rules (${checked.dropped[0] ?? 'no steps'}); forgotten`);
     forgetPlan(sentence);

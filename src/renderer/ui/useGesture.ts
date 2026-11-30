@@ -267,6 +267,10 @@ export function useGesture(): void {
            */
           void sayAndAct(event.utterance, 'gesture').then((said) => {
             store.getState().toast('ok', `${event.name} — ${said}`);
+          }).catch((err: unknown) => {
+            // The action threw (a rejected IPC call, usually). Name the gesture, so the gesture, not the
+            // camera, is what gets looked at; a silent miss reads as "it did not see me".
+            store.getState().toast('warn', `${event.name} — ${(err as Error).message || 'COULD NOT DO IT'} — TRY IT AGAIN, OR SAY IT`);
           });
           return;
         }

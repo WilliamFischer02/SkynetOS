@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { LAT_BANDS, LON_CELLS, MAX_LAT, cellOf, coordFor, extensionOf, hash32, kindOf, parentOf } from '../packages/shared/globe-atlas.js';
+import { LAT_BANDS, LON_CELLS, MAX_LAT, MOON_IDS, cellOf, coordFor, extensionOf, hash32, isMoonId, kindOf, moonOf, parentOf } from '../packages/shared/globe-atlas.js';
 
 /**
  * Pins are permanent. The whole point of the globe is that William learns where things live, so
@@ -75,5 +75,61 @@ describe('kindOf', () => {
     expect(extensionOf('C:/x/Y.PNG')).toBe('png');
     expect(extensionOf('C:/x/.gitignore')).toBe('');
     expect(extensionOf('C:/x/noext')).toBe('');
+  });
+});
+
+describe('moonOf: the files that live on a moon, not the terrain', () => {
+  it.each([
+    ['C:/dev/SkynetOS/node_modules/react/index.js', 'build'],
+    ['C:/dev/SkynetOS/out/main/index.js', 'build'],
+    ['C:/dev/SkynetOS/release/win-unpacked/SkynetOS.exe', 'build'],
+    ['Z:/dev/MagicTrainer/dist/app.js', 'build'],
+    ['C:/dev/x/__pycache__/m.cpython-312.pyc', 'build'],
+    ['C:/dev/Stream/node_modules/obs-websocket-js/index.js', 'build'],
+    ['C:\\Users\\wills\\Downloads\\setup.exe', 'downloads'],
+    ['C:/Users/wills/Downloads', 'downloads'],
+    ['Z:/DOWNLOADS/film.mkv', 'downloads'],
+    ['Z:/TORRENTS/x/y.iso', 'downloads'],
+    ['C:/Users/wills/Downloads/obs-studio-30/bin/obs64.exe', 'downloads'],
+    ['C:/dev/Stream/overlay.html', 'stream'],
+    ['C:/dev/StreamerBot/actions.json', 'stream'],
+    ['C:/dev/StreamFX', 'stream'],
+    ['C:/Users/wills/AppData/Roaming/obs-studio/basic/scenes/Main.json', 'stream'],
+    ['Z:/01_PROJECTS/OBS Overlays/frame.png', 'stream'],
+    ['C:/Users/wills/Twitch/emotes/a.png', 'stream'],
+    ['C:/Users/wills/Videos/clip.mp4', 'media'],
+    ['C:/Users/wills/Music/track.wav', 'media'],
+    ['C:/Users/wills/Pictures/shot.png', 'media'],
+    ['C:/Users/wills/OneDrive/Pictures/a.jpg', 'media'],
+    ['Z:/01_PROJECTS/Resolve Projects/edit.drp', 'media'],
+    ['Z:/RAW FOOTAGE/A001/clip.mov', 'media'],
+    ['Z:/PROJECT EXPORTS/final.mp4', 'media']
+  ])('%s is on the %s moon', (path, moon) => {
+    expect(moonOf(path)).toBe(moon);
+  });
+
+  it.each([
+    'C:/dev/SkynetOS/src/renderer/hologram/globe.ts',
+    'C:/dev/SkynetOS/docs/09-RELEASE.md',
+    'C:/dev/SkynetOS/docs/obs-notes.md',
+    'C:/dev/SkynetOS/assets/atlas/atlas.png',
+    'C:/dev/SkynetOS/src/main/services/stream-mode.ts',
+    'C:/Users/wills/.claude/projects/c--dev/abc.jsonl',
+    'C:/dev/WochIt/README.md',
+    'C:/'
+  ])('%s stays on the globe', (path) => {
+    expect(moonOf(path)).toBeUndefined();
+  });
+
+  it('is pure and spelling-blind, like the pin', () => {
+    expect(moonOf('c:\\users\\WILLS\\videos\\A.MP4')).toBe(moonOf('C:/Users/wills/Videos/a.mp4'));
+  });
+
+  it('names only moons it knows', () => {
+    expect(MOON_IDS.length).toBeGreaterThanOrEqual(2);
+    expect(MOON_IDS.length).toBeLessThanOrEqual(4);
+    for (const id of MOON_IDS) expect(isMoonId(id)).toBe(true);
+    expect(isMoonId('globe')).toBe(false);
+    expect(isMoonId(undefined)).toBe(false);
   });
 });

@@ -51,6 +51,8 @@ Claude Code's own configuration, not the board's. Check `claude mcp list` in suc
 | `validate:board`, `paths:check`, `paths:portable` | Boards against the schema; portable `%SKYNET%`/`%USERPROFILE%` paths; rewrite absolute ones |
 | `board:overlap` | `prime/tools/board-overlap.ts`: mounted nodes that overlap or leave the grid, every board |
 | `board:snapshot -- <label>` | `prime/tools/board-snapshot.ts`: copy `board/` to `board/.snapshots/<stamp>-<label>/` before an on-disk edit |
+| `voicestudio:probe [-- --engine <id>]` | `prime/tools/voicestudio-probe.ts`: the docs/12 Part A spike; measures a local VoiceStudio on :3900 (whole-WAV and streamed time-to-first-audio, three runs, two lines) against the gate with the `jarvis` reference clip; WAVs to `prime/scratch/voicestudio/` (2026-11-11) |
+| `wordcount [-- <file.docx> ...]` | `prime/tools/wordcount.ts`: word count of the StoryOS manuscripts by the pinned method behind `codex/journal/wordcount.md`; no args reads the StoryOS board’s document nodes and phantoms. Dependency-free .docx reader, no Word process (2026-11-01) |
 | `finance:report` | `tools/finance-report.ts`: the ledger summary from `private/finance/` (2026-09-23, see docs/06) |
 | `smoke:shots` | Screenshots only, safe beside a running app. `smoke` is NOT: it edits the real board |
 | `face:bake` | Rebuild `FACE-BOOT.md` for the Face |

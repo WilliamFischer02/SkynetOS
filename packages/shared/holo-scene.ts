@@ -14,7 +14,7 @@
  * one and animates towards it.
  */
 
-export type HoloKind = 'doc' | 'code' | 'model' | 'folder' | 'exe' | 'image' | 'other';
+export type HoloKind = 'doc' | 'code' | 'model' | 'folder' | 'exe' | 'image' | 'other' | 'video';
 
 /** One thing pinned to the globe. `lat`/`lon` in degrees, fixed forever for a given path. */
 export interface HoloItem {
@@ -32,6 +32,12 @@ export interface HoloItem {
   priority: number;
   /** ms since epoch of the last access. */
   lastSeen: number;
+  /**
+   * The moon this item lives on instead of the globe's terrain (2026-11-11; `moonOf` in
+   * globe-atlas.ts: 'media', 'stream', 'downloads', 'build'). `lat`/`lon` are then a coordinate
+   * on that moon. Absent, or a moon the renderer does not know, is the globe.
+   */
+  moon?: string;
 }
 
 export type HoloAction = 'read' | 'edit' | 'write' | 'run' | 'open' | 'browse' | 'search';
@@ -130,6 +136,6 @@ export function redactScene(scene: HoloScene): HoloScene {
 /** Priority by what happened and to what. Writes outrank reads; documents outrank folders. */
 export function accessPriority(kind: HoloKind, action: HoloAction): number {
   const byAction: Record<HoloAction, number> = { write: 5, edit: 5, run: 4, open: 4, read: 3, search: 1, browse: 1 };
-  const byKind: Record<HoloKind, number> = { doc: 2, code: 2, model: 2, image: 2, exe: 2, folder: 1, other: 1 };
+  const byKind: Record<HoloKind, number> = { doc: 2, code: 2, model: 2, image: 2, exe: 2, folder: 1, other: 1, video: 2 };
   return byAction[action] * 10 + byKind[kind];
 }

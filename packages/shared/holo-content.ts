@@ -301,3 +301,89 @@ export function folderFrom(entries: readonly { name: string; kind: HoloKind }[],
   const sorted = [...entries].sort((a, b) => Number(b.kind === 'folder') - Number(a.kind === 'folder') || a.name.localeCompare(b.name));
   return { type: 'folder', entries: sorted.slice(0, FOLDER_MAX_ENTRIES), title };
 }
+
+/* ────────────────────────── media: the window a file would open in (2026-11-11) ────────────────────────── */
+
+/**
+ * Video by extension. The atlas (globe-atlas.ts) files these as `other` until it maps them to
+ * `video`, so the hologram also knows them by name. No `ts`/`mts`: those are TypeScript here.
+ */
+export const VIDEO_EXTENSIONS: readonly string[] = ['mp4', 'm4v', 'mov', 'mkv', 'webm', 'avi', 'wmv', 'flv', 'mpg', 'mpeg', '3gp', 'ogv'];
+
+export type HoloMedia = 'image' | 'video' | 'model';
+
+function extOfName(name: string): string {
+  const base = name.split(/[\\/]/).pop() ?? '';
+  const i = base.lastIndexOf('.');
+  return i <= 0 ? '' : base.slice(i + 1).toLowerCase();
+}
+
+/**
+ * The kind of window a centre item opens in, for its brief hologram (William, 2026-11-11: "an
+ * image as a planar card, a video as a strip of frames, a model as the wireframe"), or null for a
+ * document, code, a folder or a program. By the item's kind, and for `other` by its extension.
+ */
+export function mediaKindOf(item: { kind: HoloKind; name?: string; path?: string }): HoloMedia | null {
+  if (item.kind === 'image' || item.kind === 'model' || item.kind === 'video') return item.kind;
+  if (item.kind !== 'other') return null;
+  return VIDEO_EXTENSIONS.includes(extOfName(item.path || item.name || '')) ? 'video' : null;
+}
+
+/** `IMAGE · PNG`: what the hologram's head strip says. Only the name's own extension, nothing read. */
+export function mediaLabel(media: HoloMedia, name: string): string {
+  const ext = extOfName(name);
+  return ext ? `${media.toUpperCase()} · ${ext.toUpperCase()}` : media.toUpperCase();
+}
+
+/* ────────────────────────── the program carousel (2026-11-11) ────────────────────────── */
+
+/**
+ * William, 2026-11-11: when JARVIS opens a program, "a scrolling carousel of program icons that
+ * decelerates, stops and enlarges the one being opened, then dissolves". Main sends the strip with
+ * the `desktop:state` of a `launch` or `focus` step (services/desktop.ts); the window spins it
+ * (src/renderer/hologram/actions.ts). Names come from the Start Menu catalogue, icons from
+ * Electron's shell icon of each shortcut, exactly as a pin's icon is read.
+ */
+export interface HoloCarouselEntry {
+  name: string;
+  /** A small PNG as a data URL, when Windows gave one in time. */
+  icon?: string;
+}
+
+export interface HoloCarousel {
+  /** The strip, in the order it scrolls past. */
+  entries: HoloCarouselEntry[];
+  /** The index the strip stops on: the program being opened. */
+  target: number;
+}
+
+/** Cards in one turn of the strip. */
+export const CAROUSEL_SIZE = 9;
+/** Cards after the target, so the strip runs on past it and the stop reads as a stop. */
+export const CAROUSEL_AFTER = 2;
+
+/**
+ * The catalogue names a carousel shows: the target and its alphabetical neighbours, wrapping round
+ * the end of the alphabet as a carousel does, the target `CAROUSEL_AFTER` from the end. Names are
+ * unique by lower case; a target the catalogue lacks is put in its alphabetical place.
+ */
+export function carouselPick(catalogue: readonly string[], target: string, size = CAROUSEL_SIZE): { names: string[]; target: number } {
+  const byKey = new Map<string, string>();
+  for (const raw of catalogue) {
+    const name = raw.trim();
+    const key = name.toLowerCase();
+    if (key && !byKey.has(key)) byKey.set(key, name);
+  }
+  const wanted = target.trim();
+  const wantedKey = wanted.toLowerCase();
+  if (!wantedKey) return { names: [], target: -1 };
+  if (!byKey.has(wantedKey)) byKey.set(wantedKey, wanted);
+  const sorted = [...byKey.entries()].sort((a, b) => a[0].localeCompare(b[0]));
+  const at = sorted.findIndex(([key]) => key === wantedKey);
+  const n = Math.max(1, Math.min(Math.floor(size), sorted.length));
+  const after = Math.min(CAROUSEL_AFTER, n - 1);
+  const first = at - (n - 1 - after);
+  const names: string[] = [];
+  for (let i = 0; i < n; i++) names.push(sorted[(((first + i) % sorted.length) + sorted.length) % sorted.length]![1]);
+  return { names, target: n - 1 - after };
+}

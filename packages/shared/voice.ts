@@ -13,6 +13,8 @@
  */
 
 import { mayFollowUp, type TurnState } from './turn.js';
+import { DEFAULT_VOICE_ASR, type VoiceAsrSettings } from './asr.js';
+import { DEFAULT_PRE_ROLL_MS } from './voice-capture.js';
 
 export interface VoiceSettings {
   /** OFF by default. Only William's own switch turns it on; see docs/07. */
@@ -60,6 +62,20 @@ export interface VoiceSettings {
   followUp: boolean;
   /** How long a follow-up window waits for speech before closing on silence. */
   followUpNoSpeechMs: number;
+  /**
+   * The pre-roll ring (2026-11-11, William's ask; docs/07 § Voice): while voice is on, the capture
+   * window keeps the last this-many ms of 16 kHz audio in memory, and a wake capture starts with it,
+   * so a sentence begun before the microphone opened is heard whole. At most 3,000; 0 turns the ring
+   * off and the capture is the one before it (`clampPreRollMs`, packages/shared/voice-capture.ts).
+   * File-only, like everything here but the switch.
+   */
+  preRollMs: number;
+  /**
+   * Which engine hears a sentence (packages/shared/asr.ts): `whisper` (the default) or VoiceStudio's
+   * streaming recogniser on 127.0.0.1 with partials. Partial in the file is filled from
+   * `DEFAULT_VOICE_ASR` by `voiceAsrSettings`. File-only.
+   */
+  asr?: Partial<VoiceAsrSettings>;
 }
 
 export const DEFAULT_VOICE: VoiceSettings = {
@@ -75,7 +91,9 @@ export const DEFAULT_VOICE: VoiceSettings = {
   phrases: ['hey jarvis', 'jarvis'],
   captureLabel: '',
   followUp: true,
-  followUpNoSpeechMs: 5000
+  followUpNoSpeechMs: 5000,
+  preRollMs: DEFAULT_PRE_ROLL_MS,
+  asr: { ...DEFAULT_VOICE_ASR }
 };
 
 /* ────────────────────────── the follow-up window ────────────────────────── */
@@ -186,7 +204,12 @@ export function voiceReadiness(
   return { ok: true };
 }
 
-/** One sentence from the capture window: its audio, or why there is none. */
+/**
+ * One sentence from the capture window: its audio, or why there is none. On the streaming backend
+ * (`stream` on the listen) the same channel also carries the sentence as it is heard: `chunk`s of
+ * 16 kHz PCM16, numbered from 0 by `seq`, for the `voice:listen` numbered `listen`, and then the end,
+ * `end: true` with the WAV as on the whisper backend, which whisper hears if the stream fails.
+ */
 export interface VoiceCapture {
   /** 16 kHz mono WAV of the sentence alone. Absent when nothing was said or the microphone failed. */
   wav?: Uint8Array;
@@ -194,9 +217,23 @@ export interface VoiceCapture {
   device?: string;
   reason?: 'nothing' | 'error';
   error?: string;
+  /** ~100 ms of the sentence as heard, 16 kHz PCM16 little-endian: for VoiceStudio, never kept. */
+  chunk?: Uint8Array;
+  seq?: number;
+  /** The `voice:listen` this answers (`VoiceListen.id`). */
+  listen?: number;
+  /** The last message of a streamed sentence. */
+  end?: boolean;
+  /** How much pre-roll from the ring the sentence began with, ms; absent or 0 when none. */
+  preRollMs?: number;
 }
 
-/** Main to the capture window: the wake phrase fired, open the microphone for one sentence. */
+/**
+ * Main to the capture window. Usually: the wake phrase fired, open the microphone for one sentence.
+ * Two more kinds ride the same channel (no new channel, docs/07): `standby` (the pre-roll ring:
+ * keep the tracks open and the last `preRollMs` in memory while voice is on) and `stop` (end
+ * capture `id` now: the streaming server's final came first).
+ */
 export interface VoiceListen {
   captureLabel: string;
   /** A follow-up window (no wake phrase): silence closes it without a transcript. */
@@ -209,15 +246,31 @@ export interface VoiceListen {
    */
   continuation?: boolean;
   maxMs?: number;
+  /** Main's number for this capture; its chunks and its end carry it back as `listen`. */
+  id?: number;
+  /**
+   * On a capture: how much of the ring it may start with (a continuation takes only what was heard
+   * since its first half closed). With `standby`: how much the ring holds. Absent or 0: none.
+   */
+  preRollMs?: number;
+  /** Stream the sentence as it is heard and end it after 600 ms of quiet (`END_SILENCE_MS_STREAMING`). */
+  stream?: boolean;
+  /** Hold the pre-roll ring: open the tracks and keep the last `preRollMs` of audio in memory. */
+  standby?: boolean;
+  /** End capture `id` now. */
+  stop?: boolean;
 }
 
 /**
- * The capture window's tracks, as they are (docs/11 § One turn at a time): `open` when the tracks
- * start, `speech` when the endpointer hears the sentence begin, `closed` the moment they stop. The
- * LISTENING light is driven by this and nothing else. CAPTURE WINDOW ONLY (`voice:mic`).
+ * The capture window's tracks, as they are (docs/11 § One turn at a time): `open` when a sentence
+ * capture starts, `speech` when the endpointer hears the sentence begin, `closed` the moment the
+ * sentence capture ends. The LISTENING light is driven by this and nothing else. `standby` (the
+ * pre-roll ring, 2026-11-11) means the tracks are open for the ring alone and no sentence is being
+ * heard: the light shows it exactly as `closed` (`reportMic`, services/turn.ts). CAPTURE WINDOW ONLY
+ * (`voice:mic`).
  */
 export interface VoiceMicState {
-  phase: 'open' | 'speech' | 'closed';
+  phase: 'open' | 'speech' | 'closed' | 'standby';
 }
 
 /** Main to the board: the wake phrase fired. */

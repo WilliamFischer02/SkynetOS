@@ -1,5 +1,5 @@
 ---
-updated: 2026-09-30
+updated: 2026-11-06
 status: active — room not yet built; drop installed by Prime in Phase 1
 owner-node: CC-SECRETARY (ScheduleOS room), U3 until Phase 7
 ---
@@ -77,9 +77,25 @@ catch attention at a glance.
   (`💰 MONEY SUNDAY` 18:00, `📅 WEEK BUILD` 18:45, `💻 UPDATE SYSTEMS` 13:00) do not exist on the
   calendar yet.
 
+- **2026-11-06, November shifts on the calendar (U1 CC-SECRETARY, William present).** William dropped
+  the "November Athletics Crew Lists" email (Audrey Schied, 2026-10-20; `.eml` in his Downloads). Six
+  rows carry his name. Read back, approved in session, written through the Google Calendar connector:
+  four shifts on `Work – Shifts` (Sat 11/07 XPression, VB vs Northern Arizona, 16:00–22:00 · Sun 11/08
+  Replay, WBB vs Portland, 12:00–17:00 · Sun 11/15 XPression, MBB vs Cal Poly, 13:00–19:00 · Wed 11/18
+  Camera 4 (Wireless), VB vs Northern Colorado, 16:00–22:00), installed convention (start = call, end =
+  game start + 3 h estimated, popup 60), and 24 chain events on `Work – Prep Blocks`, six per shift.
+  All 28 logged by event id in `schedule/changes.log.jsonl`. No stream overlapped, so no EXDATE. The two
+  rows already past (Mon 11/02 Replay, WBB vs Black Hills State, call 9:00; Thu 11/05 Replay, VB vs
+  Portland St, call 17:00) were skipped on his word. He is not on 11/07 MBB, 11/20, 11/21 or 11/25.
+- **Open, 2026-11-06:** Reclaim re-planned the weekend within a minute. Sat 11/07: `🍽 DINNER 60` now
+  23:00–23:45 after DECOMPRESS, MOVIE dropped, EDIT pushed to Sunday. Sun 11/08: `🍽 LUNCH 45` 18:00 and
+  `🍽 DINNER 60` 19:00 back to back, `🧠 SKYNET 60` 22:45–23:45. Flagged to William, nothing moved.
+  `schedule/pbs-shifts.json` was NOT written (it still holds the webhook URL), so `week.html` and both
+  calendar panes still do not show these shifts; the change log is the only local record.
+
 ## Blockers
 
-- How the PBS schedule arrives: unknown. Asked in Phase 2.
+- How the PBS schedule arrives: **answered 2026-11-06.** A monthly email, "<Month> Athletics Crew Lists", from Audrey Schied (Live Producer, Montana PBS), one block per game: position, name, call time. Per the November email, When I Work is dropped (it became Rippling) and email is the only place crew lists are posted; he tracks his own hours and files timesheets in MyMSU. Ingest: he drops the `.eml`, the secretary parses the plain-text part for his name.
 - Ross: ended (William, 2026-09-25). The `Work (WorkJam)` calendar is to be hidden or removed by him, and no WorkJam workflow survives.
 - **`schedule/pbs-shifts.json` keeps losing its shift rows.** First seen 2026-10-21 (SCHED-NUDGE):
   the file had been overwritten to hold only a Discord webhook URL, the 8 shift rows from 10-17
@@ -126,8 +142,12 @@ catch attention at a glance.
 ## Next
 
 0. **Restore `schedule/pbs-shifts.json`'s shift rows** from `schedule/changes.log.jsonl` and rotate
-   the Discord webhook (William's hands) — the recurring landmine above, now hit on four separate
-   scheduled runs (10-17, 10-21, 10-23, 10-24) with no fix yet.
+   the Discord webhook (William's hands) — the recurring landmine above, now hit on the fifteenth
+   separate scheduled run per `handoff.md`'s own count (10-17, 10-21, 10-23, 10-24, 11-03, 11-11,
+   11-13, 11-14, 11-16, 11-17 06:45, 11-17 21:30, 11-18 06:45, 11-19 21:30, 11-20 06:45, 11-21 06:45
+   (fourteenth), 11-23 06:45 (fifteenth, a catch-up run three and a half hours late); 11-15's 21:30
+   slot has no logged run at all — a gap, not a clean miss) with no fix yet. The four November shifts
+   (2026-11-06) are in the change log too, waiting for the same restore.
 1. **Rewrite `private/schedule/reclaim/habits.json`** from William's real 16-habit set (WRITE, ALBUM,
    EDIT, BUILD, SKYNET, CHANNEL, READ book, READ Comic, MOVIE, WALK, EXERCISE, MEDITATE, LUNCH,
    DINNER, PAY CARD, UPDATE SYSTEMS) and his own Personal/Working hours — the file still holds the

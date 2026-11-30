@@ -1,71 +1,247 @@
 /*
  * JARVIS Voice: the hologram window. A frameless window, resizable since 2026-09-27 (480 px square
  * by default, 320-1600 a side), or, in DESK layout, a tall panel at monitor one's right edge. The
- * head strip (the nav) and the stage drag the window, the controls do not; the grip in the corner
+ * control bar's gaps and the stage drag the window, the controls do not; the grip in the corner
  * resizes it. Sizes are multiples of --p, and --p here is `--holo-scale` device pixels: 1 below a
  * 640 px shorter side, 2 below 1280, 3 above (set by the page, `holoScaleFor`). So 11px Departure
  * Mono stays exact at every size.
- * No filter, no blur, no CSS transition on anything that draws pixels (docs/02 anti-mush); the
- * only animation in CSS is the recording light's border, which is a step, not a fade.
+ *
+ * The chrome (2026-11-11, docs/11 § The window, "The chrome"): ONE token layer, the first rule
+ * below, and every rule after it reads only tokens. From the top of the window: the control bar,
+ * the stage (globe, action layer, corner readouts, panels), the caption's box, the status strip,
+ * the text box. Every row but the stage is a FIXED height, so nothing JARVIS says or does
+ * re-measures the globe's square (the caption rises over the stage instead of pushing it).
+ *
+ * The pixel rules (docs/02 anti-mush, as the hologram has always applied them; test/hologram-css.test.ts
+ * holds the checkable half): no `filter` blur or drop-shadow, no `backdrop-filter`, no fractional
+ * `scale()` anywhere in this file, every shadow a whole-pixel ring with ZERO blur, raster elements
+ * nearest-neighbour. Glow is rings of palette colours, gradients, and additive (screen) layers.
+ * What may move: colour, border colour, background colour and opacity, over the motion tokens, and
+ * a gradient sheet sliding across the strip. No size or position is ever transitioned, so text never
+ * slides; the caption's word entrance stays in whole stepped frames, never a fade.
  */
 body.hologram-mode {
   margin: 0;
   overflow: hidden;
+  /* --c-bg, written out: the body is outside the token layer, and main paints the same (#04090F). */
   background: #04090f;
   user-select: none;
 }
 body.hologram-mode #root { height: 100vh; }
 
+/* ══════════════════════════════════ the token layer ══════════════════════════════════ */
+
 .holo-root {
-  --holo-ink: #48c8f0;
-  --holo-dim: #12466e;
-  --holo-bright: #b8f4ff;
-  /* The window's own chrome scale, from its shorter side: every --p below follows it. */
+  /*
+   * Palette. The globe's own ramps (HOLOGRAM_PALETTE and HOLOGRAM_FAULT_PALETTE in
+   * packages/shared/hologram.ts), darkest to white, and the three status LEDs (docs/02: on small
+   * marks only, never on large areas). Nothing below names a hex; it names one of these.
+   */
+  --holo-0: #04090f;
+  --holo-1: #0b1e36;
+  --holo-2: #12466e;
+  --holo-3: #1f80b8;
+  --holo-4: #48c8f0;
+  --holo-5: #b8f4ff;
+  --holo-6: #ffffff;
+  --amber-0: #0f0904;
+  --amber-1: #3a2208;
+  --amber-2: #6e4412;
+  --amber-3: #b87a1e;
+  --amber-4: #f0be46;
+  --amber-5: #ffe9b8;
+  --led-ok: #57c25a;
+  --led-warn: #e0a22e;
+  --led-fault: #d2453b;
+
+  /* Colour roles. The fault mood swaps these to the amber ramp, and everything follows. */
+  --c-bg: var(--holo-0);          /* the field: the window, panels, inputs */
+  --c-raise: var(--holo-1);       /* a raised surface: the control bar, hover, a lit card */
+  --c-line: var(--holo-2);        /* hairlines and quiet text */
+  --c-mid: var(--holo-3);         /* secondary text, the caption's fringe */
+  --c-ink: var(--holo-4);         /* body text */
+  --c-bright: var(--holo-5);      /* emphasis: a pressed switch, the word being said */
+  --c-hot: var(--holo-6);         /* white-hot: a press, the current step */
+  --c-focus: var(--holo-5);       /* the keyboard focus ring */
+  --c-warn: var(--led-warn);      /* DESK is live: the computer can be moved */
+  --c-scrim: rgb(4 9 15 / 0.86);  /* --c-bg, behind a caption that rises over the globe */
+  --c-clear: rgb(4 9 15 / 0);     /* the same, gone: where the scrim fades out */
+  /* Light, for the additive layers (screen-blended gradients): the ink and the bright, and nothing. */
+  --light-ink: rgb(72 200 240 / 0.2);
+  --light-ink-0: rgb(72 200 240 / 0);
+  --light-bright: rgb(184 244 255 / 0.85);
+  --light-bright-0: rgb(184 244 255 / 0);
+  /* The names the rules used before the tokens; kept so nothing that reads them changes. */
+  --holo-ink: var(--c-ink);
+  --holo-dim: var(--c-line);
+  --holo-bright: var(--c-bright);
+
+  /*
+   * The strip's state colours, one per turn phase (docs/11 § One turn at a time). From the raw
+   * ramps, not the roles, so a phase keeps its colour whatever the mood: brightness says how much
+   * it wants you (LISTENING and WAITING bright, ACTING white-hot), DONE is the ok LED, FAILED the
+   * fault ramp's amber, as the rest of the window goes on a fault.
+   */
+  --st-idle: var(--holo-2);
+  --st-standby: var(--holo-2);
+  --st-listening: var(--holo-5);
+  --st-heard: var(--holo-4);
+  --st-thinking: var(--holo-3);
+  --st-speaking: var(--holo-4);
+  --st-acting: var(--holo-6);
+  --st-waiting: var(--holo-5);
+  --st-done: var(--led-ok);
+  --st-failed: var(--amber-4);
+
+  /*
+   * Type. Departure Mono is the only face (docs/02 rule 8: text is bitmap, and it is the face this
+   * window loads; nothing is fetched). It is pixel-exact only at whole multiples of 11 px, so the
+   * roles differ in size, tracking and weight, never in fractional sizes:
+   *   display  the strip's state word: 11 px x scale, wide tracking, the phase's colour;
+   *   label    buttons, chips, readouts: 11 px x scale, 1-pixel tracking;
+   *   body     details and panels: 11 px x scale, no tracking;
+   *   caption  the readable line: 11-66 px, whole pixels, from the window (`captionTypeFor`,
+   *            packages/shared/holo-caption.ts; the page sets --cap-*), with a 1-unit faux bold and
+   *            the palette ring. Tabular figures everywhere (the face is monospaced anyway).
+   * The two family tokens are separate so a display face can be swapped in one line.
+   */
+  --font-display: "Departure Mono", ui-monospace, monospace;
+  --font-read: "Departure Mono", ui-monospace, monospace;
+  --type-label: calc(11px * var(--holo-scale, 1));
+  --line-label: calc(13 * var(--p));
+  --track-display: calc(2 * var(--p));
+  --track-label: var(--p);
+  --type-caption: var(--cap-size, calc(22px * var(--holo-scale, 1)));
+  --line-caption: var(--cap-line, calc(26 * var(--p)));
+  --track-caption: var(--cap-track, var(--p));
+  --cap-unit: var(--cap-u, var(--p));
+  --measure-caption: var(--cap-measure, 100%);
+
+  /* Space: whole chrome pixels. */
   --ui-scale: var(--holo-scale, 1);
   --p: calc(1px * var(--holo-scale, 1));
-  --gap: calc(4 * var(--p));
-  --pad: calc(6 * var(--p));
-  --f: calc(11px * var(--holo-scale, 1));
+  --s-1: var(--p);
+  --s-2: calc(2 * var(--p));
+  --s-3: calc(4 * var(--p));
+  --s-4: calc(6 * var(--p));
+  --s-5: calc(8 * var(--p));
+  --s-6: calc(10 * var(--p));
+  --s-7: calc(14 * var(--p));
+  /* The sizes every row is built from. */
+  --ctl-h: calc(24 * var(--p));       /* a control: docs/02, at least 24 x 24 chrome px */
+  --ctl-h-sm: calc(20 * var(--p));    /* a control inside the strip or a readout */
+  --strip-h: calc(30 * var(--p));     /* the status strip, always */
+  --lane: calc(5 * var(--p));         /* the strip's step lane: a 3 px bar, 1 px either side */
+  --accent: calc(2 * var(--p));       /* an accent bar: the strip's edge, a switch that is on */
+  --ring: calc(2 * var(--p));         /* the keyboard focus ring */
+  /* The older spacing names. */
+  --gap: var(--s-3);
+  --pad: var(--s-4);
+  --f: var(--type-label);
   --f2: calc(22px * var(--holo-scale, 1));
+
+  /*
+   * Radius. Square everywhere: every edge in this window is drawn on whole pixels, and a curve
+   * would be the one antialiased edge in it. The scale exists so that choice is one line.
+   */
+  --radius-none: 0;
+  --radius-ctl: var(--radius-none);
+  --radius-panel: var(--radius-none);
+
+  /* Motion. Collapsed to zero under prefers-reduced-motion (below), and every loop stops. */
+  --dur-fast: 120ms;      /* a hover, a press, a character typed */
+  --dur-base: 200ms;      /* a phase's colours arriving */
+  --dur-word: 150ms;      /* a caption word's stepped entrance (2026-11-11, the caption) */
+  --dur-fault: 500ms;     /* the fault blink: 2 Hz, like the board's fault LED */
+  --dur-flash: 600ms;     /* DONE's one flash; the carousel's lock blink */
+  --dur-blink: 1000ms;    /* a caret; WAITING's question mark */
+  --dur-shimmer: 1400ms;  /* THINKING's light passing along the strip */
+  --dur-scan: 1800ms;     /* the typing box's scan */
+  --dur-breath: 2400ms;   /* LISTENING breathing */
+  --ease-out: cubic-bezier(0.2, 0, 0, 1);
+  --ease-in-out: cubic-bezier(0.45, 0, 0.55, 1);
+  --ease-step: steps(1, end);
+}
+.holo-root.mood-fault {
+  /* The window's own background goes with it: the orb's canvas clears to the ramp's darkest step (post.ts), and a bg left blue showed its rectangle (smoke, 2026-11-12). */
+  --c-bg: var(--amber-0);
+  --c-raise: var(--amber-1);
+  --c-line: var(--amber-2);
+  --c-mid: var(--amber-3);
+  --c-ink: var(--amber-4);
+  --c-bright: var(--amber-5);
+  --c-focus: var(--amber-5);
+}
+@media (prefers-reduced-motion: reduce) {
+  .holo-root {
+    --dur-fast: 0ms;
+    --dur-base: 0ms;
+    --dur-word: 0ms;
+    --dur-fault: 0ms;
+    --dur-flash: 0ms;
+    --dur-blink: 0ms;
+    --dur-shimmer: 0ms;
+    --dur-scan: 0ms;
+    --dur-breath: 0ms;
+  }
+}
+
+/* ══════════════════════════════════ the window ══════════════════════════════════ */
+
+.holo-root {
   position: relative;
   box-sizing: border-box;
   display: flex;
   flex-direction: column;
-  gap: calc(6 * var(--p));
+  gap: var(--s-3);
   height: 100vh;
-  padding: calc(12 * var(--p));
-  background: #04090f;
-  border: var(--p) solid var(--holo-dim);
-  color: var(--holo-ink);
-  font-family: "Departure Mono", ui-monospace, monospace;
-  font-size: calc(11px * var(--holo-scale, 1));
-  line-height: calc(13 * var(--p));
+  /* 10 + 1 border: frame.tsx's ROOT_INSET_P, the caption's first guess before the stage is measured. */
+  padding: var(--s-6);
+  background: var(--c-bg);
+  border: var(--p) solid var(--c-line);
+  color: var(--c-ink);
+  font-family: var(--font-display);
+  font-size: var(--type-label);
+  line-height: var(--line-label);
+  font-variant-numeric: tabular-nums;
+  transition: border-color var(--dur-base) var(--ease-out);
 }
-.holo-root.mood-fault { --holo-ink: #f0be46; --holo-dim: #6e4412; --holo-bright: #ffe9b8; }
-.holo-root.mood-listening { border-color: var(--holo-ink); }
-.holo-root.desk { padding: calc(14 * var(--p)); }
+.holo-root.mood-listening { border-color: var(--c-ink); }
+.holo-root.desk { padding: var(--s-7); }
 
+/* ══════════════════════════════════ the control bar ══════════════════════════════════ */
+
+/*
+ * One bar: MIC, SAY, DESK, TRAIN, ACTS, DICT, minimise, close, on a raised strip with a hairline.
+ * Six share the width equally and clip rather than push past the edge (William, 2026-09-24: TRAIN
+ * ran off the right); minimise and close are fixed and small. Every one at least 24 x 24 chrome px
+ * (2026-09-27). The page decides the layout from the width in chrome px (`holoNavLayout`): one row
+ * at 480 and up, two rows of four below 480, icons with tooltips below 400. The bar's gaps drag the
+ * window; every control in it is no-drag.
+ *
+ * States, the same on every button in the window: at rest a word on the bar; hover lifts it onto a
+ * raised fill; pressed drops it one pixel onto a lit fill; ON (a switch that is on, a panel that is
+ * open) is the bright word over a 2-pixel accent; DESK live is that accent in warn; a keyboard
+ * focus is a 2-pixel ring inside the button that no neighbour can cover.
+ */
 .holo-nav {
   flex: 0 0 auto;
   display: flex;
-  gap: calc(3 * var(--p));
+  gap: var(--s-2);
+  box-sizing: border-box;
   width: 100%;
   min-width: 0;
-  /* The head strip drags the window (its gaps); every control in it is no-drag. */
+  padding: var(--s-2);
+  border: var(--p) solid var(--c-line);
+  border-radius: var(--radius-panel);
+  background: var(--c-raise);
   -webkit-app-region: drag;
 }
-/*
- * Eight buttons across the width: six share it equally and clip rather than push past the edge
- * (William, 2026-09-24: TRAIN ran off the right); minimise and close are fixed and small. Every
- * one at least 24 x 24 chrome px with 4 px padding (2026-09-27). The page decides the layout from
- * the width in chrome px (`holoNavLayout`): one row at 480 and up, two rows of four below 480, and
- * icons with tooltips below 400.
- */
 .holo-nav .holo-btn {
   flex: 1 1 0;
-  min-width: calc(24 * var(--p));
-  min-height: calc(24 * var(--p));
-  padding: calc(4 * var(--p));
+  min-width: var(--ctl-h);
+  min-height: var(--ctl-h);
+  padding: var(--s-3);
   overflow: hidden;
   text-overflow: clip;
   text-align: center;
@@ -77,24 +253,81 @@ body.hologram-mode #root { height: 100vh; }
 .holo-nav.icons .holo-btn .ui-icon { margin-right: 0; }
 /* A word kept for the accessible name when only the icon shows. Hidden, never blurred. */
 .holo-sr { position: absolute; width: var(--p); height: var(--p); overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-.holo-btn {
-  padding: calc(2 * var(--p)) calc(4 * var(--p));
-  min-height: calc(24 * var(--p));
-  border-color: var(--holo-dim);
-  color: var(--holo-ink);
-  background: #04090f;
+
+/* Every button in the window. `.holo-root` in front so the board's keycap (.btn, styles.css) never shows through. */
+.holo-root .holo-btn {
+  box-sizing: border-box;
+  min-height: var(--ctl-h);
+  padding: var(--s-2) var(--s-3);
+  border: var(--p) solid var(--c-line);
+  border-radius: var(--radius-ctl);
+  background: var(--c-bg);
+  color: var(--c-ink);
+  font-family: var(--font-display);
+  font-size: var(--type-label);
+  line-height: var(--line-label);
+  letter-spacing: var(--track-label);
   white-space: nowrap;
+  box-shadow: none;
+  transform: none;
+  transition:
+    color var(--dur-fast) var(--ease-out),
+    background-color var(--dur-fast) var(--ease-out),
+    border-color var(--dur-fast) var(--ease-out),
+    box-shadow var(--dur-fast) var(--ease-out);
 }
-.holo-btn:hover:not(:disabled) { border-color: var(--holo-ink); color: var(--holo-bright); background: #0b1e36; }
-.holo-btn:focus-visible { outline: var(--p) solid var(--holo-bright); outline-offset: var(--p); }
-.holo-btn.on { border-color: var(--holo-ink); color: var(--holo-bright); background: #0b1e36; }
-.holo-btn.on.warn { border-color: var(--warn); color: var(--warn); }
-.holo-btn.primary { border-color: var(--holo-ink); }
-.holo-btn.holo-wide { width: 100%; min-height: calc(24 * var(--p)); margin-top: auto; }
+/* On the bar a button is a word until it is touched: no box of its own at rest. */
+.holo-root .holo-nav .holo-btn { border-color: transparent; background: transparent; }
+.holo-root .holo-btn.primary { border-color: var(--c-ink); color: var(--c-bright); }
+.holo-root .holo-btn.on {
+  border-color: var(--c-ink);
+  background: var(--c-raise);
+  color: var(--c-bright);
+  box-shadow: inset 0 calc(-1 * var(--accent)) 0 0 var(--c-ink);
+}
+.holo-root .holo-nav .holo-btn.on { border-color: transparent; background: var(--c-bg); }
+.holo-root .holo-btn.on.warn {
+  border-color: var(--c-warn);
+  color: var(--c-warn);
+  box-shadow: inset 0 calc(-1 * var(--accent)) 0 0 var(--c-warn);
+}
+.holo-root .holo-nav .holo-btn.on.warn { border-color: transparent; }
+.holo-root .holo-btn:hover:not(:disabled) {
+  border-color: var(--c-ink);
+  background: var(--c-raise);
+  color: var(--c-bright);
+}
+.holo-root .holo-nav .holo-btn:hover:not(:disabled) { border-color: var(--c-line); background: var(--c-line); }
+.holo-root .holo-btn.on.warn:hover:not(:disabled) { color: var(--c-warn); }
+.holo-root .holo-btn:active:not(:disabled) {
+  background: var(--c-mid);
+  color: var(--c-hot);
+  border-color: var(--c-mid);
+  /* One whole pixel down: pressed. Never a scale. */
+  transform: translateY(var(--p));
+}
+.holo-root .holo-btn:focus-visible {
+  outline: var(--ring) solid var(--c-focus);
+  outline-offset: calc(-1 * var(--ring));
+  color: var(--c-bright);
+}
+.holo-root .holo-btn:disabled {
+  border-color: var(--c-line);
+  color: var(--c-line);
+  cursor: not-allowed;
+}
+.holo-root .holo-nav .holo-btn:disabled { border-color: transparent; }
+.holo-root .holo-btn.holo-wide { width: 100%; min-height: var(--ctl-h); margin-top: auto; }
 /* The recording light: a stepped border, on 500 ms and off 500 ms. Steps, never a fade. */
-.holo-btn.rec { border-color: var(--fault); color: var(--fault); animation: holo-rec 1s steps(1, end) infinite; }
-@keyframes holo-rec { 0% { border-color: var(--fault); } 50% { border-color: var(--holo-dim); } 100% { border-color: var(--fault); } }
-@media (prefers-reduced-motion: reduce) { .holo-btn.rec { animation: none; } }
+.holo-root .holo-btn.rec {
+  border-color: var(--led-fault);
+  color: var(--led-fault);
+  box-shadow: inset 0 calc(-1 * var(--accent)) 0 0 var(--led-fault);
+  animation: holo-rec var(--dur-blink) var(--ease-step) infinite;
+}
+@keyframes holo-rec { 0% { border-color: var(--led-fault); } 50% { border-color: var(--c-line); } 100% { border-color: var(--led-fault); } }
+
+/* ══════════════════════════════════ the stage ══════════════════════════════════ */
 
 .holo-stage {
   position: relative;
@@ -109,124 +342,455 @@ body.hologram-mode #root { height: 100vh; }
 }
 .holo-canvas.legacy { image-rendering: pixelated; }
 
-.holo-caption {
-  flex: 0 0 auto;
-  max-height: calc(26 * var(--p));
-  overflow: hidden;
-  text-align: center;
-  text-transform: uppercase;
-  color: var(--holo-ink);
-  word-break: break-word;
-}
-.holo-root.mood-listening .holo-caption { color: var(--holo-bright); }
-
 /*
- * The status strip (TurnStrip, 2026-09-27): what JARVIS is doing this moment. One row: glyph, the
- * phase word, the detail (the step, the question, the error), the timer, PENDING, STOP; under it,
- * one cell per plan step. Every size a multiple of --p; no transitions, so it changes in whole
- * frames like the rest of the chrome.
+ * The stage's corner readouts (were rows under the caption until 2026-11-11): top left the Claude
+ * Code session the centre came from, or the picker when more than one is live; top right which voice
+ * is saying the line. Case is kept: `PROFILE jarvis · FINE-TUNED model_1500_pruned` names real files.
+ * Over the stage, so neither appearing moves the globe; under the panels, which cover them.
  */
-.holo-turn {
-  flex: 0 0 auto;
+.holo-stage-meta {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 0;
   display: flex;
-  flex-direction: column;
-  gap: calc(2 * var(--p));
-  padding: calc(2 * var(--p)) calc(4 * var(--p));
-  border: var(--p) solid var(--holo-dim);
-  background: #04090f;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--s-5);
+  pointer-events: none;
+  letter-spacing: var(--track-label);
+}
+.holo-stage-meta > * { min-width: 0; max-width: 50%; }
+.holo-session-label,
+.holo-voice-line {
+  overflow: hidden;
+  padding: 0 var(--s-2);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  background: var(--c-scrim);
+  color: var(--c-mid);
+}
+.holo-voice-line { margin-left: auto; text-align: right; color: var(--c-ink); box-shadow: inset calc(-1 * var(--accent)) 0 0 0 var(--st-speaking); }
+.holo-root .holo-session-picker {
+  flex: 0 1 auto;
+  min-height: var(--ctl-h-sm);
+  pointer-events: auto;
   -webkit-app-region: no-drag;
 }
+
+/* ══════════════════════════════════ the caption ══════════════════════════════════ */
+
+/*
+ * The caption's box: ONE caption line tall, always, so the globe never changes size because a line
+ * was said (2026-11-11). The plain caption and the word-by-word caption both sit on its floor and
+ * grow UP: a line that needs more rows rises over the foot of the stage on a scrim of the field's
+ * own colour, solid behind the text and clear above it. Pointer-transparent: it never takes a click
+ * from the panel or the globe under it.
+ *
+ * Readable across a room: the size is the largest whole multiple of 11 px the window allows
+ * (`captionTypeFor`: 22 px at the 480 default, 44 px in a 720 x 1280 portrait, 55 px at
+ * 1920 x 1080), tracked by whole pixels, thickened one caption-pixel by a same-colour shadow (the
+ * face has one weight), held to 40 characters a line, centred.
+ */
+.holo-captions {
+  position: relative;
+  z-index: 2;
+  flex: 0 0 auto;
+  height: calc(var(--line-caption) + 2 * var(--p));
+  pointer-events: none;
+}
+.holo-caption,
+.holo-say {
+  --cap-halo: var(--holo-1);
+  --cap-halo-hot: var(--holo-2);
+  --cap-mid: var(--holo-3);
+  --cap-flash: var(--holo-6);
+  /* The faux bold, then the ring: four whole-pixel shadows one step above the field. Zero blur. */
+  --cap-weight: var(--cap-unit) 0 0 currentColor;
+  --cap-ring:
+    var(--cap-weight),
+    var(--cap-unit) 0 0 var(--cap-halo), calc(-1 * var(--cap-unit)) 0 0 var(--cap-halo),
+    0 var(--cap-unit) 0 var(--cap-halo), 0 calc(-1 * var(--cap-unit)) 0 var(--cap-halo);
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  box-sizing: border-box;
+  min-height: 100%;
+  max-width: var(--measure-caption);
+  margin: 0 auto;
+  padding: var(--p) 0;
+  font-family: var(--font-read);
+  font-size: var(--type-caption);
+  line-height: var(--line-caption);
+  letter-spacing: var(--track-caption);
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+  text-transform: uppercase;
+  color: var(--c-ink);
+  background: linear-gradient(to top, var(--c-scrim) 0, var(--c-scrim) calc(100% - var(--line-caption)), var(--c-clear) 100%);
+  transition: color var(--dur-base) var(--ease-out);
+}
+.holo-root.mood-fault .holo-caption,
+.holo-root.mood-fault .holo-say {
+  --cap-halo: var(--amber-1);
+  --cap-halo-hot: var(--amber-2);
+  --cap-mid: var(--amber-3);
+}
+/* The plain caption (READY, LISTENING, the sentence heard, a fault): three lines at most, then an ellipsis. */
+.holo-caption {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  overflow: hidden;
+  word-break: break-word;
+  text-shadow: var(--cap-ring);
+}
+.holo-root.mood-listening .holo-caption { color: var(--c-bright); }
+
+/*
+ * The line being said, word by word (HoloCaption.tsx, timing in packages/shared/holo-caption.ts).
+ * It takes the caption's place while a line is said, and the plain caption steps aside (the :has
+ * rule). Every word is laid out from the start, hidden, so its height is set once per line: it
+ * wraps, it never clips, and a word longer than the line breaks inside itself.
+ *
+ * A word arrives in whole frames, never a fade: two frames a ghost in the mid blue 3 caption-pixels
+ * low, two frames white-hot with a 2-pixel fringe either side (mid blue left, ink right), two frames
+ * bright with a 1-pixel fringe 1 pixel low, then its rest colour and ring. Every step is a palette
+ * colour on a whole pixel. The word being said is the bright ink with the stronger ring, and a bar
+ * under it fills in eighths as it is said. Reduced motion: the page shows the whole line at once,
+ * and nothing here moves.
+ */
+.holo-caption:has(+ .holo-say) { display: none; }
+.holo-say {
+  display: block;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.holo-w {
+  --w-c: var(--c-ink);
+  --w-glow:
+    var(--cap-weight),
+    var(--cap-unit) 0 0 var(--cap-halo), calc(-1 * var(--cap-unit)) 0 0 var(--cap-halo),
+    0 var(--cap-unit) 0 var(--cap-halo), 0 calc(-1 * var(--cap-unit)) 0 var(--cap-halo);
+  position: relative;
+  display: inline-block;
+  max-width: 100%;
+  visibility: hidden;
+  color: var(--w-c);
+  text-shadow: var(--w-glow);
+}
+.holo-w.in {
+  visibility: visible;
+  animation: holo-w-in var(--dur-word) var(--ease-step) both;
+}
+.holo-w.now {
+  --w-c: var(--c-bright);
+  --w-glow:
+    var(--cap-weight),
+    var(--cap-unit) 0 0 var(--cap-halo-hot), calc(-1 * var(--cap-unit)) 0 0 var(--cap-halo-hot),
+    0 var(--cap-unit) 0 var(--cap-halo-hot), 0 calc(-1 * var(--cap-unit)) 0 var(--cap-halo-hot),
+    var(--cap-unit) var(--cap-unit) 0 var(--cap-halo), calc(-1 * var(--cap-unit)) var(--cap-unit) 0 var(--cap-halo),
+    var(--cap-unit) calc(-1 * var(--cap-unit)) 0 var(--cap-halo), calc(-1 * var(--cap-unit)) calc(-1 * var(--cap-unit)) 0 var(--cap-halo);
+}
+/* How far through the current word the voice is: --k, in eighths, set by the page. */
+.holo-w.now::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  width: calc(var(--k, 0) * 100%);
+  height: var(--cap-unit);
+  background: var(--cap-mid);
+}
+@keyframes holo-w-in {
+  0% { color: var(--cap-mid); transform: translateY(calc(3 * var(--cap-unit))); text-shadow: none; }
+  22% {
+    color: var(--cap-flash);
+    transform: translateY(calc(2 * var(--cap-unit)));
+    text-shadow: calc(-2 * var(--cap-unit)) 0 0 var(--cap-mid), calc(2 * var(--cap-unit)) 0 0 var(--c-ink);
+  }
+  44% {
+    color: var(--c-bright);
+    transform: translateY(var(--cap-unit));
+    text-shadow: calc(-1 * var(--cap-unit)) 0 0 var(--cap-mid), var(--cap-unit) 0 0 var(--c-ink);
+  }
+  67%, 100% { color: var(--w-c); transform: none; text-shadow: var(--w-glow); }
+}
+
+/* ══════════════════════════════════ the status strip ══════════════════════════════════ */
+
+/*
+ * The status strip (TurnStrip, 2026-09-27; a fixed status bar since 2026-11-11): what JARVIS is
+ * doing this moment. Always laid out at --strip-h, so a phase change never moves anything: one row
+ * (glyph, the phase word, the detail, the timer, MIC, PENDING, STOP) over a lane that holds one
+ * cell per plan step. With nothing to say it is `quiet`: the box stays, empty, invisible.
+ *
+ * Each phase sets `--st` from its own token and one cue, all whole-pixel colour and light, no blur:
+ *   LISTENING  the accent, the dot and the border breathe (2.4 s)
+ *   HEARD      one pass of light along the strip: received
+ *   THINKING   the light keeps passing (a gradient sheet sliding, screen-blended)
+ *   SPEAKING   a carrier of light runs along the lane
+ *   ACTING     white-hot; the current step's cell pulses, the done ones stay lit
+ *   WAITING    the question mark blinks in whole steps, like a caret
+ *   DONE       the ok LED's green, one flash of the field, then still
+ *   FAILED     amber, the border blinks twice at 2 Hz (the board's fault LED), then still
+ * The word sits in a fixed-width slot and the timer in a fixed-width tabular one, so the detail
+ * never jumps sideways as the phase or the seconds change.
+ */
+.holo-turn {
+  --st: var(--st-idle);
+  position: relative;
+  flex: 0 0 auto;
+  box-sizing: border-box;
+  height: var(--strip-h);
+  padding: 0 var(--s-3) 0 calc(var(--accent) + var(--s-3));
+  border: var(--p) solid var(--c-line);
+  border-radius: var(--radius-panel);
+  background: var(--c-bg);
+  overflow: hidden;
+  font-size: var(--type-label);
+  line-height: var(--line-label);
+  -webkit-app-region: no-drag;
+  transition: border-color var(--dur-base) var(--ease-out), background-color var(--dur-base) var(--ease-out);
+}
+/* The accent: a 2-pixel bar down the left edge in the phase's colour. */
+.holo-turn::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  width: var(--accent);
+  background: var(--st);
+  transition: background-color var(--dur-base) var(--ease-out);
+}
+/* The light: a gradient sheet the phases slide along the strip, added to what is under it (screen). */
+.holo-turn::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: 40%;
+  opacity: 0;
+  pointer-events: none;
+  mix-blend-mode: screen;
+  background: linear-gradient(90deg, var(--light-ink-0) 0%, var(--light-ink) 50%, var(--light-ink-0) 100%);
+  transform: translateX(-100%);
+}
+.holo-turn.quiet {
+  display: flex;
+  align-items: center;
+  border-color: transparent;
+  background: transparent;
+}
+.holo-turn.quiet::before { background: transparent; }
+
 .holo-turn-row {
   display: flex;
   align-items: center;
-  gap: calc(4 * var(--p));
-  min-height: calc(20 * var(--p));
+  gap: var(--s-3);
+  height: calc(var(--strip-h) - 2 * var(--p) - var(--lane));
   min-width: 0;
+  white-space: nowrap;
+  animation: holo-turn-in var(--dur-base) var(--ease-out) both;
 }
-.holo-turn-glyph { flex: 0 0 auto; width: calc(10 * var(--p)); text-align: center; color: var(--holo-bright); }
-.holo-turn-word { flex: 0 0 auto; color: var(--holo-bright); }
-.holo-turn-detail { flex: 1 1 auto; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: var(--holo-ink); }
-.holo-turn-time { flex: 0 0 auto; color: var(--holo-ink); font-variant-numeric: tabular-nums; }
+@keyframes holo-turn-in { from { opacity: 0; } to { opacity: 1; } }
+.holo-turn-glyph {
+  flex: 0 0 auto;
+  width: calc(10 * var(--p));
+  text-align: center;
+  color: var(--st);
+  transition: color var(--dur-base) var(--ease-out);
+}
+/* The display role: the phase word, tracked wide, in the phase's colour, in a slot nine letters wide. */
+.holo-turn-word {
+  flex: 0 0 auto;
+  min-width: calc(9 * (7 * var(--p) + var(--track-display)));
+  font-family: var(--font-display);
+  letter-spacing: var(--track-display);
+  color: var(--st);
+  transition: color var(--dur-base) var(--ease-out);
+}
+.holo-turn-detail {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  color: var(--c-ink);
+}
+.holo-turn-time {
+  flex: 0 0 auto;
+  min-width: 5ch;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  color: var(--c-mid);
+}
 .holo-turn-chip {
   flex: 0 0 auto;
-  padding: 0 calc(3 * var(--p));
-  border: var(--p) solid var(--holo-ink);
-  color: var(--holo-bright);
+  padding: 0 var(--s-2);
+  border: var(--p) solid var(--c-ink);
+  letter-spacing: var(--track-label);
+  color: var(--c-bright);
 }
+.holo-turn-chip.mic { border-color: var(--st-listening); color: var(--st-listening); }
 .holo-turn-chip.pending { border-style: dashed; }
-.holo-turn-stop { flex: 0 0 auto; min-height: calc(20 * var(--p)); border-color: var(--holo-bright); color: var(--holo-bright); }
-.holo-turn-bar { display: flex; gap: var(--p); height: calc(3 * var(--p)); }
-.holo-turn-bar > span { flex: 1 1 0; background: var(--holo-dim); }
-.holo-turn-bar > span.on { background: var(--holo-bright); }
-.holo-turn.phase-listening,
-.holo-turn.phase-acting { border-color: var(--holo-ink); }
-.holo-turn.phase-waiting { border-color: var(--holo-bright); }
-.holo-turn.phase-failed { --holo-ink: #f0be46; --holo-dim: #6e4412; --holo-bright: #ffe9b8; border-color: var(--holo-ink); }
-.holo-turn.phase-done .holo-turn-glyph { color: var(--holo-bright); }
+/* A microphone in standby (a pre-roll buffer, waiting for the wake phrase): a small dim dot. */
+.holo-turn-standby {
+  flex: 0 0 auto;
+  width: calc(3 * var(--p));
+  height: calc(3 * var(--p));
+  background: var(--st-standby);
+}
+.holo-root .holo-turn .holo-turn-stop {
+  flex: 0 0 auto;
+  min-height: var(--ctl-h-sm);
+  padding: 0 var(--s-3);
+  border-color: var(--c-bright);
+  color: var(--c-bright);
+}
+.holo-root .holo-turn .holo-turn-stop:hover:not(:disabled) { border-color: var(--amber-4); background: var(--amber-1); color: var(--amber-5); }
+
+/* The lane: one cell per step, in the strip's last five pixels. Always there, so a plan never grows the strip. */
+.holo-turn-bar {
+  position: absolute;
+  left: calc(var(--accent) + var(--s-3));
+  right: var(--s-3);
+  bottom: var(--p);
+  height: calc(var(--lane) - 2 * var(--p));
+  display: flex;
+  gap: var(--p);
+}
+.holo-turn-bar > span {
+  flex: 1 1 0;
+  background: var(--c-line);
+  transition: background-color var(--dur-base) var(--ease-out);
+}
+.holo-turn-bar > span.on { background: var(--c-ink); }
+.holo-turn-bar > span.now { background: var(--st-acting); animation: holo-cell var(--dur-blink) var(--ease-in-out) infinite; }
+
+/* The phases. */
+.holo-turn.phase-idle { --st: var(--st-idle); }
+.holo-turn.phase-listening { --st: var(--st-listening); border-color: var(--st-listening); animation: holo-breath-line var(--dur-breath) var(--ease-in-out) infinite; }
+.holo-turn.phase-listening::before,
+.holo-turn.phase-listening .holo-turn-glyph { animation: holo-breath var(--dur-breath) var(--ease-in-out) infinite; }
+.holo-turn.phase-heard { --st: var(--st-heard); }
+.holo-turn.phase-heard::after { animation: holo-sweep var(--dur-shimmer) var(--ease-out) 1 both; }
+.holo-turn.phase-thinking { --st: var(--st-thinking); }
+.holo-turn.phase-thinking::after { animation: holo-sweep var(--dur-shimmer) linear infinite; }
+.holo-turn.phase-speaking { --st: var(--st-speaking); }
+.holo-turn.phase-speaking::after {
+  top: auto;
+  bottom: var(--p);
+  height: calc(var(--lane) - 2 * var(--p));
+  width: 30%;
+  background: linear-gradient(90deg, var(--light-bright-0) 0%, var(--light-bright) 50%, var(--light-bright-0) 100%);
+  animation: holo-sweep var(--dur-shimmer) linear infinite;
+}
+.holo-turn.phase-acting { --st: var(--st-acting); border-color: var(--st-acting); }
+.holo-turn.phase-waiting { --st: var(--st-waiting); border-color: var(--st-waiting); }
+.holo-turn.phase-waiting .holo-turn-glyph { animation: holo-blink var(--dur-blink) var(--ease-step) infinite; }
+.holo-turn.phase-done { --st: var(--st-done); animation: holo-done var(--dur-flash) var(--ease-out) 1 both; }
+.holo-turn.phase-failed {
+  --st: var(--st-failed);
+  --c-line: var(--amber-2);
+  --c-mid: var(--amber-3);
+  --c-ink: var(--amber-4);
+  --c-bright: var(--amber-5);
+  --holo-ink: var(--amber-4);
+  --holo-dim: var(--amber-2);
+  --holo-bright: var(--amber-5);
+  border-color: var(--st-failed);
+  animation: holo-fault var(--dur-fault) var(--ease-step) 2;
+}
+
+@keyframes holo-breath { 0%, 100% { opacity: 1; } 50% { opacity: 0.35; } }
+@keyframes holo-breath-line { 0%, 100% { border-color: var(--st-listening); } 50% { border-color: var(--holo-3); } }
+@keyframes holo-sweep { 0% { opacity: 1; transform: translateX(-100%); } 100% { opacity: 1; transform: translateX(250%); } }
+@keyframes holo-blink { 50% { opacity: 0.25; } }
+@keyframes holo-cell { 0%, 100% { background-color: var(--st-acting); } 50% { background-color: var(--holo-4); } }
+@keyframes holo-done { from { background-color: var(--holo-1); } to { background-color: var(--holo-0); } }
+@keyframes holo-fault { 0% { border-color: var(--st-failed); } 50% { border-color: var(--amber-1); } 100% { border-color: var(--st-failed); } }
+
+/* ══════════════════════════════════ the text box ══════════════════════════════════ */
 
 .holo-input-row {
   flex: 0 0 auto;
   display: flex;
-  gap: calc(4 * var(--p));
+  gap: var(--s-3);
   -webkit-app-region: no-drag;
 }
 /* SEND keeps its size and the text box takes the rest, so both fit on one row at every width. */
-.holo-input-row .holo-btn { flex: 0 0 auto; min-width: calc(24 * var(--p)); }
+.holo-input-row .holo-btn { flex: 0 0 auto; min-width: var(--ctl-h); }
 .holo-input,
 .holo-select {
   flex: 1 1 auto;
   min-width: 0;
   box-sizing: border-box;
-  min-height: calc(24 * var(--p));
-  padding: 0 calc(4 * var(--p));
-  border: var(--p) solid var(--holo-dim);
-  background: #04090f;
-  color: var(--holo-bright);
+  min-height: var(--ctl-h);
+  padding: 0 var(--s-3);
+  border: var(--p) solid var(--c-line);
+  border-radius: var(--radius-ctl);
+  background: var(--c-bg);
+  color: var(--c-bright);
   font: inherit;
+  transition: border-color var(--dur-fast) var(--ease-out), background-color var(--dur-fast) var(--ease-out);
 }
-.holo-input::placeholder { color: var(--holo-dim); }
+.holo-input::placeholder { color: var(--c-mid); }
+.holo-input:hover:not(:disabled),
+.holo-select:hover:not(:disabled) { border-color: var(--c-mid); }
 .holo-input:focus-visible,
-.holo-select:focus-visible { outline: var(--p) solid var(--holo-bright); outline-offset: 0; }
+.holo-select:focus-visible {
+  border-color: var(--c-ink);
+  background: var(--c-raise);
+  outline: var(--ring) solid var(--c-focus);
+  outline-offset: calc(-1 * var(--ring));
+}
 
-/* Panels over the stage: TRAIN, DESK, ACTIONS. */
+/* ══════════════════════════════════ panels: TRAIN, DESK, ACTIONS ══════════════════════════════════ */
+
 .holo-panel {
   position: absolute;
   inset: 0;
   display: flex;
   flex-direction: column;
-  gap: calc(4 * var(--p));
-  padding: calc(4 * var(--p));
-  /* A panel scrolls inside the stage; it never grows the window or pushes the nav off. */
+  gap: var(--s-3);
+  padding: var(--s-3);
+  /* A panel scrolls inside the stage; it never grows the window or pushes the bar off. */
   overflow-x: hidden;
   overflow-y: auto;
-  background: #04090f;
-  border: var(--p) solid var(--holo-dim);
+  background: var(--c-bg);
+  border: var(--p) solid var(--c-line);
+  border-radius: var(--radius-panel);
+  box-shadow: inset 0 var(--accent) 0 0 var(--c-ink);
   -webkit-app-region: no-drag;
 }
 .holo-root .holo-panel > * { flex-shrink: 0; }
-.holo-train-row { display: flex; gap: calc(3 * var(--p)); align-items: center; min-width: 0; }
+.holo-train-row { display: flex; gap: var(--s-2); align-items: center; min-width: 0; }
 /* Nothing in a row may push past the panel: buttons shrink, text clips with an ellipsis. */
 .holo-train-row > * { min-width: 0; }
 .holo-train-row .holo-btn { flex: 0 1 auto; overflow: hidden; text-overflow: ellipsis; }
 .holo-train-row .holo-select { flex: 1 1 0; }
-.holo-count { flex: 1 1 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.holo-count { flex: 1 1 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; letter-spacing: var(--track-label); color: var(--c-ink); }
 .holo-line {
   flex: 1 1 auto;
   min-height: 0;
   overflow: hidden;
-  padding: calc(2 * var(--p)) 0;
-  color: var(--holo-bright);
-  font-size: calc(11px * var(--holo-scale, 1));
-  line-height: calc(13 * var(--p));
+  padding: var(--s-2) 0;
+  color: var(--c-bright);
+  font-size: var(--type-label);
+  line-height: var(--line-label);
 }
-.holo-train-error { color: var(--warn); }
+.holo-train-error { color: var(--c-warn); }
 
 /* Imported clips (npm run profile:import): file, play, transcript. Scrolls inside the panel. */
-.holo-imports { list-style: none; margin: calc(2 * var(--p)) 0 0; padding: 0; max-height: calc(120 * var(--p)); overflow-y: auto; display: flex; flex-direction: column; gap: var(--p); }
-.holo-import { display: flex; gap: calc(2 * var(--p)); align-items: center; }
+.holo-imports { list-style: none; margin: var(--s-2) 0 0; padding: 0; max-height: calc(120 * var(--p)); overflow-y: auto; display: flex; flex-direction: column; gap: var(--p); }
+.holo-import { display: flex; gap: var(--s-2); align-items: center; }
 .holo-import-name { flex: 0 0 calc(40 * var(--p)); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .holo-import-text { flex: 1 1 auto; min-width: 0; }
-.holo-import.needs .holo-import-text { border-color: var(--warn); }
+.holo-import.needs .holo-import-text { border-color: var(--c-warn); }
 
 /* ACTIONS: the recorded steps, and the saved list. */
 .holo-steps {
@@ -235,56 +799,45 @@ body.hologram-mode #root { height: 100vh; }
   margin: 0;
   padding: 0 0 0 calc(18 * var(--p));
   overflow-y: auto;
-  color: var(--holo-ink);
+  color: var(--c-ink);
 }
 .holo-steps li { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .holo-actions { list-style: none; margin: 0; padding: 0; flex: 1 1 auto; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: var(--p); }
-.holo-action { display: flex; gap: calc(3 * var(--p)); align-items: center; min-width: 0; }
-.holo-action-name { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--holo-bright); }
-.holo-action-meta { flex: 0 0 auto; color: var(--holo-dim); }
+.holo-action { display: flex; gap: var(--s-2); align-items: center; min-width: 0; }
+.holo-action-name { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--c-bright); }
+.holo-action-meta { flex: 0 0 auto; color: var(--c-mid); }
 
-/*
- * Under the caption (2026-09-27): which voice is saying the line, the session label or picker, and
- * the perf readout. Case is kept: `PROFILE jarvis · FINE-TUNED model_1500_pruned` names real files.
- */
-.holo-voice-line,
-.holo-session-label {
-  flex: 0 0 auto;
-  overflow: hidden;
-  text-align: center;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-  color: var(--holo-dim);
-}
-.holo-voice-line { color: var(--holo-ink); }
-.holo-session-picker { flex: 0 0 auto; -webkit-app-region: no-drag; }
 /* The TRAIN panel's "what speaks" line: the truth about the next line, in the bright ink. */
 .holo-voice-now {
   flex: 0 0 auto;
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
-  color: var(--holo-bright);
+  color: var(--c-bright);
 }
-.holo-voice-now[data-backend="sapi"] { color: var(--holo-ink); }
+.holo-voice-now[data-backend="sapi"] { color: var(--c-ink); }
+
+/* ══════════════════════════════════ the corner pieces ══════════════════════════════════ */
+
 /* Ctrl+Shift+P: fps and frame ms, a tiny monospace corner readout. Above everything, clicks pass through. */
 .holo-perf {
   position: fixed;
-  top: calc(2 * var(--p));
-  left: calc(2 * var(--p));
+  top: var(--s-2);
+  left: var(--s-2);
   z-index: 10;
-  padding: 0 calc(2 * var(--p));
-  background: #04090f;
-  color: var(--holo-bright);
-  font-family: "Departure Mono", ui-monospace, monospace;
+  padding: 0 var(--s-2);
+  background: var(--c-bg);
+  color: var(--c-bright);
+  font-family: var(--font-display);
   pointer-events: none;
   white-space: nowrap;
 }
 
 /*
  * The size grip (2026-09-27): 8 x 8 pixels in copper in the bottom-right corner, inside a 12 px
- * hit box that ends where the content begins. Windows' own borders resize the window too
- * (thickFrame); the grip drags through `hologram:setSize`. Hidden in DESK, which owns the bounds.
+ * hit box that ends where the content begins. Copper, the board's own metal, is the one non-blue in
+ * the window on purpose: it is the window's frame, not JARVIS. Windows' own borders resize the window
+ * too (thickFrame); the grip drags through `hologram:setSize`. Hidden in DESK, which owns the bounds.
  */
 .holo-grip {
   position: absolute;
@@ -297,10 +850,28 @@ body.hologram-mode #root { height: 100vh; }
   justify-content: flex-end;
   width: calc(12 * var(--p));
   height: calc(12 * var(--p));
-  padding: calc(2 * var(--p));
+  padding: var(--s-2);
   color: var(--copper);
   cursor: nwse-resize;
   touch-action: none;
   -webkit-app-region: no-drag;
 }
 .holo-grip svg { display: block; width: calc(8 * var(--p)); height: calc(8 * var(--p)); }
+
+/* ══════════════════════════════════ reduced motion ══════════════════════════════════ */
+
+/*
+ * The durations are already zero (the token layer); every loop and every one-shot cue stops too.
+ * Each selector is at least as specific as the phase rule it stops, and comes after it.
+ */
+@media (prefers-reduced-motion: reduce) {
+  .holo-root .holo-btn.rec,
+  .holo-root .holo-w.in,
+  .holo-root .holo-turn,
+  .holo-root .holo-turn::before,
+  .holo-root .holo-turn::after,
+  .holo-root .holo-turn .holo-turn-row,
+  .holo-root .holo-turn .holo-turn-glyph,
+  .holo-root .holo-turn-bar > span.now { animation: none; }
+  .holo-root .holo-w.now::after { display: none; }
+}

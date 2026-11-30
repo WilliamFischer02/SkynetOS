@@ -56,7 +56,12 @@ export interface TrayState {
   autostartSupported: boolean;
 }
 
-export type TrayAction = 'openBoard' | 'openHologram' | 'toggleVoice' | 'toggleDesktop' | 'toggleAutostart' | 'quit';
+/**
+ * `voiceOnly` (2026-11-11, docs/11 § Voice only): JARVIS Voice without the board. The JARVIS window
+ * opens (or comes forward) first, then the board window closes; SkynetOS keeps running because the
+ * JARVIS window is open. "Open board" brings a board back, creating one if it was closed.
+ */
+export type TrayAction = 'openBoard' | 'openHologram' | 'voiceOnly' | 'toggleVoice' | 'toggleDesktop' | 'toggleAutostart' | 'quit';
 
 export type TrayMenuItem =
   | { type: 'normal'; id: TrayAction; label: string; enabled?: boolean }
@@ -72,6 +77,7 @@ export function trayMenuTemplate(state: TrayState): TrayMenuItem[] {
   return [
     { type: 'normal', id: 'openBoard', label: 'Open board' },
     { type: 'normal', id: 'openHologram', label: 'JARVIS Voice' },
+    { type: 'normal', id: 'voiceOnly', label: 'JARVIS Voice only' },
     { type: 'checkbox', id: 'toggleVoice', label: 'Voice', checked: state.voice },
     { type: 'checkbox', id: 'toggleDesktop', label: 'Desk control', checked: state.desktop },
     { type: 'separator' },

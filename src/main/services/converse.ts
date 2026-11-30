@@ -14,17 +14,20 @@ import { boardBlock, type BoardContextSession } from '@shared/board-context.js';
 import { boardContext } from './board-context.js';
 import { listSessions } from './session-manager.js';
 import { getSettings } from './settings.js';
-import { askClaude } from './headless-claude.js';
+import { askClaude, onPrewarmClaude, prewarmClaude, type HeadlessCall } from './headless-claude.js';
 import { markTurn } from './turn-timing.js';
 import { say } from './speech.js';
 import { desktopStatus } from './desktop.js';
-import { currentTurnId, dispatch as turnDispatch, finishTurn, turnState } from './turn.js';
+import { currentTurnId, dispatch as turnDispatch, finishTurn, onTurn, turnState } from './turn.js';
+import { prewarmPlanner } from './planner.js';
 
 /**
  * JARVIS answers back (docs/11-JARVIS-VOICE.md § Conversation; rules in docs/07 § JARVIS Voice).
  *
  * A sentence the grammar does not understand is answered by a headless `claude -p` with the JARVIS
- * register appended as its system prompt, no tools and no MCP servers, and then SPOKEN from here.
+ * register as its system prompt, no tools and no MCP servers, and then SPOKEN from here. Since
+ * 2026-11-11 the process stays up between sentences (headless-claude.ts `WarmClaude`, cleared after
+ * every turn), and is started when a microphone opens (`prewarmVoiceModels`).
  * That call to `say` is main answering William's own sentence, which he began with the wake word or
  * typed himself; it is not an agent putting words in JARVIS's mouth. The model can compose a reply.
  * It cannot start speech on its own, open the Face, or act: the only channel is `converse:ask`,
@@ -83,11 +86,45 @@ function remember(who: ConverseTurn['who'], text: string): void {
   }
 }
 
-/** One `claude -p` run: the prompt on stdin, the text on stdout, nothing else granted (headless-claude.ts). */
-function askModel(prompt: string): Promise<{ text: string | null; reason: 'missing' | 'timeout' | 'error' | null }> {
+/** Conversation's headless call: the register as the system prompt, no tools, no MCP server. */
+function converseCall(): HeadlessCall {
   const s = getSettings().converse;
-  return askClaude(prompt, { model: s.model, system: converseSystemPrompt(), mcpConfig: emptyMcpConfig(), timeoutMs: s.timeoutMs, tag: 'converse' });
+  return { model: s.model, system: converseSystemPrompt(), mcpConfig: emptyMcpConfig(), timeoutMs: s.timeoutMs, tag: 'converse' };
 }
+
+/**
+ * One turn on conversation's warm `claude` process (a one-shot `claude -p` when it cannot answer):
+ * the prompt in, the text back, nothing else granted (headless-claude.ts). The prompt carries the
+ * last turns itself; the session is cleared after every turn.
+ */
+function askModel(prompt: string): Promise<{ text: string | null; reason: 'missing' | 'timeout' | 'error' | null }> {
+  return askClaude(prompt, converseCall());
+}
+
+/**
+ * Start the planner's and conversation's warm `claude` processes, each only if it could be asked
+ * and is not already up. No model call: each process starts, runs `/clear` and waits (~2 s on
+ * William-Desktop, docs/11 § Where the time goes), so the sentence that follows does not pay for
+ * the CLI starting. Called when a microphone opens for a sentence; voice ON and the hologram
+ * opening reach it through headless-claude.ts `prewarmAllClaude`.
+ */
+export function prewarmVoiceModels(): void {
+  try {
+    if (getSettings().converse.enabled) prewarmClaude(converseCall());
+    prewarmPlanner();
+  } catch (err) {
+    console.warn('[converse] could not pre-warm claude:', (err as Error).message);
+  }
+}
+
+onPrewarmClaude(prewarmVoiceModels);
+
+// The wake word (or a follow-up window) opening the microphone is the earliest sign a sentence is
+// coming; saying it and the 1.1 s of quiet that ends it take about as long as the process takes to
+// start. A press (a profile line, dictation) is not a sentence for the model, and warms nothing.
+onTurn((prev, next) => {
+  if (prev.mic === 'closed' && next.mic !== 'closed' && (next.micKind === 'wake' || next.micKind === 'followUp')) prewarmVoiceModels();
+});
 
 /**
  * Answer one sentence: compose (or fall back), remember, speak. Concurrent questions wait for the
