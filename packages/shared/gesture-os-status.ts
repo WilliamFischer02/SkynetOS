@@ -46,7 +46,8 @@ export type GestureOsPhase = 'off' | 'starting' | 'checking' | 'paused' | 'armed
  * What is missing, when something is. Each has its own designed state in the panel.
  *
  *   not-installed    the Python environment is not there: "Run: npm run gesture:install".
- *   not-shipped      a packaged build without `gesture-daemon/` beside it (docs/09, not yet done).
+ *   not-shipped      a packaged build without `gesture-daemon/` beside it. Builds made since
+ *                    2026-12-01 carry it (electron-builder.yml, docs/09); an older one does not.
  *   not-starting     the daemon was launched and did not say ready, or keeps dying.
  *   daemon-lost      it was running and stopped answering.
  *   camera-missing   the daemon is up and the Gemini is not on the bus.

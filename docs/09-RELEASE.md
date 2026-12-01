@@ -11,7 +11,7 @@ workflow for every build after the first. Added 2026-09-21.
 
 | | Program | Data |
 |---|---|---|
-| What | `SkynetOS.exe`, `app.asar`, `schema/`, `tools/skynet-mcp.mjs`, `mediapipe/`, `build-info.json` | `board/`, `codex/`, `assets/sprites`, `assets/avatar`, `handoff.md`, `docs/` |
+| What | `SkynetOS.exe`, `app.asar`, `schema/`, `assets/atlas`, `mediapipe/`, `loadout/`, `build-info.json`, and the programs it starts: `tools/skynet-mcp.mjs`, `tools/skynet-comms-mcp.mjs`, `tools/speech-server.py`, `gesture-daemon/` (§ What is inside the installer) | `board/`, `codex/`, `assets/sprites`, `assets/avatar`, `handoff.md`, `docs/` |
 | Where | `%LOCALAPPDATA%/Programs/SkynetOS` | The **home** folder. On William's machines: the repo, `C:/dev/SkynetOS` |
 | An update | Replaces all of it | Never touches it |
 | Settings, sessions, paired devices | | `%APPDATA%/SkynetOS`, shared by the installed copy and the dev copy |
@@ -124,15 +124,37 @@ rule 2 above exists.
 
 ## What is inside the installer
 
-`electron-builder.yml` is the manifest. In short: `out/**` and the production `node_modules` in
-`app.asar`; beside it, unpacked, the program files (`schema/`, `tools/skynet-mcp.mjs`,
-`mediapipe/`, `assets/fonts`, `build-info.json`) and the seed data (`board/` without `.snapshots`,
-`codex/`, `assets/sprites`, `assets/avatar`).
+`electron-builder.yml` is the manifest. In `app.asar`: `out/**` and the production `node_modules`.
+One module is kept out of the asar as real files (`asarUnpack`): `node-pty`, the console's
+terminals (docs/12), because Windows cannot load a `.node` or start conpty's helper executables
+from inside an archive.
 
-Not inside, by design: the voice engine and model (~700 MB) and the hand-tracking models, which are
-per machine under `%LOCALAPPDATA%/SkynetOS` and are found through settings.json as before.
+Beside the asar, unpacked, in `resources/`:
 
-`npmRebuild: false`: there are no native modules in the package. `node-pty` is excluded.
+| | |
+|---|---|
+| **Program files**, replaced by every update | `schema/`, `assets/atlas`, `assets/fonts`, `assets/tray`, `mediapipe/`, `build-info.json`, `loadout/` (the console's kit, docs/12) |
+| **Programs main starts as child processes**, which is why each is a real file | `tools/skynet-mcp.mjs` and `tools/skynet-comms-mcp.mjs` (run by Claude Code), `tools/speech-server.py` (JARVIS Voice's synthesis server, docs/11), `gesture-daemon/gesture_daemon/` (the gesture daemon's code, docs/13: `.py` files only) |
+| **Seed data**, copied once into a new home and never read again | `board/` without `.snapshots`, `codex/`, `assets/sprites`, `assets/avatar` |
+
+The last two programs were added on 2026-12-01. Before that an installed copy could not start the
+synthesis server at all, and answered NOT IN THIS BUILD for gesture control.
+
+**Not inside, by design:** the voice engine and its model (~700 MB), the synthesis server's Python
+environment, the gesture daemon's Python environment, and the hand-tracking models. They are per
+machine, found through settings.json, and made by `npm run speech:install` and
+`npm run gesture:install`, which are run from the repo because they download. An installed copy on a
+machine without them says which one is missing and what to run, and does nothing else.
+
+**Never inside:** `gesture-daemon/tests` (its git-ignored `fixtures/real` holds recordings of a real
+hand on the machine that builds), `test/`, and `private/`. A published installer is public.
+
+`test/installer-manifest.test.ts` holds both lists: it reads main's source for every path it joins
+onto the program's folder and fails if one is not in the manifest, and it fails if an entry could
+carry one of the three folders above.
+
+`npmRebuild: false`: nothing is rebuilt at packaging time. node-pty is loaded from the prebuilt
+binaries it ships (`prebuilds/win32-x64`).
 
 ---
 
@@ -145,3 +167,10 @@ per machine under `%LOCALAPPDATA%/SkynetOS` and are found through settings.json 
 - **Not verified:** the NSIS wizard run by a person; an update installed over an older install; an
   update fetched from a real GitHub release; manual (gesture) control and voice from the installed
   copy; Start with Windows for the installed copy.
+- **No packaged build has been made since 2026-09-21.** Everything added to the manifest after that
+  date is unproven in a packed program: node-pty unpacked from the asar and the console's terminals
+  (2026-11-28), the comms server and the loadout, and the speech server and the gesture daemon's
+  code (2026-12-01). The manifest is checked against main's source by a test; that electron-builder
+  reads it the same way, and that the packed program starts those child processes, is not. The
+  first `npm run pack` and a run of `release/win-unpacked/SkynetOS.exe` is the proof. Until then the
+  proven way to use SkynetOS is from the repo: `npm run boot`.

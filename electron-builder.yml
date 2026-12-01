@@ -66,6 +66,24 @@ extraResources:
   # The console's comms server (docs/12 § Agent to agent): the same reason, the same shape.
   - from: tools/skynet-comms-mcp.mjs
     to: tools/skynet-comms-mcp.mjs
+  # JARVIS Voice's synthesis server (docs/11 § Installing a synthesis server). main starts it as a
+  # child process with the per-machine venv's python (services/speech.ts, synthScript), so it is a
+  # real file beside the executable for the same reason. Until 2026-12-01 it was not listed, and an
+  # installed copy with the `server` backend had nothing to start.
+  - from: tools/speech-server.py
+    to: tools/speech-server.py
+  # The gesture daemon's own code (docs/13). main runs `python -m gesture_daemon` with this folder's
+  # parent as the working directory (services/gesture-daemon.ts), so the package is real files
+  # beside the executable. ONLY the package, and only its .py files: `gesture-daemon/tests` must
+  # never be listed here, because its git-ignored `fixtures/real` holds recordings of William's
+  # hand on the machine that builds, and a published installer is public. The Python environment
+  # and the models stay per machine (`npm run gesture:install`), like the voice engine's.
+  # test/installer-manifest.test.ts holds all of this.
+  - from: gesture-daemon/gesture_daemon
+    to: gesture-daemon/gesture_daemon
+    filter:
+      - "**/*.py"
+      - "!**/__pycache__/**"
   # The loadout (docs/12 § The loadout): the kit list, the knowledge packs, the skills plugin and
   # the repo survey. Program files: Claude Code is handed these paths at launch, so they must be
   # real files beside the executable, and an update is meant to replace them.
@@ -107,8 +125,9 @@ nsis:
   createStartMenuShortcut: true
   shortcutName: SkynetOS
 
-# No native modules are in the packaged app today. `node-pty` sits in optionalDependencies for
-# M3's embedded terminal and is not imported yet, and it has no working node-gyp toolchain on
-# this machine — so letting @electron/rebuild loose on it fails the build for a module nothing
-# uses. M3 flips this back to true and rebuilds node-pty against Electron's ABI.
+# Nothing is rebuilt at packaging time. The one native module, node-pty (the console's terminals,
+# docs/12), is loaded from the prebuilt binaries it ships (prebuilds/win32-x64) and is kept out of
+# the asar above. There is no working node-gyp toolchain on these machines, so letting
+# @electron/rebuild loose on it would fail the build. Not yet proven by a packaged run: no packaged
+# build has been made since node-pty went in (docs/09 § Verified, and not).
 npmRebuild: false
