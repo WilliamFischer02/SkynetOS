@@ -1,0 +1,74 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  The package name is not written here: Gradle takes it from `namespace` in build.gradle.kts, and
+  tools/watch/build-direct.mjs adds it when it links the manifest without Gradle.
+
+  Every permission below is justified in watch/README.md. There is no location, body-sensor,
+  microphone, storage or Bluetooth permission. Two components are exported: the launcher activity,
+  which reads no extras, and the control receiver, which only the adb shell can reach.
+-->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <uses-feature android:name="android.hardware.type.watch" />
+    <uses-feature android:name="android.hardware.sensor.accelerometer" android:required="true" />
+    <uses-feature android:name="android.hardware.sensor.gyroscope" android:required="true" />
+    <uses-feature android:name="android.hardware.wifi" android:required="true" />
+
+    <!-- The UDP socket. -->
+    <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Asking Android for the Wi-Fi network (a watch otherwise talks through its phone) and reading its signal strength. -->
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <uses-permission android:name="android.permission.CHANGE_NETWORK_STATE" />
+    <!-- Sensors keep delivering with the screen off only while the CPU is held awake. -->
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <!-- The stream runs as a foreground service, type health. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_HEALTH" />
+    <!-- Lifts the 200 Hz cap on the accelerometer and gyroscope; also what qualifies the service for type health. -->
+    <uses-permission android:name="android.permission.HIGH_SAMPLING_RATE_SENSORS" />
+    <!-- The tick on the wrist when the PC asks for one. -->
+    <uses-permission android:name="android.permission.VIBRATE" />
+    <!-- Shows the "Streaming motion" notification with its Stop action. -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+
+    <application
+        android:allowBackup="false"
+        android:dataExtractionRules="@xml/data_extraction_rules"
+        android:icon="@drawable/ic_launcher"
+        android:label="@string/app_name"
+        android:supportsRtl="true"
+        android:theme="@android:style/Theme.DeviceDefault.NoActionBar">
+
+        <!-- Runs without a companion app on the phone. -->
+        <meta-data
+            android:name="com.google.android.wearable.standalone"
+            android:value="true" />
+
+        <activity
+            android:name=".MainActivity"
+            android:exported="true"
+            android:launchMode="singleTask"
+            android:taskAffinity="">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+
+        <service
+            android:name=".StreamService"
+            android:exported="false"
+            android:foregroundServiceType="health" />
+
+        <!--
+          Pairing, start and stop from the PC. Exported, because adb is outside the app; guarded,
+          because nothing else should reach it. android.permission.DUMP is
+          signature|privileged|development: the adb shell holds it, an ordinary app cannot.
+          No intent filter: only a broadcast that names this component arrives.
+        -->
+        <receiver
+            android:name=".ControlReceiver"
+            android:exported="true"
+            android:permission="android.permission.DUMP" />
+    </application>
+</manifest>

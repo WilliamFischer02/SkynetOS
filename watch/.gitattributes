@@ -1,0 +1,7 @@
+# The vectors file is compared byte for byte by tests in two languages: its line ends must not
+# depend on the machine that checked it out.
+vectors/*.json text eol=lf
+# The Gradle wrapper: shell script with LF, batch file with CRLF, jar untouched.
+gradlew text eol=lf
+*.bat text eol=crlf
+*.jar binary

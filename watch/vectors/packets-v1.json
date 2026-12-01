@@ -1,0 +1,277 @@
+{
+  "format": "skynet-watch-packet-vectors",
+  "version": 1,
+  "contract": "docs/13-GESTURE.md, Contract B: Watch packet v1",
+  "generated_by": "watch/protocol, co.goob.skynet.watch.protocol.Vectors (gradlew :protocol:generateVectors)",
+  "notes": [
+    "key_hex is a FAKE test key (bytes 00..0f). It pairs nothing.",
+    "Every entry in valid must verify and decode to exactly its decoded value; every entry in invalid must be dropped.",
+    "tag = first 8 bytes of HMAC-SHA256(key, every byte before the tag). All integers little-endian.",
+    "Sample x y z w are float32; the numbers here are those float32 values widened to float64, so compare them exactly.",
+    "seq, id and count are unsigned; t_send_ns, t_ns and t_watch_ns are signed 64-bit.",
+    "reject names the Kotlin decoder's reason. The contract only requires that the datagram is dropped.",
+    "Model and sensor names in hello are invented. Nothing in this file was measured on a watch."
+  ],
+  "key_hex": "000102030405060708090a0b0c0d0e0f",
+  "limits": {
+    "max_datagram": 1232,
+    "header": 24,
+    "tag": 8,
+    "sample": 28,
+    "max_samples": 42,
+    "max_json_body": 1200
+  },
+  "valid": [
+    {
+      "name": "samples_three_sensors",
+      "sender": "watch",
+      "about": "one sample from each sensor; 24 + 3 x 28 + 8 = 116 bytes",
+      "length": 116,
+      "hex": "534b573101000300010000000000000000f2052a010000000103000000c5d428010000000000003f00001cc10ae81c4100000000020300004010212901000000000000be0000803d000020400000000003000000805b6d29010000000000003f000000bf0000003f0000003f81861305eddbad5f",
+      "tag_hex": "81861305eddbad5f",
+      "decoded": {
+        "kind": 1,
+        "kind_name": "samples",
+        "flags": 0,
+        "count": 3,
+        "seq": 1,
+        "reserved": 0,
+        "t_send_ns": 5000000000,
+        "samples": [
+          {"sensor": 1, "sensor_name": "accel", "accuracy": 3, "t_ns": 4980000000, "x": 0.5, "y": -9.75, "z": 9.806650161743164, "w": 0.0},
+          {"sensor": 2, "sensor_name": "gyro", "accuracy": 3, "t_ns": 4985000000, "x": -0.125, "y": 0.0625, "z": 2.5, "w": 0.0},
+          {"sensor": 3, "sensor_name": "grv", "accuracy": 0, "t_ns": 4990000000, "x": 0.5, "y": -0.5, "z": 0.5, "w": 0.5}
+        ]
+      }
+    },
+    {
+      "name": "samples_full_42",
+      "sender": "watch",
+      "about": "the largest datagram allowed: 42 samples, 1,208 bytes",
+      "length": 1208,
+      "hex": "534b573101002a00020000000000000040104e5a020000000103000000e40b54020000000000000000000000000000000000000002030000a0093254020000000000803e000000bf0000003e0000000003030000402f5854020000000000003f000080bf0000803e0000803f01030000e0547e54020000000000403f0000c0bf0000c03e0000000002030000807aa454020000000000803f000000c00000003f000000000303000020a0ca54020000000000a03f000020c00000203f0000803f01030000c0c5f054020000000000c03f000040c00000403f000000000203000060eb1655020000000000e03f000060c000000000000000000303000000113d550200000000000040000080c00000003e0000803f01030000a03663550200000000001040000090c00000803e0000000002030000405c895502000000000020400000a0c00000c03e0000000003030000e081af5502000000000030400000b0c00000003f0000803f0103000080a7d55502000000000040400000c0c00000203f000000000203000020cdfb5502000000000050400000d0c00000403f0000000003030000c0f2215602000000000060400000e0c0000000000000803f010300006018485602000000000070400000f0c00000003e0000000002030000003e6e560200000000008040000000c10000803e0000000003030000a06394560200000000008840000008c10000c03e0000803f010300004089ba560200000000009040000010c10000003f0000000002030000e0aee0560200000000009840000018c10000203f000000000303000080d40657020000000000a040000020c10000403f0000803f0103000020fa2c57020000000000a840000028c1000000000000000002030000c01f5357020000000000b040000030c10000003e000000000303000060457957020000000000b840000038c10000803e0000803f01030000006b9f57020000000000c040000040c10000c03e0000000002030000a090c557020000000000c840000048c10000003f000000000303000040b6eb57020000000000d040000050c10000203f0000803f01030000e0db1158020000000000d840000058c10000403f000000000203000080013858020000000000e040000060c100000000000000000303000020275e58020000000000e840000068c10000003e0000803f01030000c04c8458020000000000f040000070c10000803e00000000020300006072aa58020000000000f840000078c10000c03e00000000030300000098d0580200000000000041000080c10000003f0000803f01030000a0bdf6580200000000000441000084c10000203f000000000203000040e31c590200000000000841000088c10000403f0000000003030000e00843590200000000000c4100008cc1000000000000803f01030000802e69590200000000001041000090c10000003e000000000203000020548f590200000000001441000094c10000803e0000000003030000c079b5590200000000001841000098c10000c03e0000803f01030000609fdb590200000000001c4100009cc10000003f000000000203000000c5015a02000000000020410000a0c10000203f0000000003030000a0ea275a02000000000024410000a4c10000403f0000803fc6a74c66230ef823",
+      "tag_hex": "c6a74c66230ef823",
+      "decoded": {
+        "kind": 1,
+        "kind_name": "samples",
+        "flags": 0,
+        "count": 42,
+        "seq": 2,
+        "reserved": 0,
+        "t_send_ns": 10105000000,
+        "samples": [
+          {"sensor": 1, "sensor_name": "accel", "accuracy": 3, "t_ns": 10000000000, "x": 0.0, "y": 0.0, "z": 0.0, "w": 0.0},
+          {"sensor": 2, "sensor_name": "gyro", "accuracy": 3, "t_ns": 10002500000, "x": 0.25, "y": -0.5, "z": 0.125, "w": 0.0},
+          {"sensor": 3, "sensor_name": "grv", "accuracy": 3, "t_ns": 10005000000, "x": 0.5, "y": -1.0, "z": 0.25, "w": 1.0},
+          {"sensor": 1, "sensor_name": "accel", "accuracy": 3, "t_ns": 10007500000, "x": 0.75, "y": -1.5, "z": 0.375, "w": 0.0},
+          {"sensor": 2, "sensor_name": "gyro", "accuracy": 3, "t_ns": 10010000000, "x": 1.0, "y": -2.0, "z": 0.5, "w": 0.0},
+          {"sensor": 3, "sensor_name": "grv", "accuracy": 3, "t_ns": 10012500000, "x": 1.25, "y": -2.5, "z": 0.625, "w": 1.0},
+          {"sensor": 1, "sensor_name": "accel", "accuracy": 3, "t_ns": 10015000000, "x": 1.5, "y": -3.0, "z": 0.75, "w": 0.0},
+          {"sensor": 2, "sensor_name": "gyro", "accuracy": 3, "t_ns": 10017500000, "x": 1.75, "y": -3.5, "z": 0.0, "w": 0.0},
+          {"sensor": 3, "sensor_name": "grv", "accuracy": 3, "t_ns": 10020000000, "x": 2.0, "y": -4.0, "z": 0.125, "w": 1.0},
+          {"sensor": 1, "sensor_name": "accel", "accuracy": 3, "t_ns": 10022500000, "x": 2.25, "y": -4.5, "z": 0.25, "w": 0.0},
+          {"sensor": 2, "sensor_name": "gyro", "accuracy": 3, "t_ns": 10025000000, "x": 2.5, "y": -5.0, "z": 0.375, "w": 0.0},
+          {"sensor": 3, "sensor_name": "grv", "accuracy": 3, "t_ns": 10027500000, "x": 2.75, "y": -5.5, "z": 0.5, "w": 1.0},
+          {"sensor": 1, "sensor_name": "accel", "accuracy": 3, "t_ns": 10030000000, "x": 3.0, "y": -6.0, "z": 0.625, "w": 0.0},
+          {"sensor": 2, "sensor_name": "gyro", "accuracy": 3, "t_ns": 10032500000, "x": 3.25, "y": -6.5, "z": 0.75, "w": 0.0},
+          {"sensor": 3, "sensor_name": "grv", "accuracy": 3, "t_ns": 10035000000, "x": 3.5, "y": -7.0, "z": 0.0, "w": 1.0},
+          {"sensor": 1, "sensor_name": "accel", "accuracy": 3, "t_ns": 10037500000, "x": 3.75, "y": -7.5, "z": 0.125, "w": 0.0},
+          {"sensor": 2, "sensor_name": "gyro", "accuracy": 3, "t_ns": 10040000000, "x": 4.0, "y": -8.0, "z": 0.25, "w": 0.0},
+          {"sensor": 3, "sensor_name": "grv", "accuracy": 3, "t_ns": 10042500000, "x": 4.25, "y": -8.5, "z": 0.375, "w": 1.0},
+          {"sensor": 1, "sensor_name": "accel", "accuracy": 3, "t_ns": 10045000000, "x": 4.5, "y": -9.0, "z": 0.5, "w": 0.0},
+          {"sensor": 2, "sensor_name": "gyro", "accuracy": 3, "t_ns": 10047500000, "x": 4.75, "y": -9.5, "z": 0.625, "w": 0.0},
+          {"sensor": 3, "sensor_name": "grv", "accuracy": 3, "t_ns": 10050000000, "x": 5.0, "y": -10.0, "z": 0.75, "w": 1.0},
+          {"sensor": 1, "sensor_name": "accel", "accuracy": 3, "t_ns": 10052500000, "x": 5.25, "y": -10.5, "z": 0.0, "w": 0.0},
+          {"sensor": 2, "sensor_name": "gyro", "accuracy": 3, "t_ns": 10055000000, "x": 5.5, "y": -11.0, "z": 0.125, "w": 0.0},
+          {"sensor": 3, "sensor_name": "grv", "accuracy": 3, "t_ns": 10057500000, "x": 5.75, "y": -11.5, "z": 0.25, "w": 1.0},
+          {"sensor": 1, "sensor_name": "accel", "accuracy": 3, "t_ns": 10060000000, "x": 6.0, "y": -12.0, "z": 0.375, "w": 0.0},
+          {"sensor": 2, "sensor_name": "gyro", "accuracy": 3, "t_ns": 10062500000, "x": 6.25, "y": -12.5, "z": 0.5, "w": 0.0},
+          {"sensor": 3, "sensor_name": "grv", "accuracy": 3, "t_ns": 10065000000, "x": 6.5, "y": -13.0, "z": 0.625, "w": 1.0},
+          {"sensor": 1, "sensor_name": "accel", "accuracy": 3, "t_ns": 10067500000, "x": 6.75, "y": -13.5, "z": 0.75, "w": 0.0},
+          {"sensor": 2, "sensor_name": "gyro", "accuracy": 3, "t_ns": 10070000000, "x": 7.0, "y": -14.0, "z": 0.0, "w": 0.0},
+          {"sensor": 3, "sensor_name": "grv", "accuracy": 3, "t_ns": 10072500000, "x": 7.25, "y": -14.5, "z": 0.125, "w": 1.0},
+          {"sensor": 1, "sensor_name": "accel", "accuracy": 3, "t_ns": 10075000000, "x": 7.5, "y": -15.0, "z": 0.25, "w": 0.0},
+          {"sensor": 2, "sensor_name": "gyro", "accuracy": 3, "t_ns": 10077500000, "x": 7.75, "y": -15.5, "z": 0.375, "w": 0.0},
+          {"sensor": 3, "sensor_name": "grv", "accuracy": 3, "t_ns": 10080000000, "x": 8.0, "y": -16.0, "z": 0.5, "w": 1.0},
+          {"sensor": 1, "sensor_name": "accel", "accuracy": 3, "t_ns": 10082500000, "x": 8.25, "y": -16.5, "z": 0.625, "w": 0.0},
+          {"sensor": 2, "sensor_name": "gyro", "accuracy": 3, "t_ns": 10085000000, "x": 8.5, "y": -17.0, "z": 0.75, "w": 0.0},
+          {"sensor": 3, "sensor_name": "grv", "accuracy": 3, "t_ns": 10087500000, "x": 8.75, "y": -17.5, "z": 0.0, "w": 1.0},
+          {"sensor": 1, "sensor_name": "accel", "accuracy": 3, "t_ns": 10090000000, "x": 9.0, "y": -18.0, "z": 0.125, "w": 0.0},
+          {"sensor": 2, "sensor_name": "gyro", "accuracy": 3, "t_ns": 10092500000, "x": 9.25, "y": -18.5, "z": 0.25, "w": 0.0},
+          {"sensor": 3, "sensor_name": "grv", "accuracy": 3, "t_ns": 10095000000, "x": 9.5, "y": -19.0, "z": 0.375, "w": 1.0},
+          {"sensor": 1, "sensor_name": "accel", "accuracy": 3, "t_ns": 10097500000, "x": 9.75, "y": -19.5, "z": 0.5, "w": 0.0},
+          {"sensor": 2, "sensor_name": "gyro", "accuracy": 3, "t_ns": 10100000000, "x": 10.0, "y": -20.0, "z": 0.625, "w": 0.0},
+          {"sensor": 3, "sensor_name": "grv", "accuracy": 3, "t_ns": 10102500000, "x": 10.25, "y": -20.5, "z": 0.75, "w": 1.0}
+        ]
+      }
+    },
+    {
+      "name": "samples_seq_max",
+      "sender": "watch",
+      "about": "seq is unsigned: 4,294,967,295. One accelerometer sample with accuracy 255 (Android's -1)",
+      "length": 60,
+      "hex": "534b573101000100ffffffff000000007b004f91944e000001ff000000004f91944e000000000000000000000000c0bf000000009a022f80fd0a1524",
+      "tag_hex": "9a022f80fd0a1524",
+      "decoded": {
+        "kind": 1,
+        "kind_name": "samples",
+        "flags": 0,
+        "count": 1,
+        "seq": 4294967295,
+        "reserved": 0,
+        "t_send_ns": 86400000000123,
+        "samples": [
+          {"sensor": 1, "sensor_name": "accel", "accuracy": 255, "t_ns": 86400000000000, "x": 0.0, "y": 0.0, "z": -1.5, "w": 0.0}
+        ]
+      }
+    },
+    {
+      "name": "status",
+      "sender": "watch",
+      "about": "body is UTF-8 JSON, exactly body_utf8",
+      "length": 146,
+      "hex": "534b573102000000030000000000000000bca065010000007b2262617474657279223a38372c226368617267696e67223a66616c73652c2272617465223a7b22616363656c223a39392e382c226779726f223a39392e382c22677276223a34392e397d2c2272737369223a2d35322c2273637265656e223a226f6666222c2264726f70706564223a307d8ddaaf2b0e54d3f9",
+      "tag_hex": "8ddaaf2b0e54d3f9",
+      "decoded": {
+        "kind": 2,
+        "kind_name": "status",
+        "flags": 0,
+        "count": 0,
+        "seq": 3,
+        "reserved": 0,
+        "t_send_ns": 6000000000,
+        "body_utf8": "{\"battery\":87,\"charging\":false,\"rate\":{\"accel\":99.8,\"gyro\":99.8,\"grv\":49.9},\"rssi\":-52,\"screen\":\"off\",\"dropped\":0}",
+        "json": {
+          "battery": 87,
+          "charging": false,
+          "rate": {"accel": 99.8, "gyro": 99.8, "grv": 49.9},
+          "rssi": -52,
+          "screen": "off",
+          "dropped": 0
+        }
+      }
+    },
+    {
+      "name": "status_unknown",
+      "sender": "watch",
+      "about": "battery and rssi are null when the watch could not read them",
+      "length": 147,
+      "hex": "534b573102000000040000000000000000863ba1010000007b2262617474657279223a6e756c6c2c226368617267696e67223a747275652c2272617465223a7b22616363656c223a3130302e302c226779726f223a302e302c22677276223a302e307d2c2272737369223a6e756c6c2c2273637265656e223a226f6e222c2264726f70706564223a31377d3fc7d7c869990cf9",
+      "tag_hex": "3fc7d7c869990cf9",
+      "decoded": {
+        "kind": 2,
+        "kind_name": "status",
+        "flags": 0,
+        "count": 0,
+        "seq": 4,
+        "reserved": 0,
+        "t_send_ns": 7000000000,
+        "body_utf8": "{\"battery\":null,\"charging\":true,\"rate\":{\"accel\":100.0,\"gyro\":0.0,\"grv\":0.0},\"rssi\":null,\"screen\":\"on\",\"dropped\":17}",
+        "json": {
+          "battery": null,
+          "charging": true,
+          "rate": {"accel": 100.0, "gyro": 0.0, "grv": 0.0},
+          "rssi": null,
+          "screen": "on",
+          "dropped": 17
+        }
+      }
+    },
+    {
+      "name": "hello",
+      "sender": "watch",
+      "about": "body is UTF-8 JSON; a sensor the watch does not have is null",
+      "length": 251,
+      "hex": "534b57310300000005000000000000000050d6dc010000007b226d6f64656c223a22544553542d5741544348222c2273646b223a33362c22617070223a22302e312e30222c2273656e736f7273223a7b22616363656c223a7b226e616d65223a2266616b6520616363656c65726f6d65746572222c2276656e646f72223a2266616b652076656e646f72222c226d696e44656c6179223a31303030307d2c226779726f223a7b226e616d65223a2266616b65206779726f73636f7065222c2276656e646f72223a2266616b652076656e646f72222c226d696e44656c6179223a31303030307d2c22677276223a6e756c6c7d7d96fc45e2f839cfaa",
+      "tag_hex": "96fc45e2f839cfaa",
+      "decoded": {
+        "kind": 3,
+        "kind_name": "hello",
+        "flags": 0,
+        "count": 0,
+        "seq": 5,
+        "reserved": 0,
+        "t_send_ns": 8000000000,
+        "body_utf8": "{\"model\":\"TEST-WATCH\",\"sdk\":36,\"app\":\"0.1.0\",\"sensors\":{\"accel\":{\"name\":\"fake accelerometer\",\"vendor\":\"fake vendor\",\"minDelay\":10000},\"gyro\":{\"name\":\"fake gyroscope\",\"vendor\":\"fake vendor\",\"minDelay\":10000},\"grv\":null}}",
+        "json": {
+          "model": "TEST-WATCH",
+          "sdk": 36,
+          "app": "0.1.0",
+          "sensors": {
+            "accel": {"name": "fake accelerometer", "vendor": "fake vendor", "minDelay": 10000},
+            "gyro": {"name": "fake gyroscope", "vendor": "fake vendor", "minDelay": 10000},
+            "grv": null
+          }
+        }
+      }
+    },
+    {
+      "name": "haptic_tick",
+      "sender": "pc",
+      "about": "u8 pattern, u8 amplitude, u16 ms",
+      "length": 36,
+      "hex": "534b573110000000010000000000000000ca9a3b0000000001801400035e6bf97bfd583d",
+      "tag_hex": "035e6bf97bfd583d",
+      "decoded": {"kind": 16, "kind_name": "haptic", "flags": 0, "count": 0, "seq": 1, "reserved": 0, "t_send_ns": 1000000000, "pattern": 1, "pattern_name": "tick", "amplitude": 128, "ms": 20}
+    },
+    {
+      "name": "haptic_double",
+      "sender": "pc",
+      "about": "u8 pattern, u8 amplitude, u16 ms",
+      "length": 36,
+      "hex": "534b573110000000020000000000000000ab90410000000002c828008fed8e22d986a32d",
+      "tag_hex": "8fed8e22d986a32d",
+      "decoded": {"kind": 16, "kind_name": "haptic", "flags": 0, "count": 0, "seq": 2, "reserved": 0, "t_send_ns": 1100000000, "pattern": 2, "pattern_name": "double", "amplitude": 200, "ms": 40}
+    },
+    {
+      "name": "haptic_long",
+      "sender": "pc",
+      "about": "ms is unsigned 16-bit, little-endian: 400 is 90 01",
+      "length": 36,
+      "hex": "534b5731100000000300000000000000008c86470000000003ff9001d7fb22952f7db88b",
+      "tag_hex": "d7fb22952f7db88b",
+      "decoded": {"kind": 16, "kind_name": "haptic", "flags": 0, "count": 0, "seq": 3, "reserved": 0, "t_send_ns": 1200000000, "pattern": 3, "pattern_name": "long", "amplitude": 255, "ms": 400}
+    },
+    {
+      "name": "ping",
+      "sender": "pc",
+      "about": "u32 id; this one has the top bit set: 3,735,928,559",
+      "length": 36,
+      "hex": "534b5731110000000400000000000000006d7c4d00000000efbeadde4832115e552efb92",
+      "tag_hex": "4832115e552efb92",
+      "decoded": {"kind": 17, "kind_name": "ping", "flags": 0, "count": 0, "seq": 4, "reserved": 0, "t_send_ns": 1300000000, "id": 3735928559}
+    },
+    {
+      "name": "pong",
+      "sender": "watch",
+      "about": "u32 id, i64 t_watch_ns (the watch's elapsedRealtimeNanos when it answered)",
+      "length": 44,
+      "hex": "534b5731120000000600000000000000f41b711802000000efbeadde001a711802000000c96ee7bf8d598313",
+      "tag_hex": "c96ee7bf8d598313",
+      "decoded": {"kind": 18, "kind_name": "pong", "flags": 0, "count": 0, "seq": 6, "reserved": 0, "t_send_ns": 9000000500, "id": 3735928559, "t_watch_ns": 9000000000}
+    }
+  ],
+  "invalid": [
+    {
+      "name": "wrong_tag",
+      "why": "samples_three_sensors with the lowest bit of its last byte flipped",
+      "reject": "BAD_TAG",
+      "length": 116,
+      "hex": "534b573101000300010000000000000000f2052a010000000103000000c5d428010000000000003f00001cc10ae81c4100000000020300004010212901000000000000be0000803d000020400000000003000000805b6d29010000000000003f000000bf0000003f0000003f81861305eddbad5e"
+    },
+    {
+      "name": "truncated",
+      "why": "samples_three_sensors with its last 10 bytes missing, so its last 8 bytes are no longer its tag",
+      "reject": "BAD_TAG",
+      "length": 106,
+      "hex": "534b573101000300010000000000000000f2052a010000000103000000c5d428010000000000003f00001cc10ae81c4100000000020300004010212901000000000000be0000803d000020400000000003000000805b6d29010000000000003f000000bf0000003f0000"
+    },
+    {
+      "name": "count_exceeds_body",
+      "why": "count says 3, the body holds 2 samples, and the tag is VALID for these bytes: drop on the length check, not the tag",
+      "reject": "BAD_COUNT",
+      "length": 88,
+      "hex": "534b573101000300010000000000000000f2052a010000000103000000c5d428010000000000003f00001cc10ae81c4100000000020300004010212901000000000000be0000803d0000204000000000d5c6b508449f2622"
+    }
+  ]
+}

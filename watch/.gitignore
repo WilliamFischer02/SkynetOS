@@ -1,0 +1,12 @@
+# Build outputs, Gradle's project cache, and the machine-local SDK path. None of it is source.
+build/
+.gradle/
+.kotlin/
+local.properties
+*.apk
+*.aab
+*.keystore
+*.jks
+captures/
+.idea/
+*.iml
