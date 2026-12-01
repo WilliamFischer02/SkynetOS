@@ -1,6 +1,6 @@
 import { execFile } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { appendFileSync, closeSync, existsSync, mkdirSync, openSync, readFileSync, readdirSync, statSync, unlinkSync, writeSync } from 'node:fs';
+import { appendFileSync, closeSync, existsSync, mkdirSync, openSync, promises as fsp, readFileSync, readdirSync, statSync, unlinkSync, writeSync } from 'node:fs';
 import { hostname } from 'node:os';
 import { join } from 'node:path';
 import { app } from 'electron';
@@ -35,12 +35,14 @@ import {
   type GroupPost,
   type UploadChunk
 } from '@shared/console.js';
+import { SENT_NOTE, isHeldNote } from '@shared/agent-rest.js';
 import type { ConsoleAgent } from '@shared/agent-state.js';
 import { matchAgent, spokenName } from '@shared/console-voice.js';
-import { addFeedNote, agentStatus, onAgentTurnEnd, sendToAgent } from './agent-pty.js';
+import { addFeedNote, agentAtRest, agentStatus, agentTurnOver, deliverToAgent, heldForAgent, onAgentTurnEnd, sendToAgent } from './agent-pty.js';
 import { agentPrefs, consolePrefs, setAgentFolders, setAgentPrefs, writeConsolePrefs } from './console-prefs.js';
 import { agentNode, consoleRoster } from './console-window.js';
-import { listSessions, startSession, stopSession } from './session-manager.js';
+import { conversationFile } from './conversations.js';
+import { listSessions, sessionForKey, startSession, stopSession } from './session-manager.js';
 import { getSettings, normaliseRoot } from './settings.js';
 import { which } from './which.js';
 
@@ -205,9 +207,22 @@ export function receiveUpload(chunk: UploadChunk): { ok: boolean; path?: string;
 const groupPosts = new Map<string, GroupPost[]>();
 /** Per group, per member: the last post that member has been told about. */
 const heard = new Map<string, Map<string, number>>();
-/** Per session: the groups waiting on its reply, and the turn count at which the reply is due. */
-const awaiting = new Map<string, { groupId: string; dueTurn: number }[]>();
+/** One reply a group is waiting on from a session: when the prompt's Enter went in, and whether its absence has been said. */
+interface AwaitedReply { groupId: string; since: number; told: boolean }
+/** Per session: the groups waiting on its reply. */
+const awaiting = new Map<string, AwaitedReply[]>();
 const postListeners = new Set<(post: GroupPost) => void>();
+
+/**
+ * A name as it goes into a line that is TYPED into a session: one line, printable. A node's name is
+ * a string of up to 40 characters by the schema, and a line break in it broke the line that says who
+ * a message is from (`[MESSAGE FROM <name> — an agent, not William]`), so the rest of the name read
+ * as the message, or as another header (review 4, 2026-11-30).
+ */
+export function lineName(name: unknown): string {
+  const clean = (typeof name === 'string' ? name : '').replace(/[\u0000-\u001f\u007f-\u009f]+/g, ' ').replace(/\s+/g, ' ').trim();
+  return clean.slice(0, 60) || 'AN AGENT';
+}
 
 export function onGroupPost(listener: (post: GroupPost) => void): () => void {
   postListeners.add(listener);
@@ -289,7 +304,23 @@ function liveEmbedded(agent: ConsoleAgent) {
 /**
  * William posts to a group: every member gets it as a prompt, with what the others have said
  * since that member last heard from the group. A member that is not running is started with it.
- * Each member's reply (its next finished turn) is posted back to the group when it lands.
+ * Each member's reply is posted back to the group when it lands.
+ *
+ * A RUNNING member is typed it only AT REST (review 3, 2026-11-30). Mid-turn, it is HELD by the
+ * console and typed when that turn ends; a member that is waiting on him is not sent it at all, and
+ * the thread says so. Before, it was typed with its Enter into every member whatever it was doing,
+ * and into one whose hooks said WORKING while a permission prompt stood on its screen.
+ *
+ * WHICH TURN IS THE REPLY. The one the prompt starts, and a prompt is only ever typed into a
+ * session at rest: so it is the first turn to begin AFTER the Enter. The moment of the Enter is
+ * written down (`onDelivered`), not when he pressed send: for a held post those are different
+ * moments, and a turn that ends in between is not an answer to something the member has not been
+ * shown yet.
+ *
+ * WHAT THE REPLY SAYS IS READ FROM THE MEMBER'S OWN TRANSCRIPT, NEVER FROM A HOOK (review 4,
+ * 2026-11-30; `collectReplies` below). A `Stop` hook carries the turn's last message, and any
+ * process of his can post a `Stop` for any session: a forger wrote a member's "reply" into the
+ * thread, and the thread was then quoted to the other members inside his next post.
  */
 export async function postToGroup(groupId: string, text: unknown): Promise<{ ok: boolean; error?: string; delivered: number }> {
   const group = consolePrefs().groups.find((g) => g.id === groupId);
@@ -302,7 +333,8 @@ export async function postToGroup(groupId: string, text: unknown): Promise<{ ok:
   const members = group.members
     .map((key) => roster.find((a) => agentKey(a.boardId, a.nodeId) === key))
     .filter((a): a is ConsoleAgent => Boolean(a));
-  const names = members.map((a) => a.name);
+  // Every name that goes into the typed line is one line: a node's name can hold a line break.
+  const names = members.map((a) => lineName(a.name));
   const before = postsOf(groupId).slice();
   const mine = addPost(groupId, 'william', 'WILLIAM', words);
   const seen = heard.get(groupId) ?? new Map<string, number>();
@@ -311,28 +343,39 @@ export async function postToGroup(groupId: string, text: unknown): Promise<{ ok:
   let delivered = 0;
   for (const agent of members) {
     const key = agentKey(agent.boardId, agent.nodeId);
+    const name = lineName(agent.name);
     const last = seen.get(key) ?? 0;
-    const since = before.filter((p) => p.id > last && p.from !== key && p.from !== 'william' && p.from !== 'skynet');
-    const prompt = groupPrompt({ group: group.name, you: agent.name, members: names, since, text: words });
+    const since = before
+      .filter((p) => p.id > last && p.from !== key && p.from !== 'william' && p.from !== 'skynet')
+      .map((p) => ({ fromName: lineName(p.fromName), text: p.text }));
+    const prompt = groupPrompt({ group: lineName(group.name), you: name, members: names, since, text: words });
     try {
       if (!agent.resolves) throw new Error(agent.problem ?? 'its folder is missing');
       const node = agentNode(agent.boardId, agent.nodeId);
       if (!node) throw new Error('no longer on the board');
       const was = liveEmbedded(agent);
-      const phaseBefore = was ? agentStatus(was.id) : null;
-      const result = await startSession(agent.boardId, node, { embedded: true, deliver: true, prompt });
+      // Its reply is the turn this prompt starts: the first to begin after the Enter (or after the launch).
+      const expectReply = (sessionId: string): void => {
+        const now = Date.now();
+        const list = (awaiting.get(sessionId) ?? []).filter((w) => now - w.since < REPLY_MAX_AGE_MS).slice(-REPLIES_AWAITED + 1);
+        list.push({ groupId, since: now, told: false });
+        awaiting.set(sessionId, list);
+        seen.set(key, mine.id);
+      };
+      const result = await startSession(agent.boardId, node, {
+        embedded: true, deliver: true, prompt,
+        onDelivered: () => { if (was) expectReply(was.id); },
+        onDropped: (why) => { addPost(groupId, 'skynet', 'SKYNETOS', `${name} DID NOT GET THIS — ${why.toUpperCase()}`); }
+      });
       if (!result.ok) throw new Error(result.error);
-      if (result.focused && result.note !== 'SENT TO THE RUNNING SESSION') throw new Error('running in its own window, out of reach');
-      // Its reply is the turn this prompt starts: the next to finish, or the one after if it was mid-turn.
-      const turns = phaseBefore?.turns ?? 0;
-      const midTurn = phaseBefore?.phase === 'working' || phaseBefore?.phase === 'needs-input';
-      const list = awaiting.get(result.session.id) ?? [];
-      list.push({ groupId, dueTurn: turns + (midTurn ? 2 : 1) });
-      awaiting.set(result.session.id, list);
-      seen.set(key, mine.id);
+      if (result.focused && result.note !== SENT_NOTE && !isHeldNote(result.note)) throw new Error('running in its own window, out of reach');
+      // Started with it as its opening briefing: its first turn is the reply.
+      if (!result.focused) expectReply(result.session.id);
+      // Held: the note says what for (mid-turn, something in its prompt box, a background task).
+      else if (isHeldNote(result.note)) addPost(groupId, 'skynet', 'SKYNETOS', `${name}: ${String(result.note)}`);
       delivered++;
     } catch (err) {
-      addPost(groupId, 'skynet', 'SKYNETOS', `${agent.name} DID NOT GET THIS — ${(err as Error).message.toUpperCase()}`);
+      addPost(groupId, 'skynet', 'SKYNETOS', `${name} DID NOT GET THIS — ${(err as Error).message.toUpperCase()}`);
     }
   }
   return { ok: delivered > 0, delivered, ...(delivered ? {} : { error: 'NO MEMBER COULD TAKE IT' }) };
@@ -341,13 +384,34 @@ export async function postToGroup(groupId: string, text: unknown): Promise<{ ok:
 /* ───────────────────────────── agent to agent ───────────────────────────── */
 
 const sends = new SendWindow();
-/** Messages for a session that was mid-turn when they arrived. Delivered when the turn ends. */
-const queued = new Map<string, string[]>();
+/** Messages from other agents held for one recipient, at most (the console's own bound is services/agent-queue.ts). */
+const MAX_AGENT_MESSAGES_HELD = 5;
 
-function agentBySession(sessionId: string | undefined): ConsoleAgent | undefined {
+function agentBySession(sessionId: string | null | undefined): ConsoleAgent | undefined {
   if (!sessionId) return undefined;
   const session = listSessions().find((s) => s.id === sessionId);
   return session ? consoleRoster().find((a) => a.boardId === session.boardId && a.nodeId === session.nodeId) : undefined;
+}
+
+/**
+ * WHICH SESSION IS CALLING, through the agents' door (skynet-comms, over the control pipe).
+ *
+ * The caller presents THIS LAUNCH'S KEY: a random value main minted when it started that session,
+ * put in that session's environment and nowhere else, and maps back to the session's row itself
+ * (services/session-manager.ts `sessionForKey`). Before (review 4, 2026-11-30) the caller passed a
+ * session's row id, which is a name: it is in the roster, in each launch's hook address and in the
+ * log, so anything that held the pipe's token (one for the run, in a file under userData) sent a
+ * message "from" any agent it chose. The name on the line is now main's, not the caller's.
+ *
+ * WHAT THAT PROVES, and what it does not. The key is in the session's process environment, and so
+ * in every command that session runs: the agent itself can read it, as it should. No file holds it.
+ * A process of his that reads another process's memory can still take it; on Windows processes of
+ * one user cannot be kept apart. So the line can honestly say "from the session SkynetOS started as
+ * <name>, or from something that got at its environment", which is the same account boundary
+ * everything else here rests on, and no longer "from whoever read a file".
+ */
+function callerSession(key: unknown): string | null {
+  return typeof key === 'string' && key.length >= 16 && key.length <= 128 ? sessionForKey(key) : null;
 }
 
 /**
@@ -356,11 +420,19 @@ function agentBySession(sessionId: string | undefined): ConsoleAgent | undefined
  * The message lands in the recipient's session as a prompt that says, in its first line, that it
  * is from an agent and not from William. At most 3 an hour per recipient, at most 4,000
  * characters, only to a session the console is running, and never as a way to answer a
- * permission prompt: a session waiting on William is not sent anything until he has answered.
+ * permission prompt: it is typed only into a recipient AT REST (the one rule, with the recipient's
+ * own screen: `deliverToAgent`). Otherwise it is held, and typed when the recipient is next at rest.
+ * What the sender's hooks say about the recipient has no say in it.
+ *
+ * `fromSession` is the caller's LAUNCH KEY (`callerSession` above), not a session id: who the
+ * message is from is main's to say. The sender's own conversation is told what HAPPENED to the
+ * message once that is known (sent, held, or refused and why); it used to read "SENT TO ..." before
+ * the delivery had been tried.
  */
-export function agentSend(to: unknown, message: unknown, fromSession: unknown): { ok: boolean; error?: string; note?: string } {
-  const sender = agentBySession(typeof fromSession === 'string' ? fromSession : undefined);
-  if (!sender) return { ok: false, error: 'ONLY A SESSION STARTED FROM THE SKYNETOS CONSOLE CAN SEND' };
+export async function agentSend(to: unknown, message: unknown, fromSession: unknown): Promise<{ ok: boolean; error?: string; note?: string }> {
+  const senderSession = callerSession(fromSession);
+  const sender = agentBySession(senderSession);
+  if (!sender || !senderSession) return { ok: false, error: 'ONLY A SESSION STARTED FROM THE SKYNETOS CONSOLE CAN SEND' };
   const text = typeof message === 'string' ? message.trim() : '';
   if (!text) return { ok: false, error: 'NOTHING TO SEND' };
   if (text.length > MAX_AGENT_MESSAGE) return { ok: false, error: `TOO LONG — ${text.length} CHARACTERS, THE LIMIT IS ${MAX_AGENT_MESSAGE}` };
@@ -373,32 +445,43 @@ export function agentSend(to: unknown, message: unknown, fromSession: unknown): 
   if (!recipient) return { ok: false, error: 'THAT AGENT IS NO LONGER ON THE BOARD' };
   if (recipient.boardId === sender.boardId && recipient.nodeId === sender.nodeId) return { ok: false, error: 'THAT IS YOU' };
 
+  // Names as they go into typed lines and notes: one line each.
+  const toName = lineName(recipient.name);
+  const fromName = lineName(sender.name);
   const session = liveEmbedded(recipient);
-  if (!session) return { ok: false, error: `${recipient.name} IS NOT RUNNING IN THE CONSOLE — ASK WILLIAM TO START IT` };
+  if (!session) return { ok: false, error: `${toName} IS NOT RUNNING IN THE CONSOLE — ASK WILLIAM TO START IT` };
+  if (heldForAgent(session.id) >= MAX_AGENT_MESSAGES_HELD) return { ok: false, error: `${toName} ALREADY HAS ${MAX_AGENT_MESSAGES_HELD} MESSAGES WAITING` };
   const key = agentKey(recipient.boardId, recipient.nodeId);
   const now = Date.now();
   if (!sends.take(key, now)) {
-    return { ok: false, error: `${recipient.name} HAS HAD ITS 3 MESSAGES THIS HOUR — TRY AGAIN IN ${sends.waitMinutes(key, now)} MIN, OR ASK WILLIAM` };
+    return { ok: false, error: `${toName} HAS HAD ITS 3 MESSAGES THIS HOUR — TRY AGAIN IN ${sends.waitMinutes(key, now)} MIN, OR ASK WILLIAM` };
   }
 
-  const body = agentMessage(sender.name, text);
-  const senderSession = typeof fromSession === 'string' ? fromSession : '';
-  addFeedNote(senderSession, `SENT TO ${recipient.name}: ${text.slice(0, 300)}`);
-  const phase = agentStatus(session.id)?.phase;
-  if (phase === 'idle' || phase === 'done') {
-    const sent = sendToAgent(session.id, body);
-    return sent.ok ? { ok: true, note: `DELIVERED TO ${recipient.name}` } : { ok: false, error: sent.error ?? 'NOT DELIVERED' };
+  const body = agentMessage(fromName, text);
+  const said = text.slice(0, 300);
+  let held = false;
+  const handed = await deliverToAgent(session.id, body, {
+    what: `A MESSAGE FROM ${fromName}`,
+    // Held, then typed (or not): the sender's conversation hears of that too, when it happens.
+    onSent: () => { if (held) addFeedNote(senderSession, `SENT TO ${toName} (IT HAD BEEN HELD): ${said}`); },
+    onDropped: (why) => { addFeedNote(senderSession, `NOT DELIVERED TO ${toName} — ${why}: ${said}`); }
+  });
+  if (!handed.ok) {
+    addFeedNote(senderSession, `NOT SENT TO ${toName} — ${handed.error}: ${said}`);
+    return { ok: false, error: handed.error };
   }
-  const list = queued.get(session.id) ?? [];
-  if (list.length >= 5) return { ok: false, error: `${recipient.name} ALREADY HAS 5 MESSAGES WAITING` };
-  list.push(body);
-  queued.set(session.id, list);
-  return { ok: true, note: `${recipient.name} IS BUSY — IT WILL GET THIS WHEN ITS TURN ENDS` };
+  if (handed.state === 'sent') {
+    addFeedNote(senderSession, `SENT TO ${toName}: ${said}`);
+    return { ok: true, note: `DELIVERED TO ${toName}` };
+  }
+  held = true;
+  addFeedNote(senderSession, `HELD FOR ${toName} — IT GETS THIS WHEN IT IS NEXT AT REST: ${said}`);
+  return { ok: true, note: `${toName} IS NOT AT REST — IT WILL GET THIS WHEN IT NEXT IS` };
 }
 
 /** What an agent may know about the others: names, folders and states. Never terminal contents. */
 export function agentRosterForAgents(fromSession: unknown): { name: string; folder: string | null; state: string; you: boolean }[] {
-  const me = agentBySession(typeof fromSession === 'string' ? fromSession : undefined);
+  const me = agentBySession(callerSession(fromSession));
   return consoleRoster().map((a) => {
     const session = liveEmbedded(a);
     return {
@@ -412,7 +495,7 @@ export function agentRosterForAgents(fromSession: unknown): { name: string; fold
 
 /** The recent posts of the groups this agent is in. A member reads its own groups and no others. */
 export function groupReadForAgent(fromSession: unknown): { group: string; posts: { from: string; text: string; at: string }[] }[] {
-  const me = agentBySession(typeof fromSession === 'string' ? fromSession : undefined);
+  const me = agentBySession(callerSession(fromSession));
   if (!me) return [];
   const key = agentKey(me.boardId, me.nodeId);
   return consolePrefs().groups.filter((g) => g.members.includes(key)).map((g) => ({
@@ -421,31 +504,156 @@ export function groupReadForAgent(fromSession: unknown): { group: string; posts:
   }));
 }
 
-/** Wire the turn-end work: a member's reply into its group, and the next queued message in. Once. */
-export function wireConsoleExtras(): void {
-  onAgentTurnEnd(({ sessionId, text }) => {
-    const turns = agentStatus(sessionId)?.turns ?? 0;
-    const waiting = awaiting.get(sessionId);
-    if (waiting?.length) {
-      const due = waiting.filter((w) => turns >= w.dueTurn);
-      const agent = agentBySession(sessionId);
-      for (const w of due) {
-        if (agent) {
-          const key = agentKey(agent.boardId, agent.nodeId);
-          const post = addPost(w.groupId, key, agent.name, text.trim() || '(finished without a reply)');
-          heard.get(w.groupId)?.set(key, post.id);
-        }
+/* ───────────────────────────── a member's reply, from its own transcript ───────────────────────────── */
+
+/** Replies awaited from one session, at most; and how long one is waited for. */
+const REPLIES_AWAITED = 8;
+const REPLY_MAX_AGE_MS = 60 * 60_000;
+/** How often, and how many times, the session is looked at again after a hook says its turn ended. */
+const REPLY_LOOK_MS = 400;
+const REPLY_LOOKS = 150;
+/** Looks at a turn that is over by its screen before it is said that its reply could not be read. */
+const REPLY_UNREAD_LOOKS = 5;
+/** How much of the end of a transcript is read for a reply, bytes. A reply is at its end. */
+const REPLY_TAIL_BYTES = 768 * 1024;
+/** The prompt's own line is written a moment after the Enter, by another clock reading: this much slack, ms. */
+const REPLY_CLOCK_SLACK_MS = 300;
+
+export type TranscriptReply =
+  /** The turn the prompt started has a last message with words in it. */
+  | { state: 'reply'; text: string }
+  /** That turn has messages, and none of them has words. */
+  | { state: 'silent' }
+  /** The prompt is not in what was read, or nothing has answered it yet. */
+  | { state: 'pending' };
+
+/**
+ * The reply to the prompt that went in at `since`, out of a transcript's text (JSONL, as Claude Code
+ * writes it): the first prompt of his at or after that moment, and the LAST message with words in it
+ * before the next prompt. Tool results, subagents' lines and lines that do not parse are passed over.
+ * Pure: the text is handed in.
+ */
+export function replyFromTranscript(jsonl: string, since: number): TranscriptReply {
+  interface Line { type?: unknown; timestamp?: unknown; isSidechain?: unknown; isMeta?: unknown; message?: { content?: unknown } }
+  const rows: Line[] = [];
+  for (const raw of jsonl.split('\n')) {
+    if (!raw.trim()) continue;
+    try { const row = JSON.parse(raw) as Line; if (row && typeof row === 'object') rows.push(row); } catch { /* a half-written line, or the cut at the start of the tail */ }
+  }
+  const blocks = (row: Line): { type?: unknown; text?: unknown }[] => {
+    const content = row.message?.content;
+    if (typeof content === 'string') return [{ type: 'text', text: content }];
+    return Array.isArray(content) ? content.filter((b): b is { type?: unknown; text?: unknown } => Boolean(b) && typeof b === 'object') : [];
+  };
+  const words = (row: Line): string => blocks(row).filter((b) => b.type === 'text' && typeof b.text === 'string').map((b) => String(b.text)).join('\n').trim();
+  // A prompt: a user line of the conversation itself that is not a tool's answer.
+  const isPrompt = (row: Line): boolean => row.type === 'user' && row.isSidechain !== true && row.isMeta !== true
+    && blocks(row).length > 0 && !blocks(row).some((b) => b.type === 'tool_result');
+  const at = (row: Line): number => (typeof row.timestamp === 'string' ? Date.parse(row.timestamp) : Number.NaN);
+
+  const start = rows.findIndex((row) => isPrompt(row) && at(row) >= since - REPLY_CLOCK_SLACK_MS);
+  if (start < 0) return { state: 'pending' };
+  let answered = false;
+  let last = '';
+  for (let i = start + 1; i < rows.length; i++) {
+    const row = rows[i]!;
+    if (isPrompt(row)) break;
+    if (row.type !== 'assistant' || row.isSidechain === true) continue;
+    answered = true;
+    const said = words(row);
+    if (said) last = said;
+  }
+  if (last) return { state: 'reply', text: last };
+  return answered ? { state: 'silent' } : { state: 'pending' };
+}
+
+/** The end of a session's own transcript, as main finds it from what main itself knows of the session. Null when it cannot be read. */
+async function transcriptTail(sessionId: string): Promise<string | null> {
+  // The row is main's: the conversation id is the one main put on that launch's command line, and the folder the one it started in.
+  const row = listSessions().find((s) => s.id === sessionId);
+  if (!row || !row.claudeSessionId) return null;
+  let handle: Awaited<ReturnType<typeof fsp.open>> | null = null;
+  try {
+    const file = conversationFile(row.claudeSessionId, row.cwd);
+    if (!file) return null;
+    handle = await fsp.open(file, 'r');
+    const size = (await handle.stat()).size;
+    const from = Math.max(0, size - REPLY_TAIL_BYTES);
+    const buffer = Buffer.alloc(size - from);
+    const { bytesRead } = await handle.read(buffer, 0, buffer.length, from);
+    return buffer.subarray(0, bytesRead).toString('utf8');
+  } catch {
+    return null;
+  } finally {
+    try { await handle?.close(); } catch { /* closed */ }
+  }
+}
+
+const replyLooks = new Map<string, { timer: NodeJS.Timeout; left: number; unread: number }>();
+
+/**
+ * A hook says a session's turn ended. THAT is all a hook is believed about: the reply's words are read
+ * from the session's own transcript, and only once its own screen shows the turn is no longer running
+ * (`agentTurnOver`). Where the transcript cannot be read, or holds no reply to that prompt, the thread
+ * says a hook reported the turn ended and to see the tab, and quotes nothing.
+ */
+function collectReplies(sessionId: string): void {
+  const old = replyLooks.get(sessionId);
+  if (old) clearTimeout(old.timer);
+  replyLooks.delete(sessionId);
+  const state = { left: REPLY_LOOKS, unread: 0 };
+
+  const again = (): void => {
+    if (state.left-- <= 0) return;
+    const timer = setTimeout(() => { void attempt(); }, REPLY_LOOK_MS);
+    timer.unref?.();
+    replyLooks.set(sessionId, { timer, left: state.left, unread: state.unread });
+  };
+
+  const attempt = async (): Promise<void> => {
+    replyLooks.delete(sessionId);
+    const now = Date.now();
+    const waiting = (awaiting.get(sessionId) ?? []).filter((w) => now - w.since < REPLY_MAX_AGE_MS);
+    if (!waiting.length) { awaiting.delete(sessionId); return; }
+    awaiting.set(sessionId, waiting);
+    // The screen still shows the turn running (or a question, or cannot be read): whatever the hook said, it is not over.
+    if (!agentTurnOver(sessionId)) { again(); return; }
+    const agent = agentBySession(sessionId);
+    if (!agent) { awaiting.delete(sessionId); return; }
+    const key = agentKey(agent.boardId, agent.nodeId);
+    const name = lineName(agent.name);
+    const tail = await transcriptTail(sessionId);
+    const left: AwaitedReply[] = [];
+    let unread = false;
+    for (const w of waiting) {
+      const reply: TranscriptReply = tail === null ? { state: 'pending' } : replyFromTranscript(tail, w.since);
+      if (reply.state === 'reply' || reply.state === 'silent') {
+        const post = addPost(w.groupId, key, name, reply.state === 'reply' ? reply.text : '(finished without a reply)');
+        heard.get(w.groupId)?.set(key, post.id);
+        continue;
       }
-      const rest = waiting.filter((w) => turns < w.dueTurn);
-      if (rest.length) awaiting.set(sessionId, rest); else awaiting.delete(sessionId);
+      unread = true;
+      // Over by its screen for a while now, and still nothing to read: say what is known, once, and quote nothing.
+      if (!w.told && state.unread >= REPLY_UNREAD_LOOKS) {
+        w.told = true;
+        addPost(w.groupId, 'skynet', 'SKYNETOS', `A HOOK SAYS ${name}'S TURN ENDED; ITS REPLY COULD NOT BE READ FROM ITS TRANSCRIPT — SEE ITS TAB. NOTHING IS QUOTED`);
+      }
+      left.push(w);
     }
-    const list = queued.get(sessionId);
-    if (list?.length) {
-      const next = list.shift()!;
-      if (!list.length) queued.delete(sessionId);
-      // A moment for the prompt to come back before the paste.
-      setTimeout(() => { sendToAgent(sessionId, next); }, 800);
-    }
+    if (left.length) awaiting.set(sessionId, left); else awaiting.delete(sessionId);
+    if (unread) { state.unread++; if (left.some((w) => !w.told)) again(); }
+  };
+
+  void attempt();
+}
+
+/**
+ * Wire the turn-end work: a member's reply into its group. Once. (What is held for a session is the
+ * console's queue's to type, in services/agent-pty.ts, which looks at the session again when it fires.)
+ */
+export function wireConsoleExtras(): void {
+  onAgentTurnEnd(({ sessionId }) => {
+    if (awaiting.get(sessionId)?.length) collectReplies(sessionId);
   });
 }
 
@@ -470,15 +678,11 @@ function pushRequests(): void {
   for (const listener of requestListeners) listener(list);
 }
 
-/** Send a session something as soon as it is at rest: now, or when its turn ends. */
-function deliverAtRest(sessionId: string, text: string): boolean {
-  const phase = agentStatus(sessionId)?.phase;
-  if (!phase || phase === 'ended') return false;
-  if (phase === 'idle' || phase === 'done') return sendToAgent(sessionId, text).ok;
-  const list = queued.get(sessionId) ?? [];
-  list.push(text);
-  queued.set(sessionId, list);
-  return true;
+/** Send a session something as soon as it is at rest: now, or when it next is (the console's queue). */
+function deliverAtRest(sessionId: string, text: string): void {
+  void deliverToAgent(sessionId, text, { what: 'THE ANSWER TO ITS REQUEST' }).then((handed) => {
+    if (!handed.ok) console.warn(`[console] the answer to a request was not delivered: ${handed.error}`);
+  });
 }
 
 /**
@@ -516,9 +720,10 @@ export async function restartAgent(boardId: string, nodeId: string, prompt?: str
  * own hands. At most six an hour per agent; the same request twice is one request.
  */
 export function agentRequest(kind: unknown, what: unknown, why: unknown, fromSession: unknown): { ok: boolean; error?: string; note?: string } {
-  const sessionId = typeof fromSession === 'string' ? fromSession : '';
+  // Whose request it is, is main's to say: the caller presents its launch key (`callerSession`).
+  const sessionId = callerSession(fromSession) ?? '';
   const agent = agentBySession(sessionId);
-  if (!agent) return { ok: false, error: 'ONLY A SESSION STARTED FROM THE SKYNETOS CONSOLE CAN ASK' };
+  if (!agent || !sessionId) return { ok: false, error: 'ONLY A SESSION STARTED FROM THE SKYNETOS CONSOLE CAN ASK' };
   const clean = normaliseRequest({ kind, what, why });
   if (!clean) return { ok: false, error: 'SAY WHAT YOU NEED: kind (folder, connector, permission, other), what, why' };
   const key = agentKey(agent.boardId, agent.nodeId);
@@ -557,8 +762,7 @@ export function answerRequest(id: unknown, grant: unknown, note: unknown): { ok:
     }
     // At rest: restart it now with the folder attached, holding the answer. Mid-turn: do not
     // pull the floor from under it; it is told, and RESTART is one press in FOLDERS · FIX.
-    const phase = agentStatus(request.sessionId)?.phase;
-    restartNow = phase === 'idle' || phase === 'done';
+    restartNow = agentAtRest(request.sessionId).rest;
     if (restartNow) {
       request.state = 'granted';
       const answer = requestAnswer(request, true, ['You were restarted with it attached.', words].filter(Boolean).join(' '));
@@ -597,10 +801,10 @@ export function chooseForAgent(boardId: string, nodeId: string, patch: unknown):
   });
   if (!commands.length) return { ok: true, live: false };
   const session = listSessions().find((s) => s.boardId === boardId && s.nodeId === nodeId && s.mode === 'embedded' && s.state === 'running');
-  const phase = session ? agentStatus(session.id)?.phase : null;
-  // A slash command typed into a turn in flight would be queued as a prompt. Only at rest.
-  if (!session || (phase !== 'idle' && phase !== 'done')) return { ok: true, live: false };
-  commands.forEach((command, i) => setTimeout(() => { sendToAgent(session.id, command); }, i * 1500));
+  // A slash command typed into a turn in flight would be queued as a prompt. Only at rest, by the one rule.
+  if (!session || !agentAtRest(session.id).rest) return { ok: true, live: false };
+  // Each is typed only if the session is still at rest when its own moment comes; `sendToAgent` then looks twice more.
+  commands.forEach((command, i) => setTimeout(() => { if (agentAtRest(session.id).rest) void sendToAgent(session.id, command); }, i * 1500));
   return { ok: true, live: true };
 }
 

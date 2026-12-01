@@ -63,6 +63,7 @@ import { GESTURE_SAY } from './gesture-os-words.js';
 import { pageOrNode } from './phrasebook.js';
 import { teachStartLine } from './teach.js';
 import { parseConsoleCommand, type AgentName, type ConsoleOp } from './console-voice.js';
+import { parseWorkbenchSentence } from './workbench-sentences.js';
 
 /** What the resolver is allowed to know: one room, and what is selected in it. */
 export interface IntentContext {
@@ -100,6 +101,12 @@ export interface IntentContext {
    * Absent or empty means no sentence is read as a console command.
    */
   agents?: readonly AgentName[];
+  /**
+   * 2026-11-30, the Workbench by voice (workbench-sentences.ts): he is INSIDE the globe. Only then is
+   * a sentence read as one for the Workbench (`workbenchIntent`). Absent or false, none is, and
+   * every sentence means exactly what it meant.
+   */
+  workbench?: { inside: boolean };
 }
 
 /** Things that change the view rather than the board. No undo entry, nothing written. */
@@ -533,7 +540,8 @@ export function sayForControl(control: HologramControl): string {
     // Nothing, on purpose. What he says depends on what main answers ("Gesture mode." with the switch
     // off would be a lie), so whoever carries it out says it (gesture-os-words.ts, carryOutGestureVoice).
     case 'gesture': return '';
-    case 'workbench': return control.on ? 'Going inside.' : 'Stepping out.';
+    // A sentence for the Workbench: nothing here. What he says depends on what it binds to in the window that has the globe.
+    case 'workbench': return control.said ? '' : control.on ? 'Going inside.' : 'Stepping out.';
     case 'minimise': return 'Minimised.';
     case 'close': return 'Closing.';
     case 'shutdown': return 'Shutting down. Goodnight, sir.';
@@ -662,6 +670,48 @@ function gestureBelt(text: string, heard: string): Intent | null {
   if ((BELT_SWITCH.test(text) && BELT_OPERATE.test(text)) || BELT_SWITCH_LABEL.test(text)) return unknown(heard, GESTURE_SAY.noSwitch, true);
   if (BELT_ARM_BUTTON.test(text)) return gestureRequest('arm');
   return null;
+}
+
+/*
+ * ── Getting around the Workbench by voice (2026-11-30; workbench-sentences.ts, docs/14-IDEAS § 1, § 23) ──
+ *
+ * Only while he is INSIDE the globe (`ctx.workbench.inside`), and only for his own voice or his own
+ * typed line. What comes back is the Workbench op with what was asked (`said`); the JARVIS window,
+ * which has the latch, the map and the sessions, binds it to one deed or refuses it in words.
+ *
+ * IT STEALS NO PHRASE. A sentence that already means something keeps that meaning: the console's, the
+ * desktop's (a plan, or a sentence the planner is offered), the board's when the board has the thing
+ * named, this window's panels and buttons. So the older grammar is asked first, as it was before this
+ * rule existed, and this rule takes the sentence only when that grammar does not understand it, or
+ * understood it and found nothing by that name on the board (`NOT_ON_THE_BOARD`).
+ *
+ * Four kinds of sentence are the Workbench's OWN while he is inside, and skip that question
+ * (`ParsedSentence.own`): one that says "it" or "this" (inside the globe "it" is what he latched
+ * there, not what is selected on the board); "back" (the thread's way back, not the main panel);
+ * a brief, "tell <agent> ... send", whose spoken "send" is what makes it one; and (review 4,
+ * 2026-11-30) what would have been a brief and is not: one whose "send" is negated ("do not send")
+ * or that takes itself back ("no wait", "never mind"). That last is the ask `nothing`, which only
+ * ever refuses: it is kept here so it cannot fall to the console's "tell" and be sent after all.
+ *
+ * It runs after the belt and before everything else. No ask can stop, kill, delete, approve or
+ * answer anything: there is no such ask (workbench-sentences.ts `WorkbenchAsk`).
+ */
+const NOT_ON_THE_BOARD = /^I do not see anything (?:here )?called "/;
+
+function workbenchIntent(text: string, heard: string, ctx: IntentContext): Intent | null {
+  if (!ctx.workbench?.inside) return null;
+  // A voice, or a line he typed. Nobody else's words become a deed.
+  const by = ctx.actor === 'voice' ? 'voice' : ctx.actor === 'user' ? 'key' : null;
+  if (!by) return null;
+  const parsed = parseWorkbenchSentence(text, heard);
+  if (!parsed) return null;
+  if (!parsed.own) {
+    // What it meant before this rule existed. If that was anything, that is the answer, to the letter.
+    const before = resolveIntent(heard, { ...ctx, workbench: { inside: false } });
+    if (before.kind !== 'unknown' || before.plannable) return before;
+    if (before.understood && !NOT_ON_THE_BOARD.test(before.say)) return before;
+  }
+  return { kind: 'hologram', control: { op: 'workbench', on: true, said: { ask: parsed.ask, by } }, say: '' };
 }
 
 /** A sentence about gesture control of the desktop, or null. Refusals first, so nothing below can read them as a request. */
@@ -935,6 +985,10 @@ export function resolveIntent(heard: string, ctx: IntentContext): Intent {
   // ── 2026-11-29, the belt: re-arming and the gesture switch are refused wherever they are named, before any other rule ──
   const belted = gestureBelt(text, heard);
   if (belted) return belted;
+
+  // ── 2026-11-30: the Workbench by voice, only while he is inside it, and never a phrase that already meant something ──
+  const bench = workbenchIntent(text, heard, ctx);
+  if (bench) return bench;
 
   const request = (command: CommandRequest['command'], label: string): CommandRequest => ({
     command,

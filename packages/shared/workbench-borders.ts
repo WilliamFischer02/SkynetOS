@@ -291,21 +291,34 @@ export interface SlotFacts {
   country: string;
   province: string | null;
   missing: boolean;
+  /** When it was last used (ms since epoch) and how many times: the map's own two numbers. */
+  lastUsed: number;
+  useCount: number;
+  /** WHOSE TOUCH (workbench-slots.ts `WorldEntry`): each left out when the map does not say. */
+  agentAt?: number;
+  youAt?: number;
+  nodes?: readonly string[];
 }
 
-/** What is known of the file in a slot, for its label; null for an empty slot. */
+/** What is known of the file in a slot, for its label and for the lens's plate; null for an empty slot. Names, who, when, how many: never content. */
 export function slotFacts(map: WorldMap, slot: number): SlotFacts | null {
   const index = slot >= 0 && slot < map.n ? map.entryAt[slot]! : -1;
   if (index < 0) return null;
   const e = map.entries[index]!;
   const glyph = map.glyph[index] ?? 'other';
-  return {
+  const facts: SlotFacts = {
     path: e.path,
     name: e.path.split('/').pop() || e.path,
     glyph,
     glyphName: GLYPH_NAME[glyph],
     country: map.countries[map.country[slot]!]!.name,
     province: map.provinces[map.province[slot]!]!.name,
-    missing: e.missing === true
+    missing: e.missing === true,
+    lastUsed: e.lastUsed,
+    useCount: e.useCount
   };
+  if (typeof e.agentAt === 'number') facts.agentAt = e.agentAt;
+  if (typeof e.youAt === 'number') facts.youAt = e.youAt;
+  if (Array.isArray(e.nodes) && e.nodes.length) facts.nodes = e.nodes;
+  return facts;
 }

@@ -182,6 +182,14 @@ export interface VoiceHeard {
    * it (`turn:report`); a report for any other turn is ignored. Absent from an older main.
    */
   turnId?: number;
+  /**
+   * 2026-11-30, the Workbench by voice (workbench-sentences.ts): whether the JARVIS window's globe was
+   * INSIDE when this sentence started its turn. Main's own fact (`hologramWorkbenchHasHands()`),
+   * stamped by main as the sentence is handed out, so the window that reads sentences does not have
+   * to ask and cannot be a moment behind. Only then is a sentence read as one for the Workbench
+   * (`IntentContext.workbench`). Absent from an older main: no sentence is.
+   */
+  workbench?: { inside: boolean };
 }
 
 /**

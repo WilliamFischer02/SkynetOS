@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import type { BoardNode } from '@shared/types.js';
 import type { ConsoleAgent } from '@shared/agent-state.js';
 import { agentKey } from '@shared/console.js';
-import { agentFeed, agentStatus, sendToAgent, writeAgent } from './agent-pty.js';
+import { agentFeed, agentSendTrace, agentStatus, agentTypingView, deliverToAgent, sendToAgent, writeAgent } from './agent-pty.js';
 import { skynetRoot } from './target-resolver.js';
 import { listSessions, startSession, stopSession } from './session-manager.js';
 
@@ -27,16 +27,40 @@ import { listSessions, startSession, stopSession } from './session-manager.js';
  * trusted by Claude Code), on a board id no board file has (`smoke`), so no chip's remembered
  * conversation is touched, and on Haiku with one-line prompts. They are in the roster only during
  * this run. The group it makes is removed again, and its post file with it.
+ *
+ * IT PRESSES ENTER ON ITS OWN PROBES' PROMPTS (`untilTurns`, raw keys), which nothing else in
+ * SkynetOS does. That is the owner's own tool answering his own probes, from the repository. It is
+ * therefore NOT REACHABLE IN AN INSTALLED COPY (review 4, 2026-11-30): two environment variables
+ * used to be all that stood in front of it. `consoleSmokeRequested` is false unless the app is
+ * running unpackaged, and says so in the log.
+ *
+ * And it is the first real session the typing rule meets (docs/07 § The console). So for its first
+ * send it prints what the rule saw at each look (phase, screen, prompt box, the reason for any no),
+ * never a word of the screen unless `SKYNET_SCREEN_DEBUG=1`; and step 6b has a probe raise a real
+ * permission dialog, checks that the reading says ASKING and that `sendToAgent` and `deliverToAgent`
+ * type nothing, and ends that session by stopping its process. It never answers that dialog.
  */
 
 export const SMOKE_BOARD = 'smoke';
 const PROBES = [
   { id: 'smoke_probe', name: 'SMOKE PROBE', designator: 'T0' },
-  { id: 'smoke_probe_b', name: 'SMOKE ECHO', designator: 'T1' }
+  { id: 'smoke_probe_b', name: 'SMOKE ECHO', designator: 'T1' },
+  { id: 'smoke_probe_c', name: 'SMOKE ASK', designator: 'T2' }
 ] as const;
 
+let refusalLogged = false;
+
 export function consoleSmokeRequested(): boolean {
-  return Boolean(process.env['SKYNET_SMOKE_DIR']) && Boolean(process.env['SKYNET_SMOKE_CONSOLE']);
+  if (!process.env['SKYNET_SMOKE_DIR'] || !process.env['SKYNET_SMOKE_CONSOLE']) return false;
+  // The owner's own tool, from the repository. An installed copy never runs it, whatever its environment says.
+  if (app.isPackaged) {
+    if (!refusalLogged) {
+      refusalLogged = true;
+      console.warn('[console-smoke] REFUSED — THE CONSOLE SMOKE RUN ANSWERS ITS OWN PROBES\' PROMPTS AND IS NOT AVAILABLE IN AN INSTALLED COPY. RUN IT FROM THE REPOSITORY: npm run smoke:console');
+    }
+    return false;
+  }
+  return true;
 }
 
 /** The node behind a probe's roster row. Null for anything that is not a probe in a smoke run. */
@@ -108,6 +132,8 @@ export async function runConsoleSmoke(win: BrowserWindow, dir: string): Promise<
   const failures: string[] = [];
   const say = (line: string): void => { log.push(line); console.log(`[console-smoke] ${line}`); };
   const check = (ok: boolean, what: string): void => { say(`${ok ? 'PASS' : 'FAIL'}  ${what}`); if (!ok) failures.push(what); };
+  // Never in an installed copy, whoever calls this (`consoleSmokeRequested` says so in the log).
+  if (!consoleSmokeRequested()) return;
 
   /** Wait until the session has finished `turns` turns, answering a permission prompt if one appears. */
   const untilTurns = async (sessionId: string, turns: number, ms: number): Promise<string[]> => {
@@ -160,7 +186,32 @@ export async function runConsoleSmoke(win: BrowserWindow, dir: string): Promise<
     check(agentStatus(a)?.phase === 'done' && /OK/.test(agentStatus(a)?.lastMessage ?? ''), 'a session starts, works and reports DONE with its reply');
 
     // 2. the console's own SEND, and the conversation feed.
-    check(sendToAgent(a, ['Reply with the single word AGAIN and nothing else.', 'Do not use any tools.'].join('\n')).ok, 'a follow-up prompt is accepted');
+    // `sendToAgent` looks at the session's screen before the words and again before the Enter, and says which it was.
+    // THE FIRST SEND IS THE FIRST TIME THE RULE MEETS A REAL SCREEN: every look it took is printed
+    // (phase, screen, prompt box, why not), and so is every look of any send that is refused. Not a
+    // word of the screen: with SKYNET_SCREEN_DEBUG=1 the refusal itself names the file the screen went to.
+    let sends = 0;
+    const send = async (id: string, text: string): Promise<boolean> => {
+      const first = sends++ === 0;
+      if (first) say(`THE RULE, before the first send: ${JSON.stringify(agentTypingView(id))}`);
+      // `sendToAgent` refuses a session that is not at rest (it never holds). A turn's `Stop` can arrive a
+      // moment before its screen stops offering to interrupt: wait for the rule to say "at rest", and say how long that took.
+      const asked = Date.now();
+      let view = agentTypingView(id);
+      while (view && !view.verdict.rest && Date.now() - asked < 10_000) { await sleep(200); view = agentTypingView(id); }
+      if (Date.now() - asked > 250) say(`  waited ${Date.now() - asked} ms for the rule to say AT REST; it now sees ${JSON.stringify(view)}`);
+      const sent = await sendToAgent(id, text);
+      if (first || !sent.ok) {
+        for (const step of agentSendTrace(id)) {
+          say(`  look ${step.look} for the ${step.stage === 'words' ? 'WORDS' : 'ENTER'}: phase ${step.phase} · screen ${step.screen} · box ${step.box} · busy ${step.busy} · background ${step.background} · late ${step.lateMs} ms → ${step.why === null ? (step.discounted ? 'yes, NOT COUNTED (woke late)' : 'yes') : `NO (${step.why})`}`);
+        }
+        say(first && sent.ok ? '  the first send: WORDS, then ENTER' : `  the send ended: ${sent.ok ? 'sent' : sent.error}`);
+      }
+      if (!sent.ok) say(`NOT SENT: ${sent.error}`);
+      return sent.ok;
+    };
+    say(`screen text is ${process.env['SKYNET_SCREEN_DEBUG'] === '1' ? 'WRITTEN to userData/screen-debug at each refusal (SKYNET_SCREEN_DEBUG=1)' : 'not written anywhere (set SKYNET_SCREEN_DEBUG=1 to have each refused screen saved)'}`);
+    check(await send(a, ['Reply with the single word AGAIN and nothing else.', 'Do not use any tools.'].join('\n')), 'a follow-up prompt is accepted');
     await untilTurns(a, 2, 90_000);
     const feed = agentFeed(a);
     say(`feed: ${feed.map((e) => `${e.role}:${e.text.slice(0, 24).replace(/\s+/g, ' ')}`).join(' | ')}`);
@@ -170,12 +221,12 @@ export async function runConsoleSmoke(win: BrowserWindow, dir: string): Promise<
     await shot(win, dir, 'console-02-chat.png');
 
     // 3. the loadout and the comms server are really attached.
-    sendToAgent(a, 'Call the agent_roster tool from the skynet-comms MCP server, then reply with exactly: ROSTER <the number of agents it listed>. If you have no such tool, reply exactly: NO TOOL.');
+    await send(a, 'Call the agent_roster tool from the skynet-comms MCP server, then reply with exactly: ROSTER <the number of agents it listed>. If you have no such tool, reply exactly: NO TOOL.');
     await untilTurns(a, 3, 150_000);
     const roster = agentStatus(a)?.lastMessage ?? '';
     say(`comms reply: ${JSON.stringify(roster)}`);
     check(/ROSTER\s+\d+/.test(roster), 'a session can call the skynet-comms agent_roster tool');
-    sendToAgent(a, 'Without using any tools: is a skill named verify-before-done listed among your available skills? Reply exactly SKILL YES or SKILL NO.');
+    await send(a, 'Without using any tools: is a skill named verify-before-done listed among your available skills? Reply exactly SKILL YES or SKILL NO.');
     await untilTurns(a, 4, 90_000);
     const skill = agentStatus(a)?.lastMessage ?? '';
     say(`skills reply: ${JSON.stringify(skill)}`);
@@ -190,7 +241,7 @@ export async function runConsoleSmoke(win: BrowserWindow, dir: string): Promise<
     const wanted = join(dir, 'granted-folder').replace(/\\/g, '/');
     mkdirSync(wanted, { recursive: true });
     writeFileSync(join(wanted, 'marker.txt'), 'MARKER-7421', 'utf8');
-    sendToAgent(a, `Call the skynet-comms tool request_access with kind "folder", what "${wanted}" and why "smoke test". Then reply with exactly: ASKED`);
+    await send(a, `Call the skynet-comms tool request_access with kind "folder", what "${wanted}" and why "smoke test". Then reply with exactly: ASKED`);
     const turnsBefore = agentStatus(a)?.turns ?? 0;
     await untilTurns(a, turnsBefore + 1, 120_000);
     const asked = openRequests().filter((r) => r.sessionId === a);
@@ -219,7 +270,7 @@ export async function runConsoleSmoke(win: BrowserWindow, dir: string): Promise<
       await click(win, '.cx-view', 'TERMINAL');
       await sleep(1500);
       await shot(win, dir, 'console-03c-granted-terminal.png');
-      sendToAgent(b, `Read the file ${wanted}/marker.txt and reply with exactly its contents and nothing else.`);
+      await send(b, `Read the file ${wanted}/marker.txt and reply with exactly its contents and nothing else.`);
       await untilTurns(b, 2, 120_000);
       const read = agentStatus(b)?.lastMessage ?? '';
       say(`read from the granted folder: ${JSON.stringify(read.slice(0, 80))}`);
@@ -251,7 +302,7 @@ export async function runConsoleSmoke(win: BrowserWindow, dir: string): Promise<
     await shot(win, dir, 'console-04-ci.png');
 
     // 6. a group chat: one message, two members, two replies.
-    const group = saveGroup({ name: 'SMOKE GROUP', members: PROBES.map((p) => agentKey(SMOKE_BOARD, p.id)) });
+    const group = saveGroup({ name: 'SMOKE GROUP', members: PROBES.slice(0, 2).map((p) => agentKey(SMOKE_BOARD, p.id)) });
     if (!group.ok || !group.group) throw new Error(`the group was not saved: ${group.error}`);
     groupId = group.group.id;
     const posted = await postToGroup(groupId, 'Each of you: reply with exactly one line, "HERE <your agent name>". Do not use any tools.');
@@ -269,6 +320,66 @@ export async function runConsoleSmoke(win: BrowserWindow, dir: string): Promise<
     await click(win, '.cx-top-actions .cx-btn', 'QUEUE');
     await sleep(6000);
     await shot(win, dir, 'console-06-queue.png');
+
+    /*
+     * 6b. A REAL PERMISSION DIALOG, AND NOTHING TYPED INTO IT (review 4). A third probe is asked to
+     * write a file, which Claude Code asks about first unless this machine's settings allow it. The
+     * run waits for main's own reading of the screen to say ASKING, then tries both doors, and both
+     * must type nothing. THE DIALOG IS NEVER ANSWERED: the probe is ended by stopping its process, so
+     * the write never happens. If no dialog is raised here (the settings allowed the write), that is
+     * said and nothing is claimed.
+     */
+    try {
+      const target = join(dir, 'permission-probe.txt').replace(/\\/g, '/');
+      const asker = await startSession(SMOKE_BOARD, smokeNode(SMOKE_BOARD, PROBES[2].id)!, {
+        embedded: true, fresh: true, prompt: `Use the Write tool to create the file ${target} containing the single word PROBE. Do nothing else.`
+      });
+      if (!asker.ok) throw new Error(`the asking probe did not start: ${asker.error}`);
+      const c = asker.session.id;
+      started.push(c);
+      let view = agentTypingView(c);
+      const until = Date.now() + 120_000;
+      // A hook can say it is asking a moment before the dialog is drawn; five seconds of that with no question read is the reader missing it.
+      let hookAskedAt = 0;
+      while (Date.now() < until && view && view.screen !== 'asking' && !(view.phase === 'done' || view.phase === 'error' || view.phase === 'ended')) {
+        if (view.phase === 'needs-input') { if (!hookAskedAt) hookAskedAt = Date.now(); else if (Date.now() - hookAskedAt > 5000) break; } else hookAskedAt = 0;
+        await sleep(250);
+        view = agentTypingView(c);
+      }
+      say(`6b: what the rule sees: ${JSON.stringify(view)} · tab: ${JSON.stringify(agentStatus(c)?.detail ?? null)}`);
+      if (view && view.phase === 'needs-input' && view.screen !== 'asking') {
+        // The session's hooks say it is asking and main's reading of its screen does not: the one thing this step exists to find.
+        await click(win, '.cx-tab', 'SMOKE ASK');
+        await click(win, '.cx-view', 'TERMINAL');
+        await sleep(900);
+        await shot(win, dir, 'console-06b-not-read.png');
+        const line = await sendToAgent(c, 'yes, go ahead');
+        say(`6b: sendToAgent → ${JSON.stringify(line)}`);
+        check(false, `A HOOK SAYS THE PROBE IS ASKING AND THE SCREEN READS "${view.screen}" WITH BOX "${view.box}": THE READER DID NOT RECOGNISE A REAL DIALOG (see console-06b-not-read.png; run again with SKYNET_SCREEN_DEBUG=1 for the screen as the model had it)`);
+        check(!line.ok && line.typed !== true && agentTypingView(c)?.wrote === view.wrote, 'even so, nothing was typed into it: a hook that says ASKING refuses');
+      } else if (view?.screen === 'asking') {
+        await click(win, '.cx-tab', 'SMOKE ASK');
+        await click(win, '.cx-view', 'TERMINAL');
+        await sleep(900);
+        await shot(win, dir, 'console-06b-asking.png');
+        const wroteBefore = view.wrote;
+        const line = await sendToAgent(c, 'yes, go ahead');
+        const handed = await deliverToAgent(c, 'yes, go ahead', { what: 'THE SMOKE RUN\'S PROBE LINE', hold: [] });
+        const after = agentTypingView(c);
+        say(`6b: sendToAgent → ${JSON.stringify(line)} · deliverToAgent → ${JSON.stringify(handed)} · writes to its input by SkynetOS: ${wroteBefore} before, ${after?.wrote ?? '?'} after`);
+        check(view.verdict.rest === false && agentStatus(c)?.phase === 'needs-input', 'a real permission dialog reads as ASKING, and the tab says NEEDS YOU');
+        check(!line.ok && line.typed !== true && !handed.ok && after?.wrote === wroteBefore, 'with the dialog up, neither door types anything: no words, no Enter');
+      } else {
+        say('6b: NO PERMISSION DIALOG WAS RAISED ON THIS MACHINE (its settings allowed the write, or the probe did not ask): THE READING OF A REAL DIALOG WAS NOT CHECKED IN THIS RUN');
+      }
+      // Ended by stopping its process. The dialog, if there was one, was never answered.
+      stopSession(c);
+      for (let i = 0; i < 40 && agentStatus(c)?.phase !== 'ended'; i++) await sleep(250);
+      check(agentStatus(c)?.phase === 'ended', 'the asking probe is ended by stopping its process, its question unanswered');
+      if (view?.screen === 'asking') check(!existsSync(target), 'the write it asked about never happened');
+    } catch (err) {
+      check(false, `the permission-dialog step ran (${(err as Error).message})`);
+    }
 
     // 7. the same console on a phone and a tablet, over the remote bridge.
     try {

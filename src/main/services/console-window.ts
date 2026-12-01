@@ -16,6 +16,8 @@ import { agentStatusLine, consoleReport, spokenName, type AgentLine, type Consol
 import { agentStatus } from './agent-pty.js';
 import { findNode } from './board-store.js';
 import { listSessions, startSession, stopSession } from './session-manager.js';
+import { atRest, tellRefusal } from '@shared/agent-rest.js';
+import { workbenchAgents } from './workbench-agents.js';
 
 /**
  * The console window: what opens when SkynetOS starts (docs/12-CONSOLE.md).
@@ -213,13 +215,25 @@ function lineFor(agent: ConsoleAgent): AgentLine {
   };
 }
 
+/** The Workbench's agents report on a session, when that service is running: the second witness that it is waiting. */
+function orbStateOf(sessionId: string, claudeSessionId: string | null): ReturnType<NonNullable<ReturnType<typeof workbenchAgents>>['orbState']> {
+  try {
+    const agents = workbenchAgents();
+    if (!agents) return null;
+    return agents.orbState(sessionId) ?? (claudeSessionId ? agents.orbState(claudeSessionId) : null);
+  } catch {
+    return null;
+  }
+}
+
 /**
  * Carry out a spoken console command and word the answer (packages/shared/console-voice.ts).
  *
  * Reached only from the board window, as William (ipc.ts). It can show a tab, say what an agent is
  * doing, start or stop one, and hand one a prompt: what the console's own buttons do, and nothing
  * the buttons cannot. It never answers a permission prompt: "yes" said to a microphone is not a
- * hand on that dialog, here as everywhere else in the voice path (docs/07 § JARVIS Voice).
+ * hand on that dialog, here as everywhere else in the voice path (docs/07 § JARVIS Voice). And since
+ * 2026-11-30 a "tell" cannot answer one by accident either: it is typed only into a session at rest.
  */
 export async function runConsoleVoice(op: ConsoleOp): Promise<{ ok: boolean; say: string }> {
   const roster = consoleRoster();
@@ -251,8 +265,25 @@ export async function runConsoleVoice(op: ConsoleOp): Promise<{ ok: boolean; say
   if (!node) return { ok: false, say: 'That agent is no longer on the board.' };
   const prompt = op.type === 'tell' ? op.text.trim() : '';
   if (op.type === 'tell' && !prompt) return { ok: false, say: `Tell ${name} what, sir?` };
+  if (op.type === 'tell') {
+    /*
+     * A SENTENCE NEVER ANSWERS AN AGENT'S PROMPT (docs/13 S6; found 2026-11-30). Into a session that is
+     * already running, "tell" types the words and presses Enter; at a permission prompt that Enter
+     * accepts the highlighted answer. So the words go in only when the session is known to be AT
+     * REST, by the same check the Workbench's brief asks (packages/shared/agent-rest.ts): waiting,
+     * mid-turn, starting, failed or not known, nothing is typed and he is told why. With no session
+     * running nothing is typed at all: the task is its opening briefing, a file.
+     */
+    const running = liveSessionFor(agent);
+    if (running && running.mode === 'embedded') {
+      const verdict = atRest(agentStatus(running.id)?.phase ?? null, orbStateOf(running.id, running.claudeSessionId));
+      if (!verdict.rest) return { ok: false, say: tellRefusal(name, verdict.why) };
+    }
+  }
   try {
-    const result = await startSession(agent.boardId, node, { embedded: true, deliver: true, ...(prompt ? { prompt } : {}) });
+    // A sentence is never HELD for later (`whenBusy: 'refuse'`): `startSession` types it only if the
+    // session is at rest by its screen as well, at the moment of typing, and otherwise says why.
+    const result = await startSession(agent.boardId, node, { embedded: true, deliver: true, ...(prompt ? { prompt, whenBusy: 'refuse' as const } : {}) });
     if (!result.ok) return { ok: false, say: `${name} did not take it: ${result.error.toLowerCase()}.` };
     consoleWindow()?.webContents.send('console:focus', { boardId: agent.boardId, nodeId: agent.nodeId });
     if (op.type === 'start') return { ok: true, say: result.focused ? `${name} is already running.` : `${name} is starting.` };

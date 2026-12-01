@@ -141,8 +141,17 @@ describe('agentReduce — failure and the end', () => {
     expect(needsWilliam(status)).toBe(true);
   });
 
-  it('SessionEnd and a process exit are CLOSED, and nothing reopens it', () => {
-    const ended = run([hook('SessionEnd', { reason: 'prompt_input_exit' })]);
+  /*
+   * RESTATED (review 4, F5). This read "SessionEnd and a process exit are CLOSED": a `SessionEnd`
+   * hook made the session `ended`, and nothing reopened it. Any process of his can post that hook for
+   * a session whose process is alive, and it then refused his own line until SkynetOS restarted. Only
+   * the PROCESS ending ends a session now; the hook is a note (test/review4-typing-state.test.ts).
+   */
+  it('a process exit is CLOSED, and nothing reopens it; a SessionEnd hook is a note and closes nothing', () => {
+    const noted = run([{ kind: 'ready' }, hook('SessionEnd', { reason: 'prompt_input_exit' })]);
+    expect(noted.phase).toBe('idle');
+    expect(run([hook('UserPromptSubmit')], noted).phase).toBe('working');
+    const ended = run([{ kind: 'exit', code: 0 }]);
     expect(ended.phase).toBe('ended');
     expect(run([hook('UserPromptSubmit'), { kind: 'output' }, { kind: 'sent' }], ended).phase).toBe('ended');
     expect(run([{ kind: 'exit', code: 3 }]).detail).toBe('EXIT CODE 3');
@@ -266,8 +275,13 @@ describe('Claude Code\'s own questions, which raise no hook', () => {
     expect(later.phase).toBe('idle');
   });
 
-  it('never over a turn in flight, and "answered" with nothing asked changes nothing', () => {
-    expect(run([hook('UserPromptSubmit'), { kind: 'asking', detail: 'Q' }]).phase).toBe('working');
+  it('over a turn in flight too (the screen is the witness since review 3), and "answered" with nothing asked changes nothing', () => {
+    // Was: `asking` over a turn in flight was ignored, because the old reader (the tail of the output)
+    // could not be believed mid-turn. The screen is now followed, and a turn in flight is exactly
+    // where a permission prompt appears: test/review3-typing-state.test.ts holds the rest.
+    const asked = run([hook('UserPromptSubmit'), { kind: 'asking', detail: 'Q' }]);
+    expect(asked.phase).toBe('needs-input');
+    expect(run([{ kind: 'answered' }], asked).phase).toBe('working');
     expect(run([hook('UserPromptSubmit'), { kind: 'answered' }]).phase).toBe('working');
     expect(run([hook('Stop'), { kind: 'answered' }]).phase).toBe('done');
   });

@@ -1,9 +1,11 @@
 import { execFile } from 'node:child_process';
 import { existsSync } from 'node:fs';
+import { networkInterfaces } from 'node:os';
 import { join } from 'node:path';
 import { app } from 'electron';
 import type { RemoteStatusView, TailscaleInfo } from '@shared/remote.js';
 import { formatPairCode } from '@shared/remote.js';
+import { guardedDispatch } from './remote-armed.js';
 import { DeviceStore, PairingCodes } from './remote-devices.js';
 import { startRemoteServer, type RemoteServer } from './remote-server.js';
 import { getSettings, setRemoteSettings } from './settings.js';
@@ -50,6 +52,22 @@ export function setRemoteDispatch(fn: RemoteDispatch): void {
   dispatchFn = fn;
 }
 
+let handsCanPress: (() => boolean) | null = null;
+
+/**
+ * Main hands in "can a pinch press something right now" (`pinchCanPress` on the gesture service's
+ * status), once, at startup. Until it has, no hand is driving anything: gesture control starts later.
+ */
+export function setRemoteHandsProbe(fn: () => boolean): void {
+  handsCanPress = fn;
+}
+
+/** The addresses this PC has now: its LAN ones, and its tailnet one. */
+function ownAddresses(): string[] {
+  return Object.values(networkInterfaces()).flat().map((a) => a?.address ?? '').filter(Boolean);
+}
+
+
 async function startServer(): Promise<void> {
   if (server) return;
   if (starting) return starting;
@@ -59,10 +77,12 @@ async function startServer(): Promise<void> {
       server = await startRemoteServer({
         port: settings.remotePort,
         rendererDir: rendererDir(),
-        dispatch: (channel, args, device) => {
+        // Every call passes the gate for a page open ON THIS PC while hands can press (services/remote-armed.ts).
+        dispatch: (channel, args, device, origin) => {
           if (!dispatchFn) return Promise.reject(new Error('SKYNETOS IS STILL STARTING'));
-          return dispatchFn(channel, args, device.id);
+          return guardedDispatch(dispatchFn, () => handsCanPress?.() ?? false)(channel, args, device, origin);
         },
+        ownAddresses,
         devices: deviceStore(),
         pairing,
         auditFile: join(userData(), 'remote-audit.log'),
@@ -273,7 +293,8 @@ export async function startRemoteForSmoke(dispatch: RemoteDispatch): Promise<{ p
   const s = await startRemoteServer({
     port: 0,
     rendererDir: rendererDir(),
-    dispatch: (channel, args, device) => dispatch(channel, args, device.id),
+    dispatch: guardedDispatch(dispatch, () => handsCanPress?.() ?? false),
+    ownAddresses,
     devices: new DeviceStore(null),
     pairing: smokePairing,
     auditFile: null,

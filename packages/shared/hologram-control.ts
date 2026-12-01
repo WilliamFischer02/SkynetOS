@@ -12,6 +12,7 @@
  */
 
 import type { GestureVoiceRequest } from './gesture-os-words.js';
+import type { WorkbenchSaid } from './workbench-sentences.js';
 
 /** `gesture` (2026-11-29, docs/13): gesture control of the desktop, its systems check and its switch. */
 export const HOLOGRAM_PANELS = ['main', 'train', 'desk', 'actions', 'say', 'gesture'] as const;
@@ -98,8 +99,21 @@ export type HologramControl =
   /**
    * The Workbench (2026-11-30, docs/14): go inside the globe, fullscreen (`on`), or come back out.
    * It changes this window's VIEW and nothing else: no file, no program, no setting but the layout.
+   *
+   * `said` (2026-11-30, wave 3; workbench-sentences.ts): a sentence FOR the Workbench, heard while he
+   * was already inside it: what was asked, and by a voice or a key. It rides this op, always with
+   * `on: true`, because the window that reads sentences does not have what the sentence is about:
+   * what "this" is, the map and the sessions are in the JARVIS window, which binds it there to one
+   * deed of the closed list (workbench-deeds.ts) or to a refusal in words. A window that does not
+   * know `said` performs "go inside", which is where he already is, so nothing happens.
+   *
+   * `said` IS MAIN'S TO ATTACH (2026-11-30; src/main/services/workbench-door.ts `vouchWorkbenchControl`).
+   * A window that sends one over `hologram:control` is refused, or, from the board window for the
+   * sentence main handed out for the turn now running, has it REPLACED by main's own reading of that
+   * sentence. So what arrives here was read by main out of what main heard or was typed, never taken
+   * from a window.
    */
-  | { op: 'workbench'; on: boolean }
+  | { op: 'workbench'; on: boolean; said?: WorkbenchSaid }
   | { op: 'minimise' }
   | { op: 'close' }
   /** Close the window AND stop the microphone and speech. Never the computer. */
@@ -122,7 +136,8 @@ export function describeControl(control: HologramControl): string {
     case 'train-action': return control.on ? (control.name ? `LEARNING ${control.name.toUpperCase()}` : 'RECORDING YOUR ACTIONS') : 'RECORDING STOPPED';
     // What was ASKED, never what happened: the outcome replaces it once main has answered.
     case 'gesture': return control.request === 'arm' ? 'GESTURE MODE ASKED' : control.request === 'pause' ? 'PAUSE GESTURES ASKED' : 'GESTURE CHECK ASKED';
-    case 'workbench': return control.on ? 'GOING INSIDE' : 'COMING BACK OUT';
+    // A sentence for the Workbench: what was ASKED. What happened is the window's to say, once it has bound it.
+    case 'workbench': return control.said ? `${control.said.ask.ask.toUpperCase()} ASKED` : control.on ? 'GOING INSIDE' : 'COMING BACK OUT';
     case 'minimise': return 'MINIMISED';
     case 'close': return 'CLOSING';
     case 'shutdown': return 'SHUTTING DOWN JARVIS VOICE';

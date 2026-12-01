@@ -1,9 +1,10 @@
 import { spawn } from 'node:child_process';
-import { randomUUID } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 import { existsSync, statSync } from 'node:fs';
 import { isAbsolute, join, resolve as resolvePath } from 'node:path';
 import { briefingModeOf, buildBriefing, claudeArgs } from './launch-args.js';
 import { confirmThemed } from './confirm-window.js';
+import { SENT_NOTE, TASK_HOLD, heldNote } from '@shared/agent-rest.js';
 import type { BoardNode, LaunchMode } from '@shared/types.js';
 import type { SessionInfo, SessionStartResult } from '@shared/ipc.js';
 import { primeStepsFor } from '@shared/prime-steps.js';
@@ -28,7 +29,7 @@ import { auditLaunchNode } from './drive-audit.js';
 import { obsidianBriefing } from './obsidian.js';
 import { pickHandsNode } from '@shared/face-brief.js';
 import { openTerminal, readLivePid, stagePrompt } from './terminal.js';
-import { embeddedAvailable, forgetAgent, isEmbeddedLive, killAgent, sendToAgent, startAgentPty } from './agent-pty.js';
+import { deliverToAgent, embeddedAvailable, forgetAgent, isEmbeddedLive, killAgent, startAgentPty } from './agent-pty.js';
 import { agentPrefs, commsConfig, loadoutArgs, withMachineFolders } from './console-prefs.js';
 import { controlFile } from './control-server.js';
 import { agentKey, applyChoice } from '@shared/console.js';
@@ -61,6 +62,26 @@ interface Tracked {
 }
 
 const tracked = new Map<string, Tracked>();
+
+/**
+ * Each embedded launch's own KEY, and the session row it was minted for (review 4, 2026-11-30).
+ *
+ * The comms tools a session calls (tools/skynet-comms-mcp.mjs, over the control pipe) have to say
+ * which session is calling. They used to send the session's row id, which is a name anybody can
+ * read, so whoever held the pipe's token could send a message "from" any agent. Now each launch is
+ * given a random key in its environment, held here and in no file, and the caller presents that:
+ * main looks the row up itself (`sessionForKey`). The key is forgotten when its process goes.
+ */
+const launchKeys = new Map<string, string>();
+
+/** The row id of the live session this launch key was minted for; null for anything else. */
+export function sessionForKey(key: unknown): string | null {
+  if (typeof key !== 'string' || !key) return null;
+  const rowId = launchKeys.get(key);
+  if (!rowId) return null;
+  const state = tracked.get(rowId)?.info.state;
+  return state === 'running' || state === 'starting' ? rowId : null;
+}
 
 export type SessionListener = (sessions: SessionInfo[]) => void;
 const listeners = new Set<SessionListener>();
@@ -200,6 +221,16 @@ export async function startSession(
      * refusing. Only the console's own start asks for this; an agent's `session:start` does not.
      */
     deliver?: boolean;
+    /**
+     * With `deliver`, when the running session is not at rest. `hold` (the default): a session that
+     * is mid-turn keeps the task and is typed it when it is next at rest. `refuse`: nothing is typed
+     * and nothing is kept, and the answer says why (a spoken sentence is not one to send later).
+     */
+    whenBusy?: 'hold' | 'refuse';
+    /** With `deliver`: Enter was pressed on the task, now or after it was held. */
+    onDelivered?: () => void;
+    /** With `deliver`: the task was held and will not be delivered, and why. */
+    onDropped?: (why: string) => void;
   } = {}
 ): Promise<SessionStartResult> {
   // A drive audit is a chip rooted at a drive, launched by the same machinery. See drive-audit.ts.
@@ -213,11 +244,25 @@ export async function startSession(
 
   const existing = sessionForNode(boardId, node.id);
   if (existing && !options.fresh && options.deliver && options.prompt?.trim() && isEmbeddedLive(existing.id)) {
-    // An embedded session CAN be handed a task: its input is ours to write to (docs/12).
-    const sent = sendToAgent(existing.id, options.prompt);
-    return sent.ok
-      ? { ok: true, session: existing, focused: true, note: 'SENT TO THE RUNNING SESSION' }
-      : { ok: false, error: sent.error ?? 'NOT SENT' };
+    /*
+     * An embedded session CAN be handed a task: its input is ours to write to (docs/12). But only AT
+     * REST, by the one rule (packages/shared/agent-rest.ts), which `deliverToAgent` asks with the
+     * session's phase AND its screen, at the moment anything is typed. Mid-turn the task is HELD and
+     * typed when the turn ends, never typed into the turn: a permission prompt can open under the
+     * Enter (review 3, 2026-11-30). It is held too while its prompt box holds something of his, and
+     * while its hooks say something is still running behind its last turn (review 4). WAITING for an
+     * answer, failed, or not readable: refused in words, nothing typed, nothing kept. This file
+     * types nothing itself.
+     */
+    const handed = await deliverToAgent(existing.id, options.prompt, {
+      what: 'A TASK',
+      hold: options.whenBusy === 'refuse' ? [] : TASK_HOLD,
+      ...(options.onDelivered ? { onSent: options.onDelivered } : {}),
+      ...(options.onDropped ? { onDropped: options.onDropped } : {})
+    });
+    if (!handed.ok) return { ok: false, error: handed.error };
+    // Held: the note says what for (`heldNote`; every one begins "HELD FOR THE RUNNING SESSION").
+    return { ok: true, session: existing, focused: true, note: handed.state === 'sent' ? SENT_NOTE : heldNote(handed.why) };
   }
   if (existing && !options.fresh) {
     /*
@@ -621,23 +666,33 @@ async function startEmbedded(
   extraArgs: readonly string[]
 ): Promise<{ ok: true; pid: number; pidFile?: string } | { ok: false; error?: string }> {
   const nodeId = node.id;
-  return startAgentPty({
+  /*
+   * THIS LAUNCH'S KEY (see `launchKeys`). It goes in `SKYNET_SESSION_ID`, the one variable the comms
+   * tools read and send back with each call (tools/skynet-comms-mcp.mjs), so that file needs no
+   * change: what it sends is now a key only this session was given, where it used to be the row id,
+   * which is a name. Minted per launch, never written to a file, forgotten when the process goes.
+   */
+  const launchKey = randomBytes(24).toString('base64url');
+  launchKeys.set(launchKey, rowId);
+  const forgetKey = (): void => { launchKeys.delete(launchKey); };
+  const started = await startAgentPty({
     sessionId: rowId,
     key,
     cwd,
     args,
     extraArgs,
-    // Who this session is, for the comms tools. Names, not secrets.
+    // Who this session is, for the comms tools: its launch key (above), and two names.
     // And WHICH SkynetOS started it: the comms and board servers it spawns read this to find the
     // pipe of this copy, not whichever copy last wrote the default control file.
     env: {
-      SKYNET_SESSION_ID: rowId,
+      SKYNET_SESSION_ID: launchKey,
       SKYNET_AGENT_KEY: agentKey(boardId, nodeId),
-      SKYNET_AGENT_NAME: node.name,
+      SKYNET_AGENT_NAME: node.name.replace(/[\u0000-\u001f\u007f-\u009f]+/g, ' ').trim(),
       SKYNET_CONTROL_FILE: controlFile()
     },
     ...(promptFile ? { promptFile } : {}),
     onExit: (code) => {
+      forgetKey();
       const entry = tracked.get(rowId);
       if (!entry || entry.info.state === 'exited' || entry.info.state === 'error') return;
       entry.info.state = 'exited';
@@ -649,6 +704,9 @@ async function startEmbedded(
       notify();
     }
   });
+  // It never started: there is no session for the key to name.
+  if (!started.ok) forgetKey();
+  return started;
 }
 
 /**

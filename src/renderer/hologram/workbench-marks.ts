@@ -9,7 +9,8 @@ import { latLonInto } from '@shared/workbench-camera.js';
  *   the reticle        a small ring where the ray meets the sphere
  *   the cell           the outline of the 15 degree grid cell it is in
  *   a hovered pin      a ring round the pin the ray is nearest
- *   the selected pin   a double ring, and the context ring: eight arcs that open out round it
+ *   the selected pin   a double ring, and (until the ring layer is wired: `ringLayer`) the context
+ *                      ring: eight arcs that open out round it
  *
  * No colour is chosen here. A weight is an intensity; post.ts turns it into one of the six blues.
  *
@@ -67,6 +68,12 @@ export class MarkWriter {
    * shapes are called with their numbers here and whole numbers only as arguments.
    */
   readonly p = new Float64Array(8);
+  /**
+   * The options ring has a layer of its own (./ring-layer.ts: eight sectors with their signs, drawn
+   * where the ray was). Set once by whoever makes that layer; `context` then writes nothing, so the
+   * old eight arcs round the pin are not drawn under the new ring. False: `context` is as it always was.
+   */
+  ringLayer = false;
   private readonly e = new Float64Array(4);
   constructor(readonly data: Float32Array = new Float32Array(MARK_FLOATS)) {}
 
@@ -240,9 +247,12 @@ export class MarkWriter {
     }
   }
 
-  /** The context ring: `arcs` arcs with gaps between, opening from the selection's ring out to its full radius. */
+  /**
+   * The context ring as phase 1 drew it: `arcs` arcs with gaps between, opening from the selection's
+   * ring out to its full radius. Nothing while `ringLayer` is set: the ring layer draws the ring then.
+   */
   context(lat: number, lon: number, open: number, weight: number): void {
-    if (open <= 0.01) return;
+    if (open <= 0.01 || this.ringLayer) return;
     const r = MARK.contextFromDeg + (MARK.contextToDeg - MARK.contextFromDeg) * Math.min(1, open);
     const each = (Math.PI * 2) / MARK.contextArcs;
     for (let k = 0; k < MARK.contextArcs; k++) this.arc(lat, lon, r, k * each + each * 0.12, (k + 1) * each - each * 0.12, 4, weight * Math.min(1, open * 1.5));

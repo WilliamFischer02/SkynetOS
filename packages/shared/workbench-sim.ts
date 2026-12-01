@@ -321,6 +321,27 @@ export class WorkbenchSim {
     }
   }
 
+  /**
+   * A PLANNED turn's share for this frame (workbench-nav.ts `NavTurn.dq`: bring, back, a station): a
+   * rotation in world space multiplied onto the arcball's own, exactly as a drag's is
+   * (`arcball = dq * arcball`). On the step being simulated, so call it BEFORE `advance`: the steps
+   * that then run carry it into the drawn view. It throws nothing (no spin is left behind), and it is
+   * refused while the globe is held: a planned turn never fights a hand. Allocates nothing.
+   */
+  turnBy(dq: ArrayLike<number>): boolean {
+    const s = this.curr;
+    if (s[GRAB] !== 0) return false;
+    quatMulInto(dq, 0, s, Q, s, Q);
+    quatNormalizeInto(s, Q);
+    return true;
+  }
+
+  /** Whatever is coasting stops where it is: a planned turn starts from a globe that is not also being thrown. */
+  stopSpin(): void {
+    const s = this.curr;
+    s[SPIN] = 0; s[SPIN + 1] = 0; s[SPIN + 2] = 0;
+  }
+
   private letGo(): void {
     const s = this.curr;
     s[GRAB] = 0;

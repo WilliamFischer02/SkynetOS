@@ -139,7 +139,9 @@ export const ARMED_DOES_NOT_ASK = {
   'hologram:control': 'presses a control in the JARVIS window for a sentence or the palette; that window keeps its own gates',
   'hologram:runAction': 'a sentence replays an action he saved, under the DESK switch; as Play',
   'hologram:split': 'a sentence puts a terminal and the JARVIS window side by side; it writes nothing',
-  'dictate:setTarget': 'a sentence aims dictation at a named window, under the DESK switch'
+  'dictate:setTarget': 'a sentence aims dictation at a named window, under the DESK switch',
+  // The Workbench (the JARVIS window alone, and only while its globe is inside: hands are then the globe's, never armed).
+  'hologram:deed': "a deed from inside the globe opens, shows or starts (a terminal's tab, an editor, Explorer, the board's node, a service), as node:open and service:start do, and none stops, deletes, discards or grants; a brief is a sentence's alone, which main refuses from a hand or a click, binds to words the microphone heard, and types only into a session at rest"
 } as const satisfies Partial<Record<Channel, string>>;
 
 /**
@@ -246,6 +248,7 @@ export const ARMED_EXEMPT = {
   'watch:board': 'page: follows the files of the room in view',
   'avatar:watchNodes': 'page: follows the animated faces in view',
   'turn:report': 'page: the board says a turn it owns has ended',
+  'hologram:tick': "page: the Workbench saying one of its own hand's events happened, so the wrist may tick; no control sends it, it opens, writes and grants nothing, and main sends nothing while the desktop has the hands",
 
   'gestureOs:rearm': 'key: main takes it only within a second of a hand moving the real mouse; never from a gesture (S3)',
 
@@ -299,8 +302,26 @@ export type EveryChannelIsDecided = Nothing<Exclude<Channel, ArmedDecided>>;
 
 type Say = (level: 'ok' | 'warn' | 'fault', text: string) => void;
 
+/**
+ * This page is on a paired device (src/renderer/remote/shim.ts marks the document). A pinch presses
+ * this PC's desktop; a phone's glass is out of its reach, so there is nothing here for the gate to
+ * guard. And it must not guard by accident: a paired device may not read `gestureOs:status` and
+ * cannot raise a confirmation (main answers CONFIRM ON THE DESKTOP, docs/08), so until 2026-11-30
+ * "not knowable is treated as yes" refused every gated control on a phone, armed or not, including
+ * the one a phone most needs: stopping a session. Main's own rules for a paired device are
+ * unchanged: what needs a confirmation is still refused there.
+ *
+ * The same page opened in a browser ON this PC is, to a hand, one more desktop application it can
+ * click, like any other: arming hands on the desktop accepts that (docs/13 § Safety).
+ */
+function onPairedDevice(): boolean {
+  const doc = (globalThis as { document?: { documentElement?: { dataset?: Record<string, string | undefined> } } }).document;
+  return doc?.documentElement?.dataset?.['remote'] === '1';
+}
+
 /** Can a pinch press something right now? One status read. Not knowable is treated as yes. */
 export async function handsArmed(): Promise<boolean> {
+  if (onPairedDevice()) return false;
   const api = window.skynet as unknown as Record<string, unknown>;
   // A copy with no gesture control at all (a window opened by an older build) has no hands to arm.
   if (typeof api['gestureOs:status'] !== 'function') return false;

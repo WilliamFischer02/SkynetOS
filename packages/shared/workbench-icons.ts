@@ -25,8 +25,18 @@
  * place in it: the icons, minis and frames written out below, and the label font, which is
  * Departure Mono's own 7 x 14 pixels read out of the font file by tools/workbench-font-bake.mjs
  * (a canvas on Windows will not give them back: it smears every stem across three columns).
+ *
+ * Since 2026-11-30 a tile says two more things (docs/14-WORKBENCH-IDEAS.md § 4, and "whose map: all of
+ * it"):
+ *
+ *   HOW LONG AGO  its FILL: the 9 x 9 behind the icon carries how recently the file was used, in the
+ *                 five steps of workbench-age.ts, as how many cells of a 4 x 4 mask are lit.
+ *   WHOSE TOUCH   three small SIGNS in the corners of that 9 x 9 (`TOUCH_SIGNS`): an agent wrote it,
+ *                 it changed on disk with no agent's write to explain it, a board node is bound to it.
+ *                 Each is there only when the map says so: a map that carries none draws none.
  */
 import { HOLO_GLYPHS, type HoloGlyph } from './globe-atlas.js';
+import { AGE_LOOK, fillLit } from './workbench-age.js';
 
 /* ────────────────────────── sizes ────────────────────────── */
 
@@ -339,10 +349,109 @@ export const BROKEN_ROWS: readonly string[] = [
   '#......'
 ];
 
+/* ────────────────────────── whose touch ────────────────────────── */
+
+/**
+ * What a map can say of who touched a file (workbench-slots.ts `WorldEntry`), as the bits a tile's
+ * instance carries. Bit 1 is `missing`, which was there before these.
+ */
+export const TOUCH = Object.freeze({
+  missing: 1,
+  /** An agent's session wrote or edited it. */
+  agent: 2,
+  /** It changed on disk and no agent's write explains it. */
+  you: 4,
+  /** A board node is bound to it. */
+  node: 8,
+  /** Both an agent and the disk: the agent's write is the OLDER of the two. */
+  agentOlder: 16,
+  /** Both: the change on disk is the older. */
+  youOlder: 32
+});
+
+export type TouchWho = 'agent' | 'you' | 'node';
+
+export interface TouchSign {
+  who: TouchWho;
+  /** The bits of `TOUCH`: it is there, and it is the older of two touches. */
+  bit: number;
+  older: number;
+  /** In the tile's own 11 x 11 (row 0 at the top): the corner pixel, and the pixels of its arms. All on the clear ring round the icon. */
+  corner: readonly [number, number];
+  arms: readonly (readonly [number, number])[];
+  /** For the legend beside a line of words: where the sign sits on a pin, seven rows of seven. */
+  rows: readonly string[];
+}
+
+/**
+ * The three signs. Each is a tick in a corner of the 9 x 9 the icon stands in, on the ring that is
+ * otherwise clear, so no icon and no frame is ever drawn over: WHICH CORNER says who, and the shape
+ * says it again (two short ticks, and one long one for the board's).
+ *
+ *   agent   upper right, five pixels       an agent's session wrote it
+ *   you     lower left, five pixels        it changed on disk, and no agent's write explains it
+ *   node    lower right, nine pixels       a board node is bound to this path
+ *
+ * The upper left is left free: docs/14-IDEAS keeps it for "changed since he looked".
+ * When a file has both an agent's write and a change on disk, the OLDER of the two is drawn as its
+ * corner pixel alone, so the whole tick is whoever touched it last.
+ *
+ * A sign stands in a NOTCH (`TOUCH_NOTCH`, `touchNotchAt`): the corner of the tile it is in, four
+ * pixels square, is cleared of the frame and of the fill, so the tick has dark round it and reads on
+ * the brightest tile on the wall (a file an agent has just written is one). Measured in stills: with
+ * no notch a white tick against a white rail and a lit fill was one more bright pixel among many.
+ */
+export const TOUCH_SIGNS: readonly TouchSign[] = [
+  { who: 'agent', bit: TOUCH.agent, older: TOUCH.agentOlder, corner: [9, 1], arms: [[8, 1], [7, 1], [9, 2], [9, 3]], rows: ['....###', '......#', '......#', '.......', '.......', '.......', '.......'] },
+  { who: 'you', bit: TOUCH.you, older: TOUCH.youOlder, corner: [1, 9], arms: [[2, 9], [3, 9], [1, 8], [1, 7]], rows: ['.......', '.......', '.......', '.......', '#......', '#......', '###....'] },
+  { who: 'node', bit: TOUCH.node, older: 0, corner: [9, 9], arms: [[8, 9], [7, 9], [6, 9], [5, 9], [9, 8], [9, 7], [9, 6], [9, 5]], rows: ['.......', '.......', '......#', '......#', '......#', '......#', '..#####'] }
+];
+
+/**
+ * The instance's bits for what a map says of a file. Times are ms since epoch; a time that is not a
+ * positive number is "not known", and so is a list with no node in it.
+ */
+export function touchBits(agentAt: number | undefined, youAt: number | undefined, nodes: readonly string[] | undefined): number {
+  const agent = typeof agentAt === 'number' && agentAt > 0, you = typeof youAt === 'number' && youAt > 0;
+  let bits = 0;
+  if (agent) bits |= TOUCH.agent;
+  if (you) bits |= TOUCH.you;
+  if (nodes !== undefined && nodes.length > 0) bits |= TOUCH.node;
+  if (agent && you && agentAt! !== youAt!) bits |= agentAt! < youAt! ? TOUCH.agentOlder : TOUCH.youOlder;
+  return bits;
+}
+
+/** The side of the notch a sign stands in: this many pixels of the tile's corner, each way. */
+export const TOUCH_NOTCH = 4;
+
+/**
+ * Whether pixel (x, y) of the tile's 11 x 11 is in the notch of a sign that is there: the frame is
+ * not drawn there and neither is the fill. (The icon is: no sign ever takes a pixel of it.)
+ */
+export function touchNotchAt(x: number, y: number, bits: number): boolean {
+  for (const sign of TOUCH_SIGNS) {
+    if ((bits & sign.bit) === 0) continue;
+    const right = sign.corner[0] > TILE / 2, low = sign.corner[1] > TILE / 2;
+    if ((right ? x >= TILE - TOUCH_NOTCH : x < TOUCH_NOTCH) && (low ? y >= TILE - TOUCH_NOTCH : y < TOUCH_NOTCH)) return true;
+  }
+  return false;
+}
+
+/** Whether pixel (x, y) of the tile's 11 x 11 is part of a sign, for a file with these `TOUCH` bits: the rule the fragment shader runs. */
+export function touchSignAt(x: number, y: number, bits: number): boolean {
+  for (const sign of TOUCH_SIGNS) {
+    if ((bits & sign.bit) === 0) continue;
+    if (x === sign.corner[0] && y === sign.corner[1]) return true;
+    if ((bits & sign.older) !== 0) continue;
+    for (const arm of sign.arms) if (x === arm[0] && y === arm[1]) return true;
+  }
+  return false;
+}
+
 /* ────────────────────────── the atlas ────────────────────────── */
 
 export const ATLAS_W = 128;
-export const ATLAS_H = 160;
+export const ATLAS_H = 176;
 /** Icons: sixteen to a row, an 8 pixel pitch, from the top. */
 export const ICON_PITCH = 8;
 export const ICON_PER_ROW = 16;
@@ -363,6 +472,26 @@ export const FONT_CELL_H = 16;
 export const FONT_PER_ROW = 16;
 export const FONT_FIRST = 32;
 export const FONT_LAST = 126;
+/**
+ * Under the font (2026-11-30), one row of 7 x 7 cells on the icons' pitch: the fill's five swatches
+ * (0 to 4 quarters), then the three signs' legends, in `TOUCH_SIGNS`' order. For the lens's words.
+ */
+export const EXTRA_Y = 160;
+export const SWATCHES = 5;
+
+export const swatchOrigin = (quarters: number): [number, number] => [Math.max(0, Math.min(SWATCHES - 1, quarters)) * ICON_PITCH, EXTRA_Y];
+export const signOrigin = (index: number): [number, number] => [(SWATCHES + index) * ICON_PITCH, EXTRA_Y];
+
+/** A fill of `quarters` quarters as a legend: a box, and inside it the fill's own mask (workbench-age.ts `fillLit`). Seven rows of seven. */
+export function swatchRows(quarters: number): string[] {
+  const rows: string[] = [];
+  for (let y = 0; y < ICON; y++) {
+    let row = '';
+    for (let x = 0; x < ICON; x++) row += x === 0 || y === 0 || x === ICON - 1 || y === ICON - 1 || fillLit(x - 1, y - 1, quarters) ? '#' : '.';
+    rows.push(row);
+  }
+  return rows;
+}
 
 export const iconOrigin = (index: number): [number, number] => [(index % ICON_PER_ROW) * ICON_PITCH, ICON_Y + Math.floor(index / ICON_PER_ROW) * ICON_PITCH];
 export const miniOrigin = (index: number): [number, number] => [index * ICON_PITCH, MINI_Y];
@@ -426,7 +555,7 @@ function stamp(data: Uint8Array, rows: readonly string[], x0: number, y0: number
 
 /**
  * Every bitmap of the language in one array: ATLAS_W x ATLAS_H bytes, 255 lit, 0 clear, row 0 at the
- * TOP: the icons, the minis, the broken mark, the frames, and the font.
+ * TOP: the icons, the minis, the broken mark, the frames, the font, and under it the legends.
  */
 export function bakeAtlas(): Uint8Array {
   const data = new Uint8Array(ATLAS_W * ATLAS_H);
@@ -434,6 +563,8 @@ export function bakeAtlas(): Uint8Array {
   GLYPH_CLASSES.forEach((cls, i) => stamp(data, MINI_ROWS[cls], ...miniOrigin(i)));
   FRAME_MOTIFS.forEach((m, i) => stamp(data, frameRows(m), ...frameOrigin(i)));
   stamp(data, BROKEN_ROWS, BROKEN_X, BROKEN_Y);
+  for (let q = 0; q < SWATCHES; q++) stamp(data, swatchRows(q), ...swatchOrigin(q));
+  TOUCH_SIGNS.forEach((sign, i) => stamp(data, sign.rows, ...signOrigin(i)));
   FONT_BITS.forEach((bits, i) => {
     const [x0, y0] = fontOrigin(FONT_FIRST + i);
     for (let row = 0; row < FONT_ROWS; row++) {
@@ -487,6 +618,15 @@ export function tileLod(pitchPx: number): TileLod {
   if (pitchPx < TIER.tile) return { tier: 'bare', size: BARE, scale: 1 };
   const scale = Math.max(1, Math.min(TIER.maxScale, Math.floor(pitchPx / TIER.step)));
   return { tier: 'tile', size: TILE * scale, scale };
+}
+
+/** `tileLod(pitchPx).size` and nothing else: the tile's side in pixels, for the frame loop (it makes no object). */
+export function tileSize(pitchPx: number): number {
+  if (!(pitchPx >= TIER.dot)) return 1;
+  if (pitchPx < TIER.mini) return 2;
+  if (pitchPx < TIER.bare) return MINI;
+  if (pitchPx < TIER.tile) return BARE;
+  return TILE * Math.max(1, Math.min(TIER.maxScale, Math.floor(pitchPx / TIER.step)));
 }
 
 /* ────────────────────────── state ────────────────────────── */
@@ -555,11 +695,16 @@ export interface TileLook {
 /**
  * How a tile looks in a state at animation frame `tick`: the rule the fragment shader implements,
  * written once here so the contact sheet and the tests draw from the same table.
+ *
+ * `fill` is the quarters of its fill that are lit (workbench-age.ts `AGE_FILL`; 0, the default, is a
+ * tile with none). An icon standing on a fill is never dimmer than `AGE_LOOK.inkFloor` for it: it
+ * has to read on its ground. The fill itself is `tileFill`.
  */
-export function tileLook(state: TileState, ageS: number, tick: number, rows: number = TILE): TileLook {
-  const look: TileLook = { on: recencyLight(ageS), off: LIGHT.ground, hatched: false, struck: false, inner: false, sweepRow: -1 };
+export function tileLook(state: TileState, ageS: number, tick: number, rows: number = TILE, fill: number = 0): TileLook {
+  const floor = AGE_LOOK.inkFloor[Math.max(0, Math.min(4, Math.floor(fill)))] ?? 0;
+  const look: TileLook = { on: Math.max(recencyLight(ageS), floor), off: LIGHT.ground, hatched: false, struck: false, inner: false, sweepRow: -1 };
   switch (state) {
-    case 'untouched': look.on = LIGHT.untouched; break;
+    case 'untouched': look.on = Math.max(LIGHT.untouched, floor); break;
     case 'recent': break;
     case 'reading': look.on = 1; look.sweepRow = ((tick % (rows + 3)) + (rows + 3)) % (rows + 3); if (look.sweepRow >= rows) look.sweepRow = -1; break;
     // Six frames a second: on for one, inverted for one.
@@ -569,6 +714,17 @@ export function tileLook(state: TileState, ageS: number, tick: number, rows: num
     case 'broken': look.hatched = true; look.struck = true; break;
   }
   return look;
+}
+
+/**
+ * The light of a pixel of the tile that the icon, the frame and the signs leave CLEAR, at picture
+ * pixel (x, y): the fill. `quarters` of the mask are lit at `AGE_LOOK.fill`; the rest, and every
+ * clear pixel of a tile that is inverted (selected, or the dark half of the write's blink: `off` is
+ * then the bright one), is `off`. Only the 9 x 9 the icon stands in is filled: the frame's ring keeps
+ * its own ground, so a country's motif reads as it did.
+ */
+export function tileFill(x: number, y: number, quarters: number, on: number, off: number): number {
+  return on > off && fillLit(x, y, quarters) ? Math.max(off, AGE_LOOK.fill) : off;
 }
 
 /* ────────────────────────── labels ────────────────────────── */

@@ -97,6 +97,29 @@ describe('the gate', () => {
     bridge({ 'gestureOs:status': async () => status({ enabled: true, phase: 'armed' }), 'command:confirmDestructive': async () => 'yes' });
     expect(await confirmIfArmed('Open THE STALKER?', 'x')).toBe(false);
   });
+
+  it('a paired device is out of reach of a pinch: its page goes ahead without reading a status it may not read', async () => {
+    // What a phone's page really has: every channel is a function, main refuses `gestureOs:status`,
+    // and a confirmation cannot be answered remotely. Before this rule that refused every gated control.
+    let statusReads = 0;
+    const phone = bridge({
+      'gestureOs:status': async () => { statusReads += 1; throw new Error('NOT AVAILABLE REMOTELY'); },
+      'command:confirmDestructive': async () => { throw new Error('CONFIRM ON THE DESKTOP'); }
+    });
+    (globalThis as unknown as { document?: unknown }).document = { documentElement: { dataset: { remote: '1' } } };
+    try {
+      expect(await handsArmed()).toBe(false);
+      expect(await confirmIfArmed('Kill this session?', 'Its process tree is ended.')).toBe(true);
+      expect(statusReads).toBe(0);
+      expect(phone.asked.length).toBe(0);
+    } finally {
+      delete (globalThis as unknown as { document?: unknown }).document;
+    }
+    // The same bridge on the PC (no mark on the document) still errs toward asking.
+    bridge({ 'gestureOs:status': async () => { throw new Error('no handler'); }, 'command:confirmDestructive': async () => { throw new Error('window gone'); } });
+    expect(await handsArmed()).toBe(true);
+    expect(await confirmIfArmed('Kill this session?', 'x')).toBe(false);
+  });
 });
 
 describe('a gate with a direction: sleep now asks only at a level that starts an unattended agent', () => {
@@ -320,7 +343,8 @@ describe('the policy: what destroys, discards or grants authority asks first; op
       'desktop:actionRun', 'desktop:actionSave', 'desktop:halt', 'desktop:plan', 'desktop:recordStop', 'desktop:run', 'dictate:setTarget',
       'drag:startFile', 'explorer:drag', 'explorer:open', 'gesture:saveGesture', 'gesture:setEnabled', 'gesture:train',
       'gestureOs:check', 'gestureOs:pause', 'gestureOs:resume', 'gestureOs:setEnabled',
-      'hologram:control', 'hologram:open', 'hologram:runAction', 'hologram:setEnabled', 'hologram:shutdown', 'hologram:split',
+      // 2026-11-30, wave 3: `hologram:deed`. A deed from inside the globe opens, shows or starts, and does not ask.
+      'hologram:control', 'hologram:deed', 'hologram:open', 'hologram:runAction', 'hologram:setEnabled', 'hologram:shutdown', 'hologram:split',
       'ingest:create', 'jarvis:summon', 'node:add', 'node:open', 'node:paste', 'pick:target',
       'profile:create', 'profile:play', 'profile:setText', 'prompt:build', 'prompt:pickFiles', 'prompt:send', 'remote:tailscaleServe',
       'service:start', 'session:start', 'settings:addUsageReadings',
@@ -357,7 +381,10 @@ describe('the policy: what destroys, discards or grants authority asks first; op
       'console:resize', 'console:seen', 'console:showBoard',
       'hologram:close', 'hologram:minimize', 'hologram:setDesk', 'hologram:setSessionFilter', 'hologram:setSize', 'hologram:setWorkbench', 'settings:setUiScale', 'window:maximize', 'window:minimize'
     ]);
-    expect(kinds['page']!.sort()).toEqual(['avatar:watchNodes', 'board:context', 'turn:report', 'watch:board']);
+    // 2026-11-30, wave 3: `hologram:tick`, the Workbench saying one of its own hand's events happened (the wrist).
+    expect(kinds['page']!.sort()).toEqual(['avatar:watchNodes', 'board:context', 'hologram:tick', 'turn:report', 'watch:board']);
+    // No control sends a tick: it is called from the Workbench's own frame loop and events, never from a handler a pinch can reach by itself.
+    expect((ARMED_EXEMPT as Record<string, string>)['hologram:tick']).toMatch(/^page: .*no control sends it/);
     expect(kinds['key']).toEqual(['gestureOs:rearm']);
     expect(kinds['gate']).toEqual(['command:confirmDestructive']);
     expect(kinds['elsewhere']!.sort()).toEqual([

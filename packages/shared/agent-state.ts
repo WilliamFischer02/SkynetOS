@@ -11,12 +11,49 @@
  *     UserPromptSubmit                       the instant a prompt is sent
  *     PreToolUse → PermissionRequest         100 ms apart, the instant a permission prompt appears
  *     Notification(permission_prompt)        6 s later: too slow to be the signal, kept as a net
- *     PostToolUse                            the tool ran (so a permission prompt was answered)
- *     Stop                                   the turn ended, with `last_assistant_message`
- *     SessionEnd                             the session closed
+ *     PostToolUse                            a tool ran. Which one is its `tool_use_id`
+ *     Stop                                   the turn ended, with `last_assistant_message`, and
+ *                                            `background_tasks`: what is still running behind it
+ *     SessionEnd                             the session SAYS it closed (a note: see below)
  *
- * `SessionStart` did not arrive over an http hook, so "ready" is main's own event: the terminal
- * has drawn and nothing has been asked yet.
+ * `SessionStart` did not arrive over an http hook, so "ready" is main's own event: main has SEEN
+ * the prompt box on the session's screen (since review 4; it was "the terminal has gone quiet").
+ *
+ * NEEDS YOU IS LEFT ONLY ON EVIDENCE THAT THE ASK ITSELF IS OVER (2026-11-30, review 3). Before,
+ * every `PostToolUse` meant "whatever was being waited on has been answered", so one subagent's
+ * Read coming back put a session that was still showing another's Bash prompt back to WORKING, and
+ * a group post was then typed, with its Enter, into that prompt. What the hooks carry (the hooks
+ * reference, read 2026-11-30): `PreToolUse`, `PostToolUse` and `PostToolUseFailure` have a
+ * `tool_use_id`; "PermissionRequest hooks receive tool_name and tool_input fields like PreToolUse
+ * hooks, but without tool_use_id"; and when he DENIES a dialog no hook fires at all. So:
+ *
+ *   - a question or a plan is its own tool call: its `PreToolUse` names the ask, and only the
+ *     `PostToolUse` with that id ends it;
+ *   - a permission request is tied to the one announced call of the same tool with the same input,
+ *     when there is exactly one; then only that call's `PostToolUse` ends it;
+ *   - an ask with no id is ended by a tool of its own name finishing AFTER he pressed Enter in that
+ *     terminal (`sent`), never by a tool finishing on its own;
+ *   - and above all of these, THE SCREEN (main's own witness, `asking` / `answered`): while the
+ *     terminal has been seen asking and not seen to stop, no hook of any kind leaves NEEDS YOU, a
+ *     `Stop` included. A hook can be forged by any process of his; the screen cannot be drawn by
+ *     one that does not already hold that console.
+ *
+ * ONE FORGED HOOK MUST NOT STOP A SESSION FOR GOOD, NOR SPEAK FOR IT (2026-11-30, review 4).
+ *
+ *   - ONLY THE PROCESS ENDING ENDS A SESSION (`exit`, which main sees for itself). A `SessionEnd`
+ *     hook is a note. Before, one posted for a live session made it CLOSED until SkynetOS restarted:
+ *     his own line was refused and everything held for it was dropped.
+ *   - A WAIT THAT ONLY A HOOK RAISED, on a screen main has since read and found no question on, is
+ *     still a wait (the reader can miss a dialog, so a hook that says "it is asking" is believed),
+ *     and it does not expire. It is SAID (`HOOK_ONLY_WAIT`, once main has looked: `unseen`), and it
+ *     ends when HE presses Enter in that terminal with the screen reading clear (`dismissed`: a raw
+ *     key, which is him), or by the evidence above.
+ *   - `background`: how many things the last `Stop` listed as still running behind the turn (a
+ *     background command, a subagent; read out of the 2.1.332 program, where `Stop` carries
+ *     `background_tasks`). A count, and nothing of what they are. A session with any is not at rest
+ *     for a line from outside its terminal (packages/shared/agent-rest.ts): one of them can raise a
+ *     question at any moment. A hook may refuse, and this is a refusal.
+ *   - STARTING ends on evidence too: main sees the prompt box on the screen (`ready`).
  */
 
 export type AgentPhase =
@@ -62,43 +99,96 @@ export interface AgentStatus {
   unread: boolean;
   /** Turns finished since the session opened. */
   turns: number;
+  /** What it is waiting on. Not null exactly while the phase is `needs-input`. */
+  wait: AgentWait | null;
+  /** Tool calls announced and not yet finished, newest last: what ties a permission request to its call. */
+  calls: AgentCall[];
+  /** How many things the last `Stop` said were still running behind the turn. Left out when none. */
+  background?: number;
 }
+
+/** One thing a hook said is being asked. `id` is the tool call's, when it could be told. */
+export interface AgentAsk {
+  id: string | null;
+  tool: string | null;
+}
+
+export interface AgentWait {
+  /** What the hooks said is being asked and has not been seen answered, oldest first. */
+  asks: AgentAsk[];
+  /** Main has SEEN the terminal asking, and has not seen it stop. While true, no hook leaves NEEDS YOU. */
+  screen: boolean;
+  /** He pressed Enter in its terminal since the last ask was raised. */
+  keyed: boolean;
+  /** It began while a turn was running: that turn is what it goes back to. */
+  during: boolean;
+  /** A turn ended or failed while the screen was still asking: what the session is once it stops. */
+  held: 'done' | 'error' | null;
+  /** Only a hook raised it, and main has since read the screen and found no question on it. Left out otherwise. */
+  unseen?: true;
+}
+
+export interface AgentCall {
+  id: string;
+  tool: string | null;
+  /** A digest of its input: enough to tell two calls of one tool apart, and nothing of the input itself. */
+  sig: string;
+}
+
+/** How many announced calls are remembered. Parallel subagents run a handful at once. */
+const CALLS_KEPT = 12;
 
 /** The fields of a hook's JSON this module reads. Everything else in the payload is ignored. */
 export interface HookPayload {
   hook_event_name?: unknown;
   notification_type?: unknown;
   tool_name?: unknown;
+  tool_use_id?: unknown;
+  tool_input?: unknown;
   message?: unknown;
   last_assistant_message?: unknown;
   error?: unknown;
   reason?: unknown;
+  /** On a `Stop` (Claude Code 2.1.332): what is still running behind the turn. Only how many is kept. */
+  background_tasks?: unknown;
 }
 
 export type AgentEvent =
   | { kind: 'hook'; payload: HookPayload }
   /** The terminal drew something. A sign of life, and what ends STARTING. */
   | { kind: 'output' }
-  /** Main's "the first screen has settled": STARTING becomes IDLE if nothing was asked. */
+  /** Main SAW the prompt box on the session's screen (review 4; it used to be "the first screen has gone quiet"): STARTING becomes IDLE. */
   | { kind: 'ready' }
   /** William sent a prompt through the console. Shown at once, before the hook confirms it. */
   | { kind: 'sent' }
   /** William looked at this session's tab. */
   | { kind: 'seen' }
   /**
-   * Claude Code itself is asking something on screen that no hook reports: whether to trust a
-   * folder it has not worked in, at startup or when one is added. Main sees it in the terminal.
+   * Main SEES the terminal asking something (packages/shared/agent-screen.ts): a permission dialog,
+   * a question, a plan, or one of Claude Code's own that no hook reports (a folder to trust). In
+   * any phase: the screen is the witness, whatever the hooks last said.
    */
   | { kind: 'asking'; detail: string }
-  /** That question was answered (a key was pressed at it). */
-  | { kind: 'answered' }
+  /**
+   * Main saw the terminal STOP asking. `busy`: the screen offers to interrupt (a turn is running);
+   * false when it shows the prompt with nothing running; left out when that could not be told.
+   */
+  | { kind: 'answered'; busy?: boolean }
+  /** Main read the screen while a wait only a hook raised stood, and it shows no question. Said on the tab; nothing ends. */
+  | { kind: 'unseen' }
+  /**
+   * HE pressed Enter in that terminal (a raw key) while a wait only a hook raised stood and the
+   * screen read clear: the wait is over. `busy` as for `answered`. Never applied to a wait the
+   * screen has shown: that one ends when the screen stops asking.
+   */
+  | { kind: 'dismissed'; busy?: boolean }
   /** The process exited. */
   | { kind: 'exit'; code: number | null };
 
 export function initialStatus(sessionId: string, now: number): AgentStatus {
   return {
     sessionId, phase: 'starting', detail: null, tool: null, lastMessage: null,
-    since: now, lastSignal: now, unread: false, turns: 0
+    since: now, lastSignal: now, unread: false, turns: 0, wait: null, calls: []
   };
 }
 
@@ -119,7 +209,32 @@ function text(value: unknown, max: number): string | null {
 
 function enter(status: AgentStatus, phase: AgentPhase, now: number, patch: Partial<AgentStatus> = {}): AgentStatus {
   const changed = status.phase !== phase;
-  return { ...status, ...patch, phase, since: changed ? now : status.since, lastSignal: now };
+  // `wait` exists exactly while it is waiting: every way out of NEEDS YOU drops it here.
+  const wait = phase === 'needs-input' ? (patch.wait ?? status.wait ?? newWait(status.phase === 'working')) : null;
+  return { ...status, ...patch, phase, wait, since: changed ? now : status.since, lastSignal: now };
+}
+
+function newWait(during: boolean): AgentWait {
+  return { asks: [], screen: false, keyed: false, during, held: null };
+}
+
+/** What the tab says of a wait that only a hook raised, once main has read the screen and found no question. */
+export const HOOK_ONLY_WAIT = 'A HOOK SAYS IT IS ASKING; ITS SCREEN SHOWS NO QUESTION: LOOK AT ITS TERMINAL';
+
+/** Statuses a `Stop` gives a background task that is no longer running. Anything else is counted as running. */
+const FINISHED = new Set(['completed', 'complete', 'done', 'failed', 'killed', 'stopped', 'cancelled', 'canceled', 'exited']);
+
+/** How many of a `Stop`'s `background_tasks` are still running. Their names and commands are never kept. */
+function stillRunning(tasks: unknown): number {
+  if (!Array.isArray(tasks)) return 0;
+  let n = 0;
+  for (const task of tasks.slice(0, 200)) {
+    if (!task || typeof task !== 'object' || Array.isArray(task)) continue;
+    const status = (task as { status?: unknown }).status;
+    if (typeof status === 'string' && FINISHED.has(status.toLowerCase())) continue;
+    n++;
+  }
+  return n;
 }
 
 function describeAsk(tool: string | null): string {
@@ -128,40 +243,103 @@ function describeAsk(tool: string | null): string {
   return tool ? `WANTS PERMISSION — ${tool.toUpperCase()}` : 'WANTS PERMISSION';
 }
 
-function reduceHook(status: AgentStatus, payload: HookPayload, now: number): AgentStatus {
+/** A tool call's id as a hook gives it: kept only in the shape of one. */
+function callId(value: unknown): string | null {
+  return typeof value === 'string' && /^[A-Za-z0-9_-]{1,128}$/.test(value) ? value : null;
+}
+
+/** Tells two calls of one tool apart by their input, and keeps none of it. */
+function inputSig(input: unknown): string {
+  let json = '';
+  try { json = JSON.stringify(input) ?? ''; } catch { return 'x'; }
+  let hash = 0x811c9dc5;
+  for (let i = 0; i < json.length && i < 20_000; i++) { hash ^= json.charCodeAt(i); hash = Math.imul(hash, 0x01000193); }
+  return `${json.length}:${(hash >>> 0).toString(16)}`;
+}
+
+/** Raise an ask: NEEDS YOU, with what is asked added to what was already waiting. */
+function raise(status: AgentStatus, ask: AgentAsk, now: number, patch: Partial<AgentStatus>): AgentStatus {
+  // A hook's ask belongs to a turn: when it is answered, that turn is what goes on.
+  // A fresh ask has not been looked for on the screen yet: `unseen` starts again.
+  const { unseen: _looked, ...before } = (status.phase === 'needs-input' ? status.wait : null) ?? newWait(true);
+  void _looked;
+  const asks = [...before.asks, ask].slice(-CALLS_KEPT);
+  return enter(status, 'needs-input', now, { ...patch, wait: { ...before, asks, keyed: false, during: true } });
+}
+
+function reduceHook(given: AgentStatus, payload: HookPayload, now: number): AgentStatus {
   const name = typeof payload.hook_event_name === 'string' ? payload.hook_event_name : '';
+  let status = given;
+  if (name === 'Stop') {
+    // What this turn's end says is still running behind it replaces what the last one said.
+    const running = stillRunning(payload.background_tasks);
+    const { background: _was, ...rest } = given;
+    void _was;
+    status = running > 0 ? { ...rest, background: running } : rest;
+  }
   const tool = text(payload.tool_name, 60);
+  const waiting = status.phase === 'needs-input' ? status.wait : null;
 
   switch (name) {
     case 'SessionStart':
       return status.phase === 'starting' ? enter(status, 'idle', now) : { ...status, lastSignal: now };
 
     case 'UserPromptSubmit':
+      // A prompt was taken. But not while the terminal is seen asking: no prompt box took it then.
+      if (waiting?.screen) return { ...status, lastSignal: now };
       return enter(status, 'working', now, { detail: null, tool: null, unread: false });
 
-    case 'PreToolUse':
+    case 'PreToolUse': {
+      const id = callId(payload.tool_use_id);
+      const calls = id
+        ? [...status.calls.filter((c) => c.id !== id), { id, tool, sig: inputSig(payload.tool_input) }].slice(-CALLS_KEPT)
+        : status.calls;
       if (tool && ASKING_TOOLS.has(tool)) {
-        return enter(status, 'needs-input', now, { detail: describeAsk(tool), tool, unread: true });
+        // The call IS the question: its own id names the ask, and only its own result ends it.
+        return raise({ ...status, calls }, { id, tool }, now, { detail: describeAsk(tool), tool, unread: true });
       }
       // A tool about to run. A permission prompt, if there is one, follows as PermissionRequest.
       return status.phase === 'needs-input'
-        ? { ...status, lastSignal: now }
-        : enter(status, 'working', now, { tool, detail: null });
+        ? { ...status, calls, lastSignal: now }
+        : enter({ ...status, calls }, 'working', now, { tool, detail: null });
+    }
 
-    case 'PermissionRequest':
-      return enter(status, 'needs-input', now, { detail: describeAsk(tool), tool, unread: true });
+    case 'PermissionRequest': {
+      // It carries no id of its own. It is the one announced call of this tool with this input, if there is exactly one.
+      const sig = inputSig(payload.tool_input);
+      const same = status.calls.filter((c) => c.tool === tool && c.sig === sig);
+      const id = same.length === 1 ? same[0]!.id : null;
+      return raise(status, { id, tool }, now, { detail: describeAsk(tool), tool, unread: true });
+    }
 
     case 'PostToolUse':
-    case 'PostToolUseFailure':
-      // The tool ran or failed: whatever was being waited on has been answered.
-      return enter(status, 'working', now, { tool, detail: null, unread: false });
+    case 'PostToolUseFailure': {
+      const id = callId(payload.tool_use_id);
+      const calls = id ? status.calls.filter((c) => c.id !== id) : status.calls;
+      if (!waiting) return enter({ ...status, calls }, 'working', now, { tool, detail: null, unread: false });
+      /*
+       * A tool finished while it waits. Is it the one that was asked about? By id when both have
+       * one. With no id to compare: only after he pressed Enter in its terminal, and only a tool of
+       * the ask's own name. A sibling's unrelated result is neither, and changes nothing.
+       */
+      let at = id ? waiting.asks.findIndex((ask) => ask.id === id) : -1;
+      if (at < 0 && waiting.keyed) {
+        at = waiting.asks.findIndex((ask) => (ask.id === null || id === null) && (ask.tool === null || ask.tool === tool));
+      }
+      if (at < 0) return { ...status, calls, lastSignal: now };
+      const asks = waiting.asks.filter((_, i) => i !== at);
+      if (asks.length > 0 || waiting.screen) {
+        return { ...status, calls, lastSignal: now, unread: false, wait: { ...waiting, asks, keyed: false } };
+      }
+      return enter({ ...status, calls }, 'working', now, { tool, detail: null, unread: false });
+    }
 
     case 'Notification': {
       const type = typeof payload.notification_type === 'string' ? payload.notification_type : '';
       if (ASKING_NOTIFICATIONS.has(type)) {
         // The slow net under PermissionRequest. Never overwrite a more specific line already there.
         if (status.phase === 'needs-input') return { ...status, lastSignal: now };
-        return enter(status, 'needs-input', now, {
+        return raise(status, { id: null, tool: null }, now, {
           detail: text(payload.message, 160) ?? 'WAITING FOR YOU', unread: true
         });
       }
@@ -169,20 +347,26 @@ function reduceHook(status: AgentStatus, payload: HookPayload, now: number): Age
       return { ...status, lastSignal: now };
     }
 
-    case 'Stop':
-      return enter(status, 'done', now, {
-        detail: null, tool: null, unread: true, turns: status.turns + 1,
+    case 'Stop': {
+      const ended = {
+        turns: status.turns + 1,
         lastMessage: text(payload.last_assistant_message, 400) ?? status.lastMessage
-      });
+      };
+      // The turn is counted either way. But a screen still asking is still asking: DONE waits for it to stop.
+      if (waiting?.screen) return { ...status, ...ended, lastSignal: now, wait: { ...waiting, held: 'done' } };
+      return enter(status, 'done', now, { ...ended, detail: null, tool: null, unread: true, calls: [] });
+    }
 
     case 'StopFailure':
+      if (waiting?.screen) return { ...status, lastSignal: now, wait: { ...waiting, held: 'error' } };
       return enter(status, 'error', now, {
         detail: (text(payload.error, 120) ?? 'THE TURN FAILED').toUpperCase().replace(/_/g, ' '),
-        tool: null, unread: true
+        tool: null, unread: true, calls: []
       });
 
     case 'SessionEnd':
-      return enter(status, 'ended', now, { detail: text(payload.reason, 60), tool: null });
+      // A NOTE, NOT AN END: only the process going ends a session (`exit`), and main sees that for itself.
+      return { ...status, lastSignal: now };
 
     default:
       return { ...status, lastSignal: now };
@@ -201,21 +385,57 @@ export function agentReduce(status: AgentStatus, event: AgentEvent, now: number)
     case 'ready':
       return status.phase === 'starting' ? enter(status, 'idle', now) : status;
     case 'sent':
-      // Answering a prompt is also "sent": the hooks say what it turned into.
+      // Enter at a prompt is his answer to it; what it turned into, the hooks and the screen say.
       return status.phase === 'needs-input'
-        ? { ...status, lastSignal: now, unread: false }
+        ? { ...status, lastSignal: now, unread: false, wait: status.wait ? { ...status.wait, keyed: true } : status.wait }
         : enter(status, 'working', now, { detail: null, unread: false });
     case 'seen':
       return status.unread ? { ...status, unread: false } : status;
-    case 'asking':
-      // Never over a turn in flight: this is for a session sitting at a question before or between turns.
-      if (status.phase === 'working') return { ...status, lastSignal: now };
-      return enter(status, 'needs-input', now, { detail: event.detail, tool: null, unread: true });
-    case 'answered':
+    case 'asking': {
+      // The screen is the witness, in any phase: over a turn in flight too.
+      if (status.phase === 'needs-input' && status.wait) {
+        const { unseen, ...wait } = status.wait;
+        // A hook already said what is asked: its line is the more specific one. (If the tab had been
+        // saying the screen shows no question, it says what the hook asked again.)
+        const asked = wait.asks[wait.asks.length - 1];
+        const detail = asked ? (unseen ? describeAsk(asked.tool) : (status.detail ?? event.detail)) : event.detail;
+        return { ...status, detail, lastSignal: now, wait: { ...wait, screen: true } };
+      }
+      const during = status.phase === 'working';
+      return enter(status, 'needs-input', now, {
+        detail: event.detail, tool: null, unread: true, wait: { ...newWait(during), screen: true }
+      });
+    }
+    case 'answered': {
+      const wait = status.phase === 'needs-input' ? status.wait : null;
+      if (!wait) return status;
+      // The screen has stopped asking: whatever the hooks had open is over with it.
+      if (wait.held === 'done') return enter(status, 'done', now, { detail: null, tool: null, unread: true, calls: [] });
+      if (wait.held === 'error') return enter(status, 'error', now, { detail: 'THE TURN FAILED', tool: null, unread: true, calls: [] });
+      if (wait.during) {
+        // Back to the turn it interrupted, unless the screen shows that turn is no longer running
+        // (he declined, and no hook says so).
+        return event.busy === false
+          ? enter(status, 'idle', now, { detail: null, tool: null, unread: false })
+          : enter(status, 'working', now, { detail: null, unread: false });
+      }
       // Back to where it was: still starting if it has never had a turn, else at its prompt.
-      return status.phase === 'needs-input'
-        ? enter(status, status.turns === 0 ? 'starting' : 'idle', now, { detail: null, unread: false })
-        : status;
+      return enter(status, status.turns === 0 ? 'starting' : 'idle', now, { detail: null, unread: false });
+    }
+    case 'unseen': {
+      const wait = status.phase === 'needs-input' ? status.wait : null;
+      if (!wait || wait.screen || wait.unseen) return status;
+      return { ...status, detail: HOOK_ONLY_WAIT, wait: { ...wait, unseen: true } };
+    }
+    case 'dismissed': {
+      const wait = status.phase === 'needs-input' ? status.wait : null;
+      // Only a wait the screen never showed: one it has shown ends when the screen stops asking.
+      if (!wait || wait.screen) return status;
+      if (wait.held === 'done') return enter(status, 'done', now, { detail: null, tool: null, unread: true, calls: [] });
+      if (wait.held === 'error') return enter(status, 'error', now, { detail: 'THE TURN FAILED', tool: null, unread: true, calls: [] });
+      if (event.busy === true) return enter(status, 'working', now, { detail: null, unread: false });
+      return enter(status, 'idle', now, { detail: null, tool: null, unread: false });
+    }
     case 'exit':
       return enter(status, 'ended', now, {
         detail: event.code === null || event.code === 0 ? status.detail : `EXIT CODE ${event.code}`,
@@ -295,7 +515,11 @@ export function hookUrl(port: number, token: string, sessionId: string): string 
   return `http://127.0.0.1:${port}/hook/${token}/${sessionId}`;
 }
 
-/** The inverse of `hookUrl`'s path. Null for anything that is not exactly that shape. */
+/**
+ * The inverse of `hookUrl`'s path. Null for anything that is not exactly that shape. The listener
+ * itself (src/main/services/console-hooks.ts) reads the same shape and compares the token in
+ * constant time; this is the shape's own statement, and its test.
+ */
 export function parseHookPath(path: string, token: string): string | null {
   const match = /^\/hook\/([A-Za-z0-9_-]{16,128})\/([0-9a-f-]{36})$/.exec(path);
   if (!match || match[1] !== token) return null;
@@ -349,11 +573,18 @@ export function childEnv(env: Record<string, string | undefined>): Record<string
  * Bracketed paste, so a multi-line prompt arrives as one block instead of one submit per line, then
  * Enter on its own write a moment later (the caller's job): Claude Code's input treats a carriage
  * return inside the paste as text. Escape characters in the text are dropped, so a prompt cannot
- * close the paste early and type keys of its own.
+ * close the paste early and type keys of its own; and (review 4, 2026-11-30) so is every other
+ * control character but the line break and the tab: an 8-bit CSI (U+009B) is another way to spell
+ * the paste's end, and a Ctrl+C or a backspace inside a paste is a key to whatever does not take it
+ * as a paste.
  */
 export function pasteSequence(text: string): string {
-  const clean = text.replace(/\r\n?/g, '\n').replace(/\x1b/g, '');
-  return `\x1b[200~${clean}\x1b[201~`;
+  return `\x1b[200~${pasteText(text)}\x1b[201~`;
+}
+
+/** The words a paste carries, as they will stand in the prompt box: line breaks as `\n`, no control character but that and the tab. */
+export function pasteText(text: string): string {
+  return text.replace(/\r\n?/g, '\n').replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f]/g, '');
 }
 
 /**
@@ -361,9 +592,54 @@ export function pasteSequence(text: string): string {
  * length. Claude Code marks a pasted prompt as pasted content, which an agent is right to treat
  * with a little more suspicion than words its user typed; a one-line "run the tests" should not
  * arrive wearing that. Anything with a newline still goes in as one bracketed paste.
+ *
+ * This says a prompt is ONE PLAIN LINE (the Workbench's brief asks it for that). Whether such a line
+ * is in fact written as keys is `typedAsKeys`, below.
  */
 export function typable(text: string): boolean {
   return text.length <= 600 && !/[\x00-\x1f\x7f]/.test(text);
+}
+
+/**
+ * May this line be written to the terminal AS KEYS, rather than as a paste? (review 4, 2026-11-30)
+ *
+ * Typed words are KEYS, and a dialog that mounts while they arrive takes them: in the 2.1.332
+ * program a digit at a list of choices chooses that choice at once, with no Enter ("2" at a Bash
+ * prompt is "Yes, and don't ask again"). A paste is not keys. So a line that holds a digit is never
+ * written as keys, in any script (the program folds full-width digits to plain ones; every numeric
+ * character is refused here, which is wider), nor one that holds a control character of either set.
+ *
+ * And only HIS OWN line from the console's prompt box is ever written as keys at all
+ * (src/main/services/agent-pty.ts): a line from outside his terminal is always pasted, because
+ * letters are keys too (`j` and `k` move a list's pointer; a letter acts at once in some pickers).
+ */
+export function typedAsKeys(text: string): boolean {
+  return typable(text) && !/[\x80-\x9f]/.test(text) && !/\p{N}/u.test(text);
+}
+
+/**
+ * A line of one character is never sent from SkynetOS, whoever asks (review 4, 2026-11-30). Claude
+ * Code's session survey and its transcript question are answered by a single character sitting in
+ * the prompt box ("1", "y", "d"), with no Enter and no dialog on the screen to see.
+ */
+export const TOO_SHORT_TO_SEND = 'TOO SHORT TO SEND FROM HERE: TYPE IT IN ITS TERMINAL';
+export function tooShortToSend(text: string): boolean {
+  return [...text.trim()].length < 2;
+}
+
+/**
+ * A line whose FIRST character changes the mode of Claude Code's prompt box is never typed from
+ * SkynetOS, whoever asks (review 4, 2026-12-01; read in the 2.1.332 program by the engineer who
+ * rebuilt the screen reader). `!` at the start of an empty box, typed or pasted, puts the box in
+ * shell mode and is itself removed, so the rest would stand there as a shell command; `?` opens the
+ * shortcuts help and is lost; `#` was memory mode in earlier programs. Such a line would then not be
+ * seen in the box as the words that were typed, the Enter would rightly be withheld, and the words
+ * would be left sitting in a shell-mode box for his next Enter. He types those in its terminal,
+ * where he can see the mode. A slash command (`/model`) is not one of these: the box keeps it as typed.
+ */
+export const OPENS_A_MODE = 'A LINE BEGINNING WITH !, # OR ? CHANGES THE MODE OF ITS PROMPT BOX IN CLAUDE CODE: TYPE IT IN ITS TERMINAL. NOTHING WAS SENT';
+export function opensAMode(text: string): boolean {
+  return /^[!#?！＃？]/.test(text.trim());
 }
 
 /**
@@ -374,6 +650,12 @@ export function typable(text: string): boolean {
  * Measured 2026-11-28: a folder the session "hasn't worked here before" raises a trust dialog
  * whose highlighted answer is NO (leave it out, or exit), both for `/add-dir` and for `--add-dir`
  * at launch, and no hook fires. Without this the tab read READY or WORKING while it waited.
+ *
+ * SUPERSEDED 2026-11-30, and no longer what the console asks. The tail of the output is not the
+ * screen: a dialog drawn and then erased is still in it, so this could only be believed between
+ * turns, and a permission prompt mid-turn was never seen. Main now follows the screen itself
+ * (term-screen.ts) and reads it with `readAgentScreen` (agent-screen.ts), in every phase. Kept
+ * because its tests hold the folder question's own words, which the new reader is held to as well.
  */
 export function screenQuestion(tail: string): string | null {
   if (!/Enter\s*to\s*confirm/i.test(tail)) return null;

@@ -1,4 +1,5 @@
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { noteOwnWrite } from './own-writes.js';
 import { join } from 'node:path';
 import { briefWrittenAt, formatFaceBrief, standingOrdersBlock } from '@shared/face-brief.js';
 import { archiveMail, listMail, mailboxRoot } from './mailbox.js';
@@ -51,6 +52,7 @@ export function applyStandingOrders(): StandingResult[] {
       // `supersedes` is the written-at of whatever is being replaced, read at the moment of
       // replacing it: the Face cannot know it when it writes.
       const previous = existsSync(faceBriefPath()) ? readFileSync(faceBriefPath(), 'utf8') : null;
+      noteOwnWrite(faceBriefPath());
       writeFileSync(faceBriefPath(), formatFaceBrief(message, briefWrittenAt(previous)), 'utf8');
     } catch (err) {
       results.push({

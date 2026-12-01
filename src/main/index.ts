@@ -1,5 +1,7 @@
 import { join } from 'node:path';
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, promises as fsp, realpathSync, statSync, writeFileSync } from 'node:fs';
+import { randomBytes } from 'node:crypto';
+import { tmpdir } from 'node:os';
 import { app, BrowserWindow, screen, session, shell } from 'electron';
 import { DEFAULT_FOOTPRINT, type Board, type NodeKind } from '@shared/types.js';
 import { findFreeSpaceOnBoard } from './services/placement.js';
@@ -10,16 +12,16 @@ import { writeMcpConfig } from './services/mcp-config.js';
 import { bootMark, bootStart, setBootWriter } from './services/boot-timing.js';
 import { dispatchMail } from './services/mail-dispatch.js';
 import { applyStandingOrders } from './services/face-brief.js';
-import { getSettings } from './services/settings.js';
-import { boardRoot, loadBoard, pruneSnapshotsAsync } from './services/board-store.js';
+import { getSettings, trustedRoots } from './services/settings.js';
+import { boardRoot, findNode, listBoards, loadBoard, pruneSnapshotsAsync } from './services/board-store.js';
 import { closeDb, reapDeadSessions } from './services/db.js';
-import { onSessionsChanged, restoreSessions, sweepSessions } from './services/session-manager.js';
-import { onServicesChanged, stopAllServices, sweepServices } from './services/service-runner.js';
+import { listSessions, onSessionsChanged, restoreSessions, sweepSessions } from './services/session-manager.js';
+import { onServicesChanged, serviceFor, startService, stopAllServices, sweepServices } from './services/service-runner.js';
 import { onFileChanged, stopWatching } from './services/watchers.js';
 import { closeAllChatWindows } from './services/chat-window.js';
-import { consoleWindow, createConsoleWindow, toConsole, wireConsoleEvents } from './services/console-window.js';
+import { consoleRoster, consoleWindow, createConsoleWindow, showConsole, toConsole, wireConsoleEvents } from './services/console-window.js';
 import { onGroupPost, onRequests, probeElevation, wireConsoleExtras } from './services/console-extras.js';
-import { stopAgentPtys } from './services/agent-pty.js';
+import { agentStatus, purgeLaunchSettings, sendToAgent, stopAgentPtys } from './services/agent-pty.js';
 import { consoleSmokeRequested, runConsoleSmoke } from './services/console-smoke.js';
 import { boardWindow, setBoardWindow } from './services/main-window.js';
 import { startScheduler, stopScheduler } from './services/scheduler.js';
@@ -34,21 +36,36 @@ import { ensureAvatarFolder, stopAvatarWatchers } from './services/avatar-frames
 import { closeAllFaces, initAvatarWindows } from './services/avatar-window.js';
 import { attachHologramScene, closeHologramWindow, hologramWindow, initHologramWindow, onHologramClosed, onHologramMinimized, sendToHologram, showHologram } from './services/hologram-window.js';
 import { say, setSpeechHandlers, startSpeechAtBoot, stopSpeaking, whenSpeechIdle } from './services/speech.js';
-import { setTurnEffects, setTurnHandlers } from './services/turn.js';
+import { setTurnEffects, setTurnHandlers, speechQuietMs, turnState } from './services/turn.js';
 import { setTurnTimingFile } from './services/turn-timing.js';
-import { onScene, startActivityFeed, stopActivityFeed } from './services/activity-feed.js';
+import { feedSessions, onScene, startActivityFeed, stopActivityFeed } from './services/activity-feed.js';
 import { desktopAutomationRecent, haltPlan, setDesktopHandlers } from './services/desktop.js';
 import { dictationRecent } from './services/dictate.js';
 import { agentSurfaceBounds, gestureOsActive, gestureOsIndicatorHidden, gestureVoiceApi, restoreGestureOs, setGestureOsHandlers, shutdownGestureOs, watchGestureOsDisplays } from './services/gesture-os.js';
 // docs/14 § Presence: live hands for the Workbench. The feed, the frame tap it rides on, and who has the hands.
 import { setGestureOsFrameTap, setGestureOsRoute } from './services/gesture-os.js';
 import { createQuitHold } from './services/quit-hold.js';
-import { hologramStatus as workbenchLayoutStatus, hologramWorkbenchHasHands, onHologramWorkbenchHands } from './services/hologram-window.js';
+import { hologramWorkbenchHasHands, onHologramWorkbenchHands } from './services/hologram-window.js';
 import { initWorkbenchHands } from './services/workbench-hands.js';
 import { initWorkbenchWorld } from './services/workbench-world.js';
-import { refreshWorldFlags, worldRev, worldSnapshot } from './services/globe-atlas-store.js';
-import { pauseIfArmed } from '@shared/gesture-os-words.js';
-import { remoteBroadcast, setRemoteDispatch, startRemoteIfEnabled, stopRemote } from './services/remote.js';
+import { confirmAtlasOnce, onMap, refreshWorldFlags, setAtlasGate, worldRev, worldSnapshot } from './services/globe-atlas-store.js';
+// Wave 3 (2026-11-30): the hook endpoint, the agents report, what changed, deeds, the wrist, whose map, the stations.
+import { initClaudeHooks } from './services/claude-hooks.js';
+import { initWorkbenchAgents, workbenchAgentsFollow } from './services/workbench-agents.js';
+import { initWorkbenchSince } from './services/workbench-since.js';
+import { createWorkbenchDeeds } from './services/workbench-deeds.js';
+import { initDeedDoor, noteSentenceOut } from './services/workbench-door.js';
+import { initWorkbenchTicks } from './services/workbench-ticks.js';
+import { noteAgentHeard, noteAgentSessionEnded, startWorkbenchSources, stopWorkbenchSources, witnessedAgentActivity } from './services/workbench-sources.js';
+import { initWorkbenchStations } from './services/workbench-stations.js';
+import { isOwnWrite, ownWriteWithin, ownWritesKnownFrom, setOwnStores } from './services/own-writes.js';
+import { admitPath, initPathAdmit } from './services/path-admit.js';
+import { gestureOsHaptic } from './services/gesture-os.js';
+import { gestureOsConfig } from '@shared/gesture-os-settings.js';
+import type { SinceHint } from '@shared/workbench-since-build.js';
+import { openWithEditor } from './services/editors.js';
+import { pauseIfArmed, pinchCanPress } from '@shared/gesture-os-words.js';
+import { remoteBroadcast, setRemoteDispatch, setRemoteHandsProbe, startRemoteIfEnabled, stopRemote } from './services/remote.js';
 import { callAsRemote } from './ipc.js';
 import { stopNodeMoods } from './services/avatar-mood.js';
 import { stopWindowTracker } from './services/window-tracker.js';
@@ -57,7 +74,7 @@ import { watchWindowChanges } from './services/window-controls.js';
 import { denyAllPermissions } from './services/permissions.js';
 import { installVisionProtocol, registerVisionScheme, restoreVision, setVisionHandlers, stopVision } from './services/vision.js';
 import { restoreVoice, setVoiceHandlers, stopVoice, voiceStatus } from './services/voice.js';
-import { attachMinimizeToTray, destroyTray, initTray, trayUp } from './services/tray.js';
+import { attachMinimizeToTray, destroyTray, initTray, showBoard, trayUp } from './services/tray.js';
 import { actWithoutBoard } from './services/voice-only.js';
 import { clearBoardContext } from './services/board-context.js';
 
@@ -1835,6 +1852,47 @@ app.whenReady().then(async () => {
   restoreSessions();
   bootMark('sessions');
 
+  /*
+   * The Workbench's hook endpoint (services/claude-hooks.ts; docs/07 § The console), listening BEFORE
+   * anything can launch a session: no channel is registered yet, no window exists, and the control
+   * pipe is not open. Every embedded launch from here on carries its hooks in the launch's own
+   * `--settings` file (services/agent-pty.ts `withWorkbenchHooks`). 127.0.0.1, a port the OS picks, a
+   * token made now; its one reply is a constant with no decision in it. If it cannot listen, sessions
+   * launch exactly as before and the agents report says they are read from their transcripts.
+   */
+  // Before any session can start: the hook settings of launches whose SkynetOS has gone are removed. Each holds a token.
+  purgeLaunchSettings();
+  const workbenchHooks = initClaudeHooks({
+    now: () => Date.now(),
+    random: (n) => randomBytes(n),
+    trustedRoots: () => trustedRoots(),
+    log: (line) => console.log(`[claude-hooks] ${line}`)
+  });
+  try {
+    await workbenchHooks.start();
+  } catch (err) {
+    console.warn(`[claude-hooks] not listening (${(err as Error).message}): agents are read from their transcripts, seconds late`);
+  }
+  bootMark('claude-hooks');
+  /*
+   * What is this program's own on disk (services/own-writes.ts): its stores, whole. A change seen
+   * there is never called William's edit on the Workbench's map, nor is any file main says it wrote.
+   */
+  setOwnStores([
+    app.getPath('userData'),
+    ...(process.env['LOCALAPPDATA'] ? [join(process.env['LOCALAPPDATA'], 'SkynetOS')] : []),
+    join(boardRoot(), '.snapshots')
+  ]);
+  initWorkbenchStations({ dir: () => app.getPath('userData'), log: (line) => console.warn(`[workbench-stations] ${line}`) });
+  /*
+   * IS THIS A PLACE (services/path-admit.ts; docs/07 § The Workbench): the one test a path passes
+   * before it is shown as somewhere an agent is or was. Under a trusted root, not a secret, and on
+   * the disk or already on the map. Made before anything can read a transcript; the map itself
+   * refuses every agent's path until it has this gate (`setAtlasGate`).
+   */
+  initPathAdmit({ trustedRoots: () => trustedRoots(), onMap: (path) => onMap(path) });
+  setAtlasGate(admitPath);
+
   registerIpc();
   bootMark('ipc');
 
@@ -1853,6 +1911,8 @@ app.whenReady().then(async () => {
    * starts its own throwaway server if it wants one.
    */
   setRemoteDispatch(callAsRemote);
+  // A call from a browser ON THIS PC is refused what a pinch must not do while hands can press (docs/07 § Remote devices).
+  setRemoteHandsProbe(() => pinchCanPress(gestureVoiceApi.status()));
   if (!process.env['SKYNET_SMOKE_DIR']) void startRemoteIfEnabled();
 
   /*
@@ -2083,6 +2143,23 @@ app.whenReady().then(async () => {
   onHologramMinimized(() => gestureOsIndicatorHidden());
   watchGestureOsDisplays();
   /*
+   * The wrist inside the Workbench (services/workbench-ticks.ts). It can do one thing: hand the
+   * gesture daemon its own `haptic` request, and only while the Workbench has the hands (asked of the
+   * feed below at the moment of sending), a watch is streaming and the rates hold. Its clock is the
+   * frames' own: the newest frame's stamp, carried forward, so a wall clock that is stepped cannot
+   * make a fresh frame look old.
+   */
+  const frameClock = { at: 0, perf: 0 };
+  const workbenchTicks = initWorkbenchTicks({
+    haptic: (pattern, strength) => gestureOsHaptic(pattern, strength),
+    route: () => workbenchFeed.route(),
+    strength: () => gestureOsConfig(getSettings().gesture).watch.hapticStrength,
+    // The microphone is open, or JARVIS is speaking: a feel is dropped and the one message waits.
+    quiet: () => turnState().mic !== 'closed' || speechQuietMs() === 0,
+    now: () => (frameClock.perf === 0 ? Date.now() : frameClock.at + (performance.now() - frameClock.perf)),
+    log: (line) => console.warn(`[workbench-ticks] ${line}`)
+  });
+  /*
    * Live hands for the Workbench (docs/14 § Presence; services/workbench-hands.ts). While the JARVIS
    * window's globe is INSIDE (the window laid out as the Workbench, or its page's word that it went
    * inside in the window as it is: `hologramWorkbenchHasHands`), each camera frame the gesture service
@@ -2102,7 +2179,13 @@ app.whenReady().then(async () => {
     windowHasWorkbench: () => hologramWorkbenchHasHands(),
     log: (line) => console.warn(`[workbench-hands] ${line}`)
   });
-  setGestureOsFrameTap((frame, atMs) => workbenchFeed.frame(frame, atMs));
+  // Each frame goes to the feed, and to the wrist (which reads only what the frame says of the watch).
+  setGestureOsFrameTap((frame, atMs) => {
+    frameClock.at = atMs;
+    frameClock.perf = performance.now();
+    workbenchFeed.frame(frame, atMs);
+    workbenchTicks.frame(frame, atMs);
+  });
   onHologramClosed(() => workbenchFeed.follow(false));
   onHologramWorkbenchHands((has) => workbenchFeed.follow(has));
   /*
@@ -2121,14 +2204,198 @@ app.whenReady().then(async () => {
     snapshot: () => worldSnapshot(),
     rev: () => worldRev(),
     refreshFlags: () => refreshWorldFlags(),
-    windowHasWorkbench: () => workbenchLayoutStatus().workbench?.on === true,
+    // The GLOBE, not the layout alone (2026-11-30): the one fact the hands follow. Inside in the ordinary window, the wall has its map.
+    windowHasWorkbench: () => hologramWorkbenchHasHands(),
     setTicker: (fn, ms) => setInterval(fn, ms),
     clearTicker: (handle) => clearInterval(handle as NodeJS.Timeout),
     log: (line) => console.warn(`[workbench-world] ${line}`)
   });
   onHologramClosed(() => workbenchMap.follow(false));
+  // The globe coming out by a change main made itself (the page reloading, a display that went): at once, as the
+  // hands. Going IN is always a request, and the request's own answer sends the map (ipc.ts): once, not twice.
+  onHologramWorkbenchHands((has) => { if (!has) workbenchMap.follow(false); });
+  /*
+   * Which agent is where, and which one is WAITING (services/workbench-agents.ts). Built only while
+   * the globe is inside, and sent to THAT window's webContents and nowhere else (never the board,
+   * never the console, never a remote device); nothing can ask for it. It shows a wait and never
+   * answers one. The wrist is shown each report first: a wait that has just begun may tick.
+   */
+  const workbenchAgents = initWorkbenchAgents({
+    now: () => Date.now(),
+    launched: () => listSessions(),
+    feed: () => feedSessions(),
+    roster: () => consoleRoster(),
+    trustedRoots: () => trustedRoots(),
+    // Where an orb sits is a place, or nothing: the same test the map and the globe's centre ask.
+    admit: (path) => admitPath(path),
+    hooksListening: () => workbenchHooks.where() !== null,
+    forget: (session) => workbenchHooks.forget(session),
+    setTimer: (fn, ms) => setTimeout(fn, ms),
+    clearTimer: (handle) => clearTimeout(handle as NodeJS.Timeout),
+    log: (line) => console.warn(`[workbench-agents] ${line}`)
+  }, (report) => {
+    workbenchTicks.agents(report);
+    const holo = hologramWindow();
+    if (!holo || holo.webContents.isLoading()) return;
+    holo.webContents.send('workbench:agents' satisfies EventName, report);
+  });
+  workbenchHooks.onEvent((fact) => {
+    // True when the agents service took the hook; one it DROPPED says nothing further (review 4).
+    const taken = workbenchAgents.hook(fact);
+    // A hook is a sign of an agent at work: nothing on disk is called his around it (services/workbench-sources.ts).
+    noteAgentHeard(fact.at);
+    // Which conversation ended is said only for a hook that was taken: a dropped one must not end another's background work.
+    if (taken && fact.event === 'SessionEnd' && fact.claude) noteAgentSessionEnded(fact.claude);
+  });
+  onSessionsChanged(() => {
+    workbenchAgents.poke();
+    // A session whose process has gone took whatever it had sent to the background with it.
+    for (const row of listSessions()) if ((row.state === 'exited' || row.state === 'error') && row.claudeSessionId) noteAgentSessionEnded(row.claudeSessionId);
+  });
+  /*
+   * "Since you left" (services/workbench-since.ts): what changed while he was not inside, built from
+   * sessions' transcripts and the disk each time the globe goes inside, and sent to THAT window alone.
+   * The system's temporary folders are scratch: what agents write there is counted, not listed.
+   */
+  const sinceHint = (id: string): SinceHint | undefined => {
+    const rows = listSessions().filter((row) => row.id === id || row.claudeSessionId === id);
+    const row = rows.find((r) => r.state === 'running' || r.state === 'starting') ?? rows[0];
+    if (!row) return undefined;
+    const hint: SinceHint = { node: row.nodeId };
+    // A session re-adopted after a restart is listed under its node's id in place of a name: that is not a name.
+    if (row.nodeName && row.nodeName !== row.nodeId) hint.label = row.nodeName;
+    if (row.state === 'error') hint.state = 'failed';
+    else if (row.state === 'exited') hint.state = typeof row.exitCode === 'number' && row.exitCode !== 0 ? 'failed' : 'finished';
+    else if (row.mode === 'embedded') {
+      // Only what a hook can know better than a transcript: it is waiting, a turn is running, its turn ended.
+      const orb = workbenchAgents.orbState(row.id);
+      if (orb === 'waiting') hint.state = 'waiting';
+      else if (orb === 'working') hint.state = 'running';
+      else if (orb === 'idle') hint.state = 'finished';
+    }
+    return hint;
+  };
+  const workbenchChanges = initWorkbenchSince({
+    now: () => Date.now(),
+    userData: app.getPath('userData'),
+    known: () => worldSnapshot().entries,
+    trustedRoots: () => trustedRoots(),
+    session: sinceHint,
+    scratchRoots: () => [...new Set([tmpdir(), app.getPath('temp')])],
+    // This program's own writes are never called his, and it says from when it knows what it wrote.
+    own: { wrote: (path, at) => isOwnWrite(path, at), touched: (path, from, to) => ownWriteWithin(path, from, to), knownFrom: () => ownWritesKnownFrom() },
+    // What main itself witnessed of agents this run, by hook and by the live feed.
+    witnessed: () => witnessedAgentActivity(),
+    send: (report) => {
+      const holo = hologramWindow();
+      if (!holo || holo.webContents.isLoading()) return false;
+      holo.webContents.send('workbench:since' satisfies EventName, report);
+      return true;
+    },
+    log: (line) => console.warn(`[workbench-since] ${line}`)
+  });
+  // The globe came out without a request saying so (the window closed, the page went, a display went):
+  // his leaving is recorded and the agents report stops. Going IN is always a request (ipc.ts).
+  const globeOut = (): void => { void workbenchChanges.follow(false); workbenchAgentsFollow(false); };
+  onHologramClosed(globeOut);
+  onHologramWorkbenchHands((has) => { if (!has) globeOut(); });
+  /*
+   * Deeds (services/workbench-deeds.ts; the door is services/workbench-door.ts): what a selection
+   * inside the globe may ask main to DO. Each dependency below is something SkynetOS already does;
+   * none stops, kills, deletes, discards, approves or writes raw keys. The door refuses everything
+   * while the globe is outside, and lets a brief through only for words the voice pipeline heard.
+   */
+  const workbenchDeeds = createWorkbenchDeeds({
+    trustedRoots: () => trustedRoots(),
+    look: (path) => {
+      try {
+        const real = realpathSync.native(path);
+        return { real, dir: statSync(real).isDirectory() };
+      } catch {
+        return null;
+      }
+    },
+    sessions: () => listSessions(),
+    phase: (sessionId) => agentStatus(sessionId)?.phase ?? null,
+    orbState: (sessionId) => workbenchAgents.orbState(sessionId),
+    nodes: (nodeId) => {
+      const found = [];
+      for (const boardId of listBoards()) {
+        const load = loadBoard(boardId);
+        const node = load.ok ? findNode(load.board, nodeId) : undefined;
+        if (node) found.push({ boardId, node });
+      }
+      return found;
+    },
+    // As "switch to the ... agent" does: the console forward, on that agent's tab. It types nothing.
+    showTab: (boardId, nodeId) => {
+      const front = consoleWindow();
+      if (!front) return false;
+      showConsole();
+      front.webContents.send('console:focus' satisfies EventName, { boardId, nodeId });
+      return true;
+    },
+    openInEditor: (path) => openWithEditor('notepadpp', path),
+    reveal: (path, dir) => {
+      const windowsPath = path.replace(/\//g, '\\');
+      if (dir) void shell.openPath(windowsPath);
+      else shell.showItemInFolder(windowsPath);
+    },
+    // Nothing centres the board on a node from main yet: it is shown, and that is said.
+    showNode: () => {
+      showBoard();
+      return { shown: boardWindow() !== undefined, centred: false };
+    },
+    startService: (boardId, node) => {
+      const already = serviceFor(boardId, node.id)?.state === 'running';
+      const started = startService(boardId, node);
+      return started.ok ? { ok: true, ...(already ? { already: true } : {}) } : { ok: false, ...(started.error ? { error: started.error } : {}) };
+    },
+    // `sendToAgent`: one line and Enter, FROM OUTSIDE the terminal. It asks the whole rule itself, with the
+    // session's own screen (at rest by every witness, the prompt box seen empty), and REFUSES otherwise: the
+    // check the deeds make first, on hooks alone, permits nothing (review 4). Never `sendOwnLine`, never raw keys.
+    typeLine: (sessionId, text) => sendToAgent(sessionId, text)
+  });
+  initDeedDoor({
+    inside: () => hologramWorkbenchHasHands(),
+    perform: (deed, by) => workbenchDeeds.perform(deed, by),
+    // A brief is what main itself reads out of what it heard: the agent he NAMED is resolved against main's own
+    // running sessions, and the session is main's own row (a row, "more than one", or none: each refused as itself).
+    running: () => workbenchAgents.running(),
+    sessionRow: (id) => workbenchAgents.rowOf(id),
+    log: (line) => console.warn(`[workbench-deeds] ${line}`)
+  });
   if (!process.env['SKYNET_SMOKE_DIR']) {
     deferred.push({ name: 'gesture-os', run: () => { void restoreGestureOs().catch((err: unknown) => console.warn('[gesture-os] could not start:', (err as Error).message)); } });
+    /*
+     * Whose map (services/workbench-sources.ts): his own edits seen on disk, and the board's nodes.
+     * After the first paint and never in a smoke capture. The agent feed hands it every access
+     * (services/activity-feed.ts `consume`), and main's own writes are never called his
+     * (services/own-writes.ts). If it cannot start, the map holds agents' touches only, as before.
+     */
+    deferred.push({ name: 'workbench-sources', run: () => { void startWorkbenchSources(); } });
+    /*
+     * ONCE PER MAP (services/globe-atlas-store.ts `confirmAtlasOnce`): what an older run put on the map
+     * before the map asked whether a path was a place is asked about now, and what is not one is let
+     * go. The map as it was is kept beside it. After the first paint; never in a smoke capture.
+     */
+    deferred.push({
+      name: 'atlas-gate',
+      run: () => {
+        const roots = (): string[] => trustedRoots();
+        void confirmAtlasOnce({
+          trusted: (path) => roots().some((root) => path === root || path.startsWith(`${root}/`)),
+          exists: async (path) => {
+            // A share can take seconds to say no: it is not asked, and what is not asked is kept.
+            if (path.startsWith('//')) return undefined;
+            try { await fsp.stat(/^[a-z]:$/i.test(path) ? `${path}/` : path); return true; } catch (err) {
+              const code = (err as NodeJS.ErrnoException).code;
+              return code === 'ENOENT' || code === 'ENOTDIR' ? false : code === 'EACCES' || code === 'EPERM' ? true : undefined;
+            }
+          }
+        }).catch((err: unknown) => console.warn('[globe-atlas] the map could not be confirmed:', (err as Error).message));
+      }
+    });
   }
   /*
    * One turn at a time (services/turn.ts, docs/11): the turn's state goes to both windows; a
@@ -2139,9 +2406,15 @@ app.whenReady().then(async () => {
   setTurnHandlers({
     onState: (state) => toBoardAndHologram('turn:state', state),
     // With no board window to act on it (Voice only), main acts on it: services/voice-only.ts.
-    onSentence: (heard) => {
-      toBoardAndHologram('voice:heard', heard);
-      if (!boardWindow()) void actWithoutBoard(heard);
+    onSentence: (heard, origin) => {
+      // Where the globe is as this sentence starts its turn: only inside is a sentence read as the Workbench's (intent.ts).
+      const inside = hologramWorkbenchHasHands();
+      const sentence = { ...heard, workbench: { inside } };
+      // MAIN'S OWN RECORD of the sentence it is handing out: the only thing a Workbench `said` is ever made from
+      // (services/workbench-door.ts). Where main got it stays in main; no window is asked to say it back.
+      noteSentenceOut({ text: heard.text, origin, inside, ...(heard.turnId !== undefined ? { turnId: heard.turnId } : {}) });
+      toBoardAndHologram('voice:heard', sentence);
+      if (!boardWindow()) void actWithoutBoard(sentence);
     }
   });
   // Where each turn's time went, one JSON line per turn (services/turn-timing.ts; docs/11).
@@ -2252,6 +2525,10 @@ app.whenReady().then(async () => {
     stopAgentPtys();
     // The tray icon, so Windows does not keep a dead one until the pointer passes over it.
     destroyTray();
+    // The Workbench's watches on disk, its hook endpoint, and the agents report's timers.
+    stopWorkbenchSources();
+    workbenchAgents.stop();
+    void workbenchHooks.stop();
     // The transcript tail and the pin atlas's pending write.
     stopActivityFeed();
     stopWindowTracker();

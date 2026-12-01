@@ -57,6 +57,10 @@ import type { HologramSize, HologramStatus } from './hologram.js';
 import type { WorkbenchRequest } from './workbench-layout.js';
 import type { WorkbenchHandSample } from './workbench-hands.js';
 import type { WorldSnapshot } from './workbench-slots.js';
+import type { DeedBy, DeedResult, WorkbenchDeed } from './workbench-deeds.js';
+import type { WindowTickKind } from './workbench-ticks.js';
+import type { SinceReport } from './workbench-since.js';
+import type { AgentsReport } from './workbench-agents.js';
 import type { ProfileRecordRequest, ProfileRecordResult, SpeechBackend, SpeechRequest, SpeechState, SpeechStatus, VoiceProfile, VoiceProfileSummary } from './speech.js';
 import type { AppEntry, DesktopPlan, DesktopResult, DesktopState, DesktopStatus, DesktopWindow } from './desktop.js';
 import type { DictateTargetRequest, DictateTargetResult, HologramSplitRequest, HologramSplitResult } from './desktop.js';
@@ -867,6 +871,25 @@ export interface SkynetApi {
    * nor REMOTE_METHODS; the window itself may call it (HOLOGRAM_ALLOWED).
    */
   'hologram:setWorkbench': (req: WorkbenchRequest) => HologramStatus;
+  /**
+   * A deed (2026-11-30, wave 3; packages/shared/workbench-deeds.ts is the closed list): something a
+   * selection inside the globe asks main to DO: bring a terminal forward, open an editor, show a file
+   * in Explorer, show the board's node, start a service, or hand an agent his own spoken words (a
+   * brief). Nothing on the list stops, deletes, discards, approves or answers. `by` is who asked, as
+   * the window says; main does not take that on trust for a brief (src/main/services/workbench-door.ts:
+   * the words must be in a sentence the voice pipeline itself heard in the last 15 seconds, once).
+   * THE JARVIS WINDOW ALONE (WORKBENCH_METHODS: `registerIpc` checks the sender), and only while its
+   * globe is inside; in neither AGENT_METHODS nor REMOTE_METHODS. A refusal is words he can read.
+   */
+  'hologram:deed': (deed: WorkbenchDeed, by: DeedBy) => DeedResult;
+  /**
+   * The wrist (2026-11-30, wave 3; packages/shared/workbench-ticks.ts): the Workbench saying one of
+   * its own hand's events happened, so the watch may tick. One of six words (`WINDOW_TICK_KINDS`);
+   * anything else is refused. Answers whether a haptic went to the gesture daemon, and says nothing
+   * about a hand. THE JARVIS WINDOW ALONE (WORKBENCH_METHODS), rate-limited in main, and main sends
+   * nothing unless the Workbench has the hands and a watch is streaming.
+   */
+  'hologram:tick': (kind: WindowTickKind) => boolean;
   /** Microphone levels while LISTENING, thirty a second, for the globe. CAPTURE WINDOW ONLY. */
   'voice:levels': (levels: AudioLevels) => { ok: boolean };
   /**
@@ -1151,6 +1174,9 @@ export const CHANNELS = [
   'hologram:setDesk',
   'hologram:setSize',
   'hologram:setWorkbench',
+  // 2026-11-30, wave 3: what the Workbench may ask main to do, and its wrist. The JARVIS window alone.
+  'hologram:deed',
+  'hologram:tick',
   'hologram:setSessionFilter',
   'confirm:answer',
   'converse:ask',
@@ -1558,6 +1584,9 @@ export const HOLOGRAM_ALLOWED = [
   'hologram:setSize',
   // 2026-11-30: the Workbench layout (docs/14). Fills a display with this window, or puts it back.
   'hologram:setWorkbench',
+  // 2026-11-30, wave 3: a deed from inside the globe, and a tick for the wrist (WORKBENCH_METHODS, below).
+  'hologram:deed',
+  'hologram:tick',
   // 2026-09-27: the session picker under the caption.
   'hologram:setSessionFilter',
   'converse:ask',
@@ -1665,6 +1694,133 @@ const GESTURE_OS_METHOD_SET: ReadonlySet<string> = new Set(GESTURE_OS_METHODS);
 
 export function isGestureOsMethod(value: string): boolean {
   return GESTURE_OS_METHOD_SET.has(value);
+}
+
+/**
+ * THE WORKBENCH'S CHANNELS (docs/14; docs/07 § The Workbench). Everything the JARVIS window may ASK
+ * main for on the Workbench's behalf, and all of it: the layout, a deed, a tick for the wrist.
+ *
+ * A denial as well as a grant, like GESTURE_OS_METHODS but narrower: THE JARVIS WINDOW ALONE.
+ * `registerIpc` checks the sender (`isHologramSender`), so the board, the console, a face, chat,
+ * vision, voice or confirmation window cannot call one though it carries the same bridge; and none
+ * is in AGENT_METHODS or REMOTE_METHODS, so `callAsAgent` and `callAsRemote` refuse them. (Until
+ * 2026-11-30 `hologram:setWorkbench` was accepted from the board window too. Nothing there called
+ * it: a sentence goes inside through `hologram:control`.)
+ *
+ * What main SENDS for the Workbench is WORKBENCH_EVENTS, below: events, to that window's
+ * webContents alone, that nothing can ask for.
+ */
+export const WORKBENCH_METHODS = ['hologram:setWorkbench', 'hologram:deed', 'hologram:tick'] as const satisfies readonly Channel[];
+
+const WORKBENCH_METHOD_SET: ReadonlySet<string> = new Set(WORKBENCH_METHODS);
+
+export function isWorkbenchMethod(value: string): boolean {
+  return WORKBENCH_METHOD_SET.has(value);
+}
+
+/**
+ * THE CONSOLE'S CHANNELS, BY WHICH WINDOW MAY CALL EACH (docs/12; docs/07 § The console).
+ *
+ * Review 4, F8 (2026-11-30). Every SkynetOS window carries the same bridge, and until this the
+ * console's channels were held to no window: a page in the board window, or in a face window, could
+ * call `console:write` (raw keys, Enter included) or `console:send` and type into any embedded
+ * session, its permission prompt among them. The Workbench's channels were held to the JARVIS window
+ * by sender; the console's were held to nobody but three (`openUrl`, `voice`, `showBoard`).
+ *
+ * A denial as well as a grant, like WORKBENCH_METHODS, and TOTAL: every `console:*` channel has a row
+ * (`satisfies Record<ConsoleChannel, …>`: one without a row does not compile, and
+ * test/review4-senders.test.ts walks the table against the real `registerIpc`). `registerIpc` asks
+ * `consoleCallRefusal` with who the sender IS, by the `webContents` main itself holds:
+ *
+ *   console   the console window. Its job is all of this but the sentence channel.
+ *   board     the board window. It keeps what its pages call today: the roster the grammar is read
+ *             against (and the other reads), and `console:voice`, a sentence it resolved.
+ *   other     any other window with the bridge that main has no narrower rule for (a face window).
+ *             It may read, as it could, and nothing else.
+ *
+ * The JARVIS window is not here because it is refused every one of these before this rule is asked
+ * (HOLOGRAM_ALLOWED names no console channel), and so are the vision, voice and confirmation windows
+ * by their own lists. There is no popout window: a popout session is a Windows Terminal, another
+ * program with no bridge. A paired device does not come through `registerIpc` at all: it has the
+ * console channels on REMOTE_METHODS, by William's choice of full control (docs/07), and an agent's
+ * door (AGENT_METHODS) has none.
+ *
+ * WHAT THIS DOES NOT DO, said plainly: it does not tell his typed words from a page's invented ones.
+ * `voice:typed` (the board's and the JARVIS window's) still becomes a sentence, and a sentence that
+ * says "tell <agent> to ..." still reaches that agent through `console:voice`. What stands between
+ * such a line and an agent's permission prompt is the screen check where the typing is done
+ * (services/agent-pty.ts), not this table.
+ */
+export type ConsoleChannel = Extract<Channel, `console:${string}`>;
+
+/** A window as main knows it, by the `webContents` it holds itself. Never by anything a page says. */
+export type ConsoleCaller = 'console' | 'board' | 'other';
+
+export interface ConsoleRule {
+  /** The windows that may call it. */
+  windows: readonly ConsoleCaller[];
+  /** What it does, for the refusal: it follows "IT ". */
+  does: string;
+}
+
+/** Answers a question and changes nothing: any SkynetOS window main has not narrowed further. */
+const READS: readonly ConsoleCaller[] = ['console', 'board', 'other'];
+/** The console window's own. */
+const CONSOLE_ONLY: readonly ConsoleCaller[] = ['console'];
+
+export const CONSOLE_CALLERS = {
+  'console:roster': { windows: READS, does: 'reads which agents there are' },
+  'console:status': { windows: READS, does: 'reads what each embedded session is doing' },
+  'console:buffer': { windows: READS, does: "reads a session's recent terminal output" },
+  'console:env': { windows: READS, does: 'reads whether SkynetOS is elevated and whether gh is there' },
+  'console:prefs': { windows: READS, does: "reads the main agent, each agent's choices and the group chats" },
+  'console:feed': { windows: READS, does: "reads a session's conversation as the hooks told it" },
+  'console:ci': { windows: READS, does: "reads an agent's pull requests and workflow runs" },
+  'console:groupFeed': { windows: READS, does: "reads a group chat's posts" },
+  'console:candidates': { windows: READS, does: 'reads the folders that have no agent yet' },
+  'console:loadout': { windows: READS, does: 'reads the kit as one agent sees it' },
+  'console:browse': { windows: READS, does: 'reads one level of the folder picker' },
+  'console:requests': { windows: READS, does: 'reads what agents have asked for' },
+
+  // Types into, answers, starts, restarts or reconfigures a session.
+  'console:start': { windows: CONSOLE_ONLY, does: 'starts an agent, or hands a running one a task typed with its Enter' },
+  'console:write': { windows: CONSOLE_ONLY, does: "sends keys into an agent's terminal, and Enter at a prompt answers it" },
+  'console:send': { windows: CONSOLE_ONLY, does: 'types a line into an agent and presses Enter' },
+  'console:choose': { windows: CONSOLE_ONLY, does: 'sets a model, an effort or a kit switch, and types /model or /effort into a running agent' },
+  'console:restart': { windows: CONSOLE_ONLY, does: "ends an agent's session and starts it again" },
+  'console:setFolders': { windows: CONSOLE_ONLY, does: 'changes where an agent works and the folders it may use' },
+  'console:answerRequest': { windows: CONSOLE_ONLY, does: 'grants or declines what an agent asked for' },
+  'console:groupPost': { windows: CONSOLE_ONLY, does: 'types a message into every member of a group, starting those not running' },
+
+  // The console's own housekeeping.
+  'console:resize': { windows: CONSOLE_ONLY, does: "sets the size of a session's terminal" },
+  'console:seen': { windows: CONSOLE_ONLY, does: "marks a tab's DONE or NEEDS YOU as read" },
+  'console:setMain': { windows: CONSOLE_ONLY, does: 'chooses which agent is the main one' },
+  'console:upload': { windows: CONSOLE_ONLY, does: 'keeps a piece of a file attached to a prompt' },
+  'console:groupSave': { windows: CONSOLE_ONLY, does: 'makes or edits a group chat' },
+  'console:groupRemove': { windows: CONSOLE_ONLY, does: 'takes a group chat off the console' },
+  'console:addAgent': { windows: CONSOLE_ONLY, does: 'puts a new agent node on the root board' },
+
+  // The desk's alone (neither is on REMOTE_METHODS).
+  'console:showBoard': { windows: CONSOLE_ONLY, does: 'shows the board window' },
+  'console:openUrl': { windows: CONSOLE_ONLY, does: "opens a github.com page in this PC's browser" },
+
+  // A sentence, resolved by the one window that reads sentences.
+  'console:voice': { windows: ['board'], does: 'carries out a sentence about an agent: show, status, start, stop, tell' }
+} as const satisfies Record<ConsoleChannel, ConsoleRule>;
+
+/**
+ * Why this window may not call this console channel, in words; null when it may, and for a channel
+ * that is not the console's. A `console:*` channel with no row (it cannot compile, but a page can
+ * ask for any name) is refused to every window: undecided is never let through.
+ */
+export function consoleCallRefusal(channel: string, from: ConsoleCaller): string | null {
+  if (!channel.startsWith('console:')) return null;
+  const rule = (CONSOLE_CALLERS as Record<string, ConsoleRule | undefined>)[channel];
+  if (!rule || !Object.prototype.hasOwnProperty.call(CONSOLE_CALLERS, channel)) return `"${channel}" IS A CONSOLE CHANNEL NOBODY HAS DECIDED WHO MAY CALL — NOT DONE`;
+  if (rule.windows.includes(from)) return null;
+  const who = rule.windows.length === 1 && rule.windows[0] === 'board' ? 'THE BOARD WINDOW' : rule.windows.includes('board') ? 'THE CONSOLE WINDOW OR THE BOARD WINDOW' : 'THE CONSOLE WINDOW';
+  return `"${channel}" MAY ONLY BE CALLED BY ${who} — IT ${rule.does.toUpperCase()}. NOT DONE`;
 }
 
 /**
@@ -1785,11 +1941,32 @@ export interface SkynetEvents {
    * An event, not a channel: no window, agent or phone can ask for it. Hologram only.
    */
   'workbench:world': WorldSnapshot;
+  /**
+   * "Since you left" (packages/shared/workbench-since.ts): what changed while he was not inside the
+   * Workbench, built by main from sessions' transcripts and the disk (src/main/services/
+   * workbench-since.ts) and sent to the JARVIS window ALONE each time its globe goes inside. Names,
+   * who, when and how many: never content. An event, not a channel: nothing can ask for it. Hologram only.
+   */
+  'workbench:since': SinceReport;
+  /**
+   * Which agent is where, and which one is WAITING (packages/shared/workbench-agents.ts), built by
+   * main (src/main/services/workbench-agents.ts) and sent to the JARVIS window ALONE while its globe
+   * is inside: at once on entering, then on change, at most four a second. It shows a wait and
+   * never answers one. An event, not a channel: nothing can ask for it. Hologram only.
+   */
+  'workbench:agents': AgentsReport;
 }
 
 export type EventName = keyof SkynetEvents;
 
-export const EVENTS = ['sessions:changed', 'services:changed', 'files:changed', 'mail:dispatched', 'monitor:open', 'schedule:calendar', 'away:state', 'away:log', 'avatar:changed', 'avatar:mood', 'avatar:nodeMood', 'gesture:event', 'gesture:state', 'voice:state', 'voice:wake', 'voice:heard', 'voice:listen', 'voice:record', 'speech:state', 'desktop:state', 'update:state', 'speech:levels', 'voice:levels', 'hologram:scene', 'hologram:control', 'dictate:state', 'desktop:recordState', 'window:changed', 'turn:state', 'console:status', 'console:data', 'console:focus', 'console:feed', 'console:group', 'console:prefs', 'console:requests', 'gestureOs:state', 'workbench:hands', 'workbench:world'] as const satisfies readonly EventName[];
+export const EVENTS = ['sessions:changed', 'services:changed', 'files:changed', 'mail:dispatched', 'monitor:open', 'schedule:calendar', 'away:state', 'away:log', 'avatar:changed', 'avatar:mood', 'avatar:nodeMood', 'gesture:event', 'gesture:state', 'voice:state', 'voice:wake', 'voice:heard', 'voice:listen', 'voice:record', 'speech:state', 'desktop:state', 'update:state', 'speech:levels', 'voice:levels', 'hologram:scene', 'hologram:control', 'dictate:state', 'desktop:recordState', 'window:changed', 'turn:state', 'console:status', 'console:data', 'console:focus', 'console:feed', 'console:group', 'console:prefs', 'console:requests', 'gestureOs:state', 'workbench:hands', 'workbench:world', 'workbench:since', 'workbench:agents'] as const satisfies readonly EventName[];
+
+/**
+ * THE WORKBENCH'S EVENTS, all of them: hands, the map, what changed, the agents. Each is sent by
+ * main to the JARVIS window's own webContents and to nothing else (never the board, never the
+ * console, never a remote device), and only while that window's globe is inside.
+ */
+export const WORKBENCH_EVENTS = ['workbench:hands', 'workbench:world', 'workbench:since', 'workbench:agents'] as const satisfies readonly EventName[];
 
 /** The shape contextBridge exposes on window.skynet. */
 export type SkynetBridge = {

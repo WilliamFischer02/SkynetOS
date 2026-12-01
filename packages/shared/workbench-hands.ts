@@ -47,6 +47,19 @@ import type { WorkbenchAction } from './workbench-control.js';
  * into what he sees. One object, refilled; nothing here allocates per sample but the filter's two
  * small results.
  *
+ * THE REACH (2026-11-30; workbench-reach.ts). The mapping's defaults below are phase 1's: a box with a
+ * middle, and a ray that begins where the hand is in that box. `reachHands(profile)` replaces them
+ * with a reach fitted to a hand whose ELBOW RESTS at the lap or the hip: the ray begins where the
+ * hand is in its OWN patch (`start: 'home'`: the first offer of a sitting is the patch's rest place),
+ * the patch is a forearm's arc (more travel side to side than up and down), and before any
+ * calibration the region a hand may be offered in is the camera's own cone (`view`), not a box round
+ * the lens's axis. Nothing in that path knows how high the hand is held.
+ *
+ * THE FRAME's measurements are made here too, for every sample, whichever mapping is on: where the
+ * hand is in the region it works in (`reachX`, `reachY`, `reachZ`), how near it is to leaving it with
+ * its own speed counted (`edge`: the warning comes BEFORE the wall), how far through the offer it is,
+ * and, when a hand is seen and not followed, WHY, as one of a closed set (`HandsWhy`).
+ *
  * House style, as gesture-os.ts: pure, owning no clock, every decision made from the timestamps it
  * is given. Every number marked *start* is an opening value. NOT YET SEEN ON A REAL HAND: `point2`
  * and `pinch2` as William makes them. The recordings that exist are of the old vocabulary and of
@@ -211,6 +224,39 @@ export interface WorkbenchHandsConfig {
   zoomFacingExitDeg: number;
   /** *start*. The palms move this far apart or together before the sphere answers. */
   zoomDeadbandM: number;
+  /**
+   * THE REACH (workbench-reach.ts `reachHands`). Where the ray appears when a hand is offered. `box`:
+   * where the hand is in its box (phase 1: a box has a middle, and a hand held below it starts low).
+   * `home`: where the hand is in ITS OWN patch. The first offer of a sitting is the patch's rest place
+   * (or `home`, in the desk frame, when a survey measured it); that place sits at `homeAt` on the
+   * canvas, and a hand offered beyond the patch brings the patch with it, just far enough.
+   */
+  start: 'box' | 'home';
+  homeAt: readonly [number, number];
+  /** The surveyed rest place: the palm's x and y, metres, desk frame. Null: learnt. */
+  home: readonly [number, number] | null;
+  /** No hand has had the ray for this long: the learnt rest place is forgotten, and the next offer is a new sitting. */
+  homeForgetMs: number;
+  /**
+   * In the CAMERA's frame, the region a hand may be offered in as the camera's own cone (the tangents
+   * of how far from its axis the palm may be: to either side, above, below) and the range it sees
+   * well, metres. Null: `cameraBox`, a box round the lens's axis.
+   */
+  view: { side: number; up: number; down: number; near: number; far: number } | null;
+  /** Palm travel from the middle of the canvas to its edge while TURNING the globe, metres: x then y. Null: `reach`. */
+  turnReach: readonly [number, number] | null;
+  /**
+   * THE FRAME. The warning begins when the hand, carried on for `warnLeadMs` at its own speed, is this
+   * share of the way from the region's middle to a wall; it is full AT the wall, which is
+   * `boxExitMarginM` before the hand is let go of.
+   */
+  warnFrom: number;
+  warnLeadMs: number;
+  /** A hand that had the ray and vanished is said to be LOST for this long. */
+  lostSayMs: number;
+  /** *start*. The ray's wander on a still hand, NDC (RMS), before any has been measured; and the palm speed (m/s) under which it is measured. */
+  jitterStart: number;
+  jitterStillSpeed: number;
 }
 
 export const WB_HANDS: WorkbenchHandsConfig = Object.freeze({
@@ -256,8 +302,52 @@ export const WB_HANDS: WorkbenchHandsConfig = Object.freeze({
   zoomStillSpeed: 0.1,
   zoomFacingDeg: 50,
   zoomFacingExitDeg: 70,
-  zoomDeadbandM: 0.03
+  zoomDeadbandM: 0.03,
+  start: 'box',
+  homeAt: [0, 0] as const,
+  home: null,
+  homeForgetMs: 120_000,
+  view: null,
+  turnReach: null,
+  warnFrom: 0.7,
+  warnLeadMs: 200,
+  lostSayMs: 1500,
+  // docs/14: the ray on a still recorded hand wandered 2.3 px of 1080.
+  jitterStart: 0.0045,
+  jitterStillSpeed: 0.01
 });
+
+/**
+ * Why a hand is not being followed, in a word: one of these, always (docs/14-WORKBENCH-IDEAS § 21).
+ *
+ *   none         it is followed, or nobody is there, or it is being offered and the dwell is running
+ *   not-offered  seen, and not an open hand: slack, a fist, fingers on their way somewhere
+ *   turned-away  open, and the palm is not toward the screen
+ *   too-far      beyond the range the camera sees a hand well
+ *   too-near     nearer the lens than a hand can be read
+ *   outside      past the side, the top or the bottom of the region it works in
+ *   too-fast     offered, and still rushing past
+ *   lost         it HAD the ray and is no longer seen at all
+ */
+export type HandsWhy = 'none' | 'not-offered' | 'turned-away' | 'too-far' | 'too-near' | 'outside' | 'too-fast' | 'lost';
+
+/** In this order everywhere a number stands for one (`HandsFeel.whyCode`, the animation engine, the frame's lettering). */
+export const HANDS_WHY: readonly HandsWhy[] = ['none', 'not-offered', 'turned-away', 'too-far', 'too-near', 'outside', 'too-fast', 'lost'];
+
+/** The word the frame writes for each. Letters and spaces only: the frame draws them in strokes. */
+export const WHY_WORDS: Record<HandsWhy, string> = {
+  none: '',
+  'not-offered': 'NOT OFFERED',
+  'turned-away': 'TURNED AWAY',
+  'too-far': 'TOO FAR',
+  'too-near': 'TOO NEAR',
+  outside: 'OUT OF REACH',
+  'too-fast': 'TOO FAST',
+  lost: 'LOST'
+};
+
+/** The walls of the region a hand works in, as `HandsFeel.edgeSide` numbers them: 0 is none. Near and far are from the lens. */
+export const REACH_SIDES = Object.freeze({ none: 0, left: 1, right: 2, low: 3, high: 4, near: 5, far: 6 });
 
 /**
  * Where the mapping is.
@@ -321,6 +411,24 @@ export interface HandsFeel {
   otherSide: HandSide;
   otherTrust: number;
   otherFingers: Float64Array;
+  /**
+   * THE FRAME (2026-11-30). Where the hand is in the region it works in, each axis -1..1 at that
+   * region's walls: x to his right, y up, z away from the lens. 0, 0, 0 with nobody there.
+   */
+  reachX: number;
+  reachY: number;
+  reachZ: number;
+  /** 0..1: how near the hand is to leaving that region, its travel of the next `warnLeadMs` counted. 0 well inside, 1 at the wall or past it. */
+  edge: number;
+  /** Which wall (`REACH_SIDES`); 0 while `edge` is 0. */
+  edgeSide: number;
+  /** The offer: 0 not offered, rising over `engageDwellMs`, 1 from the moment the hand has the ray. */
+  offer: number;
+  /** Why a hand that is seen is not followed, and the same as its place in `HANDS_WHY`. */
+  why: HandsWhy;
+  whyCode: number;
+  /** The ray's own wander on this hand while it is still, NDC (RMS): measured, and `jitterStart` until it has been. */
+  jitter: number;
 }
 
 const cosDeg = (d: number): number => Math.cos((d * Math.PI) / 180);
@@ -343,6 +451,8 @@ export function palmsFacing(a: { palm: HandVec; normal: HandVec }, b: { palm: Ha
 
 /** How many aims are remembered for the rewind: 300 ms at 60 a second, and room. */
 const RING = 32;
+/** A ray never begins nearer the canvas's edge than this (NDC): `boxNdc` clamps to the same. */
+const BEGIN_MAX = 0.85;
 
 /** One tracked hand's memory, for the helper's speed. */
 interface Track { id: number; x: number; y: number; z: number; t: number; speed: number }
@@ -355,7 +465,8 @@ export class WorkbenchHands {
   readonly feel: HandsFeel = {
     t: 0, phase: 'idle', state: 'none', side: 'unknown', x: 0, y: 0, vx: 0, vy: 0, speed: 0, closing: 0, trust: 0, unsure: false, pose: 'other',
     fingers: new Float64Array(5), dwell: 0, hold: 0, dragging: false, dragX: 0, dragY: 0, zoom: 0, tap: 0,
-    other: false, otherX: 0, otherY: 0, otherSide: 'unknown', otherTrust: 0, otherFingers: new Float64Array([1, 1, 1, 1, 1])
+    other: false, otherX: 0, otherY: 0, otherSide: 'unknown', otherTrust: 0, otherFingers: new Float64Array([1, 1, 1, 1, 1]),
+    reachX: 0, reachY: 0, reachZ: 0, edge: 0, edgeSide: 0, offer: 0, why: 'none', whyCode: 0, jitter: 0
   };
 
   private mode: HandsPhase = 'idle';
@@ -442,9 +553,32 @@ export class WorkbenchHands {
   private stillSince = -1;
   private readonly helperTrack: Track = { id: -1, x: 0, y: 0, z: 0, t: 0, speed: 0 };
 
+  // ── the reach: the patch's rest place (the viewer's frame, metres), and where a ray would begin ──
+  private haveHome = false;
+  private homeX = 0;
+  private homeY = 0;
+  private homeFrame: FrameSpace = 'desk';
+  /** The last moment a hand had the ray. */
+  private rayAt = Number.NEGATIVE_INFINITY;
+  private beginX = 0;
+  private beginY = 0;
+  // ── the frame: the palm's velocity (the viewer's frame, m/s), why it is not followed, and when one was lost ──
+  private velMX = 0;
+  private velMY = 0;
+  private velMZ = 0;
+  private why: HandsWhy = 'none';
+  private lostAt = Number.NEGATIVE_INFINITY;
+  // ── the ray's own wander, measured while the hand is still ──
+  private haveRest = false;
+  private restX = 0;
+  private restY = 0;
+  private jitterVar = 0;
+
   constructor(config: Partial<WorkbenchHandsConfig> = {}) {
     this.config = { ...WB_HANDS, ...config };
     this.euro = oneEuro2D(this.config.filter);
+    this.jitterVar = this.config.jitterStart * this.config.jitterStart;
+    this.feel.jitter = this.config.jitterStart;
   }
 
   get phase(): HandsPhase { return this.mode; }
@@ -485,19 +619,28 @@ export class WorkbenchHands {
     }
     if (!first) {
       // Nobody: coast while depth still sees a hand, then let go.
-      if (this.hand !== -1 && t - this.seenAt >= (sample.presence ? c.lostMs : c.goneMs)) this.drop(t);
+      if (this.hand !== -1 && t - this.seenAt >= (sample.presence ? c.lostMs : c.goneMs)) {
+        // A hand that HAD the ray and is no longer seen at all: that is said, for a moment.
+        if (this.engaged()) this.lostAt = t;
+        this.drop(t);
+      }
       this.feel.other = false;
+      this.why = this.mode === 'idle' && t - this.lostAt < c.lostSayMs ? 'lost' : 'none';
       this.fill(t, null);
       return out;
     }
+    this.lostAt = Number.NEGATIVE_INFINITY;
+    this.why = 'none';
     const fresh = this.hand === -1;
     this.hand = first.id;
     this.seenAt = t;
     this.lastPalm[0] = first.palm[0]; this.lastPalm[1] = first.palm[1]; this.lastPalm[2] = first.palm[2];
     if (fresh) this.dt = 0;
     this.measure(first, sample.frame, t, this.dt);
-    this.sawX = this.boxNdc(first, sample.frame, 0);
-    this.sawY = this.boxNdc(first, sample.frame, 1);
+    this.region(sample.frame);
+    this.begin(first, sample.frame, false);
+    this.sawX = this.beginX;
+    this.sawY = this.beginY;
     if (fresh && this.mode === 'idle') this.mode = 'seen';
 
     const second = sample.hands[1] && sample.hands[1].conf >= c.minConf ? sample.hands[1] : undefined;
@@ -549,6 +692,8 @@ export class WorkbenchHands {
       const placed = inside && toward >= cosDeg(c.engageDeg) && this.speed <= c.engageMaxSpeed;
       const offered = placed && pose === 'open';
       if (!offered) {
+        // Why not, in a word: where it is first, then its shape, then which way it faces, then its hurry.
+        this.why = !inside ? this.whyOutside() : pose !== 'open' ? (placed && pose === 'relaxed' && this.offeredSince >= 0 ? 'none' : 'not-offered') : toward < cosDeg(c.engageDeg) ? 'turned-away' : 'too-fast';
         // `relaxed` for a frame or two, the hand otherwise as offered, is the classifier's edge and not a withdrawal.
         if (placed && pose === 'relaxed' && this.offeredSince >= 0) {
           if (this.offerGapAt < 0) this.offerGapAt = t;
@@ -564,7 +709,8 @@ export class WorkbenchHands {
       this.engage(first, sample.frame);
     }
 
-    if (!inside) { this.letGo(t); this.fill(t, first); return out; }
+    if (!inside) { this.why = this.whyOutside(); this.letGo(t); this.fill(t, first); return out; }
+    this.rayAt = t;
 
     // Slack, or turned away, for long enough: lifting the mouse.
     const slack = pose === 'relaxed' || pose === 'other' || (pose === 'open' && toward < cosDeg(c.awayDeg));
@@ -668,8 +814,9 @@ export class WorkbenchHands {
 
       case 'dragging': {
         // While turning the globe the hand may run past the canvas's edge: the turn goes on.
-        const x = clamp(this.grabX + (this.palmX - this.grabPalmX) / c.reach[0], -2, 2);
-        const y = clamp(this.grabY + (this.palmY - this.grabPalmY) / c.reach[1], -2, 2);
+        const turn = c.turnReach ?? c.reach;
+        const x = clamp(this.grabX + (this.palmX - this.grabPalmX) / turn[0], -2, 2);
+        const y = clamp(this.grabY + (this.palmY - this.grabPalmY) / turn[1], -2, 2);
         if (this.dt > 0) {
           const a = ema(this.dt, 50);
           this.velX += a * (((x - this.dragLastX) * 1000) / this.dt - this.velX);
@@ -730,6 +877,12 @@ export class WorkbenchHands {
   private inBox(h: WorkbenchHand, frame: FrameSpace, engaged: boolean): boolean {
     const c = this.config;
     const m = engaged ? c.boxExitMarginM : 0;
+    if (frame === 'camera' && c.view) {
+      // The camera's own cone and range, wherever in it the hand is. His up is the camera's -y.
+      const z = h.palm[2];
+      if (!(z >= c.view.near - m && z <= c.view.far + m)) return false;
+      return Math.abs(h.palm[0]) <= c.view.side * z + m && -h.palm[1] <= c.view.up * z + m && h.palm[1] <= c.view.down * z + m;
+    }
     if (frame === 'camera') {
       return Math.abs(h.palm[0] - c.cameraBoxCentre[0]) <= c.cameraBox[0] + m && Math.abs(h.palm[1] - c.cameraBoxCentre[1]) <= c.cameraBox[1] + m && Math.abs(h.palm[2] - c.cameraBoxCentre[2]) <= c.cameraBox[2] + m;
     }
@@ -755,9 +908,14 @@ export class WorkbenchHands {
     this.palmZ = this.havePalm && dt > 0 ? pz + ema(dt, 60) * (h.palm[2] - pz) : h.palm[2];
     if (this.havePalm && dt > 0) {
       const now = (len3(this.palmX - px, this.palmY - py, this.palmZ - pz) * 1000) / dt;
-      this.speed += ema(dt, 50) * (now - this.speed);
+      const a = ema(dt, 50);
+      this.speed += a * (now - this.speed);
+      this.velMX += a * (((this.palmX - px) * 1000) / dt - this.velMX);
+      this.velMY += a * (((this.palmY - py) * 1000) / dt - this.velMY);
+      this.velMZ += a * (((this.palmZ - pz) * 1000) / dt - this.velMZ);
     } else {
       this.speed = 0;
+      this.velMX = 0; this.velMY = 0; this.velMZ = 0;
     }
     this.havePalm = true;
 
@@ -816,9 +974,11 @@ export class WorkbenchHands {
     this.slackSince = -1;
     this.fistArmed = true;
     this.leanX0 = this.leanX; this.leanY0 = this.leanY;
-    this.startX = this.boxNdc(h, frame, 0);
-    this.startY = this.boxNdc(h, frame, 1);
+    this.begin(h, frame, true);
+    this.startX = this.beginX;
+    this.startY = this.beginY;
     this.anchorX = this.palmX; this.anchorY = this.palmY;
+    this.haveRest = false;
     this.aimX = this.startX; this.aimY = this.startY;
     this.velX = 0; this.velY = 0;
     this.frozen = false;
@@ -851,6 +1011,89 @@ export class WorkbenchHands {
     }
     this.aimX = x; this.aimY = y;
     this.remember();
+    // The ray's own wander: how far it strays from where it has been resting, measured only while the hand is still.
+    if (this.haveRest && dt > 0 && this.speed <= c.jitterStillSpeed) {
+      const a = ema(dt, 400);
+      this.restX += a * (x - this.restX); this.restY += a * (y - this.restY);
+      const dx = x - this.restX, dy = y - this.restY;
+      const v = this.jitterVar + ema(dt, 1500) * (dx * dx + dy * dy - this.jitterVar);
+      // A slow drift is not a tremor: what is believed stays within a few times of where it began.
+      const lo = c.jitterStart * c.jitterStart * 0.25, hi = c.jitterStart * c.jitterStart * 9;
+      this.jitterVar = v < lo ? lo : v > hi ? hi : v;
+    } else {
+      this.restX = x; this.restY = y; this.haveRest = true;
+    }
+  }
+
+  /**
+   * Where a hand at the palm's place now has, or would have, its ray: into `beginX`, `beginY`, NDC.
+   * `box`: its place in the box. `home`: its place in its own patch; and with `learn` (the hand is
+   * being engaged) this offer may place the patch, or bring it along.
+   */
+  private begin(h: WorkbenchHand, frame: FrameSpace, learn: boolean): void {
+    const c = this.config;
+    if (c.start !== 'home') {
+      this.beginX = this.boxNdc(h, frame, 0);
+      this.beginY = this.boxNdc(h, frame, 1);
+      return;
+    }
+    // Another frame of reference, or nobody has pointed for a long while: a new sitting.
+    const known = this.haveHome && this.homeFrame === frame && this.lastT - this.rayAt <= c.homeForgetMs;
+    let hx = this.homeX, hy = this.homeY;
+    if (!known) {
+      // The survey's place, where there is one and the frame is the one it was measured in; else here.
+      if (c.home && frame === 'desk') { hx = c.home[0]; hy = c.home[1]; } else { hx = this.palmX; hy = this.palmY; }
+    }
+    let x = c.homeAt[0] + (this.palmX - hx) / c.reach[0];
+    let y = c.homeAt[1] + (this.palmY - hy) / c.reach[1];
+    // Offered beyond the patch: the patch comes with the hand, just far enough. Nothing is stored past the edge.
+    if (x > BEGIN_MAX) { hx += (x - BEGIN_MAX) * c.reach[0]; x = BEGIN_MAX; } else if (x < -BEGIN_MAX) { hx += (x + BEGIN_MAX) * c.reach[0]; x = -BEGIN_MAX; }
+    if (y > BEGIN_MAX) { hy += (y - BEGIN_MAX) * c.reach[1]; y = BEGIN_MAX; } else if (y < -BEGIN_MAX) { hy += (y + BEGIN_MAX) * c.reach[1]; y = -BEGIN_MAX; }
+    if (learn) { this.homeX = hx; this.homeY = hy; this.haveHome = true; this.homeFrame = frame; this.rayAt = this.lastT; }
+    this.beginX = x; this.beginY = y;
+  }
+
+  /**
+   * THE FRAME's measurements, for this sample: where the palm is in the region a hand works in (each
+   * axis -1..1 at its walls), and how near it is to leaving it. The warning is measured where the hand
+   * WILL be, `warnLeadMs` on at its own speed, and never less than where it is: it rises before the
+   * wall, sooner the faster the hand is going there.
+   */
+  private region(frame: FrameSpace): void {
+    const c = this.config, f = this.feel;
+    const lead = c.warnLeadMs / 1000;
+    let most = 0, side = 0;
+    for (let pass = 0; pass < 2; pass++) {
+      const x = this.palmX + (pass ? this.velMX * lead : 0), y = this.palmY + (pass ? this.velMY * lead : 0), z = this.palmZ + (pass ? this.velMZ * lead : 0);
+      let u: number, v: number, w: number;
+      if (frame !== 'camera') {
+        u = x / c.deskBox[0]; v = y / c.deskBox[1]; w = z / c.deskBox[2];
+      } else if (c.view) {
+        // The cone: how far off the lens's axis, over how far the cone lets it be at that depth.
+        const zz = z > 0.05 ? z : 0.05;
+        const up = y / zz;
+        u = x / zz / c.view.side; v = up >= 0 ? up / c.view.up : up / c.view.down;
+        w = (z - (c.view.near + c.view.far) / 2) / ((c.view.far - c.view.near) / 2);
+      } else {
+        // The palm is kept in his own frame: the camera's x and y, turned round.
+        u = (x + c.cameraBoxCentre[0]) / c.cameraBox[0]; v = (y + c.cameraBoxCentre[1]) / c.cameraBox[1]; w = (z - c.cameraBoxCentre[2]) / c.cameraBox[2];
+      }
+      if (pass === 0) { f.reachX = clamp(u, -1.25, 1.25); f.reachY = clamp(v, -1.25, 1.25); f.reachZ = clamp(w, -1.25, 1.25); }
+      const au = Math.abs(u), av = Math.abs(v), aw = Math.abs(w);
+      if (au > most) { most = au; side = u < 0 ? REACH_SIDES.left : REACH_SIDES.right; }
+      if (av > most) { most = av; side = v < 0 ? REACH_SIDES.low : REACH_SIDES.high; }
+      if (aw > most) { most = aw; side = w < 0 ? REACH_SIDES.near : REACH_SIDES.far; }
+    }
+    f.edge = clamp((most - c.warnFrom) / (1 - c.warnFrom), 0, 1);
+    f.edgeSide = f.edge > 0 ? side : 0;
+  }
+
+  /** The hand is outside the region it works in: which way, as a reason. */
+  private whyOutside(): HandsWhy {
+    const f = this.feel;
+    const az = Math.abs(f.reachZ);
+    if (az >= Math.abs(f.reachX) && az >= Math.abs(f.reachY)) return f.reachZ > 0 ? 'too-far' : 'too-near';
+    return 'outside';
   }
 
   private remember(): void {
@@ -932,6 +1175,8 @@ export class WorkbenchHands {
     this.havePalm = false;
     this.leanHome = false;
     this.speed = 0;
+    this.velMX = 0; this.velMY = 0; this.velMZ = 0;
+    this.haveRest = false;
     this.trust = 0;
     this.aperture = Number.NaN;
     this.apertureOpen = Number.NaN;
@@ -969,6 +1214,11 @@ export class WorkbenchHands {
     f.t = t;
     f.phase = this.mode;
     f.state = this.mode === 'idle' ? 'none' : this.mode === 'seen' ? 'seen' : 'engaged';
+    f.why = this.mode === 'idle' || this.mode === 'seen' ? this.why : 'none';
+    f.whyCode = HANDS_WHY.indexOf(f.why);
+    f.offer = this.mode === 'idle' ? 0 : this.mode === 'seen' ? (this.offeredSince >= 0 ? clamp((t - this.offeredSince) / c.engageDwellMs, 0, 1) : 0) : 1;
+    f.jitter = Math.sqrt(this.jitterVar);
+    if (this.mode === 'idle') { f.reachX = 0; f.reachY = 0; f.reachZ = 0; f.edge = 0; f.edgeSide = 0; }
     if (!h) {
       // Coasting through a dropped frame: everything holds. Gone: everything is put down.
       if (this.mode === 'idle') { f.vx = 0; f.vy = 0; f.speed = 0; f.closing = 0; f.trust = 0; f.unsure = false; f.dwell = 0; f.hold = 0; f.dragging = false; f.zoom = 0; f.pose = 'other'; }
@@ -998,8 +1248,9 @@ export class WorkbenchHands {
       return;
     }
     if (this.mode === 'dragging') {
-      const x = clamp(this.grabX + (this.palmX - this.grabPalmX) / c.reach[0], -2, 2);
-      const y = clamp(this.grabY + (this.palmY - this.grabPalmY) / c.reach[1], -2, 2);
+      const turn = c.turnReach ?? c.reach;
+      const x = clamp(this.grabX + (this.palmX - this.grabPalmX) / turn[0], -2, 2);
+      const y = clamp(this.grabY + (this.palmY - this.grabPalmY) / turn[1], -2, 2);
       f.dragX = x - this.grabX; f.dragY = y - this.grabY;
       f.x = clamp(x, -1, 1); f.y = clamp(y, -1, 1);
       f.vx = this.velX; f.vy = this.velY;

@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import type { HoloItem } from '../packages/shared/holo-scene.js';
 import { HOLOGRAM_CONTROLS, describeControl, type HologramControl } from '../packages/shared/hologram-control.js';
 import { controlTargets, resolveIntent, sayForControl, type IntentContext } from '../packages/shared/intent.js';
-import { AGENT_METHODS, CHANNELS, EVENTS, HOLOGRAM_ALLOWED, REMOTE_METHODS, VISION_METHODS, VISION_SHARED, VOICE_METHODS } from '../packages/shared/ipc.js';
+import { AGENT_METHODS, CHANNELS, EVENTS, HOLOGRAM_ALLOWED, REMOTE_METHODS, VISION_METHODS, VISION_SHARED, VOICE_METHODS, WORKBENCH_EVENTS, WORKBENCH_METHODS } from '../packages/shared/ipc.js';
 import { angleBetweenDeg, cameraPose, createPose, projectPoint } from '../packages/shared/workbench-camera.js';
 import { WB_CONTROL } from '../packages/shared/workbench-control.js';
 import type { WorkbenchHand } from '../packages/shared/workbench-hands.js';
@@ -430,7 +430,15 @@ describe('a sentence, the palette and a button: a view, and nothing else', () =>
   it('Escape is the stop first and the way out second; the gesture indicator is never taken off the page', () => {
     const app = read('src/renderer/ui/HologramApp.tsx');
     const escape = app.slice(app.indexOf("if (event.key !== 'Escape') return;"));
-    expect(escape).toContain('try { halt(); } finally { comeOut(); }');
+    // RESTATED 2026-11-30 (wave 3): the stop is still first, always. What follows it is the Workbench's own `escape`
+    // (useWorkbench.ts), which closes an open options ring and otherwise IS the way out: `comeOut`, as before.
+    expect(escape).toContain('try { halt(); } finally { benchEscape(); }');
+    expect(app).toContain('escape: benchEscape');
+    const page = read('src/renderer/hologram/useWorkbench.ts');
+    const way = page.slice(page.indexOf('const escape = useCallback('), page.indexOf('const said = useCallback('));
+    expect(way).toMatch(/r\.workbench\.escape\(performance\.now\(\)\)\) return;\s*comeOut\(\);/);
+    // The ring's own keys never take Escape for themselves: it reaches the stop.
+    expect(read('src/renderer/hologram/workbench.ts')).toContain("if (!this.ring.isOpen || e.key === 'Escape') return false;");
     // The indicator's row is mounted whatever the Workbench is doing, and the stylesheet lifts it over the canvas.
     expect(app).toMatch(/<GestureRow compact=\{frame\.nav\.rows === 2\} \/>/);
     expect(app).not.toMatch(/bench\.on \? null : <GestureRow/);
@@ -442,16 +450,26 @@ describe('a sentence, the palette and a button: a view, and nothing else', () =>
   });
 });
 
-describe('the one new channel is the user\'s alone', () => {
-  it('hologram:setWorkbench: the window may call it; an agent, a phone, the capture and vision windows may not', () => {
-    expect(CHANNELS).toContain('hologram:setWorkbench');
-    expect(HOLOGRAM_ALLOWED as readonly string[]).toContain('hologram:setWorkbench');
-    for (const list of [AGENT_METHODS, REMOTE_METHODS, VOICE_METHODS, VISION_METHODS, VISION_SHARED] as readonly (readonly string[])[]) expect(list).not.toContain('hologram:setWorkbench');
-    // One channel still: the page reads the layout back from the status. And since live hands
-    // (2026-11-30), ONE event, pushed to the JARVIS window alone, which nothing can ask for (test/workbench-feed.test.ts).
+describe('the Workbench\'s channels are the JARVIS window\'s alone', () => {
+  /*
+   * REWRITTEN 2026-11-30 (wave 3). This test used to hold "one channel, the layout, and two events".
+   * The truth changed, and is stated whole here and not dodged by a name: what the JARVIS window may
+   * ASK main for on the Workbench's behalf is exactly three channels, named `hologram:*` like its
+   * others; what main SENDS for the Workbench is exactly four events, named `workbench:*`. Who may
+   * call and who is sent to is held in test/workbench-seam.test.ts and test/workbench-feed.test.ts.
+   */
+  it('hologram:setWorkbench, hologram:deed, hologram:tick: that window may call them; an agent, a phone, the capture and vision windows may not', () => {
+    expect([...WORKBENCH_METHODS]).toEqual(['hologram:setWorkbench', 'hologram:deed', 'hologram:tick']);
+    for (const channel of WORKBENCH_METHODS) {
+      expect(CHANNELS).toContain(channel);
+      expect(HOLOGRAM_ALLOWED as readonly string[]).toContain(channel);
+      for (const list of [AGENT_METHODS, REMOTE_METHODS, VOICE_METHODS, VISION_METHODS, VISION_SHARED] as readonly (readonly string[])[]) expect(list, channel).not.toContain(channel);
+    }
+    // No channel is named for the Workbench besides the layout, and none is a `workbench:*`: those are events.
     expect((CHANNELS as readonly string[]).filter((c) => /workbench/i.test(c))).toEqual(['hologram:setWorkbench']);
-    // And the map (`workbench:world`), an event to that window alone as well: still no second channel.
-    expect((EVENTS as readonly string[]).filter((e) => /workbench/i.test(e))).toEqual(['workbench:hands', 'workbench:world']);
+    // Four events, pushed to the JARVIS window alone, which nothing can ask for (test/workbench-feed.test.ts).
+    expect([...WORKBENCH_EVENTS]).toEqual(['workbench:hands', 'workbench:world', 'workbench:since', 'workbench:agents']);
+    expect((EVENTS as readonly string[]).filter((e) => /workbench/i.test(e))).toEqual([...WORKBENCH_EVENTS]);
   });
 
   it('is decided in the armed-hands policy as a view: it asks nothing and grants nothing', () => {

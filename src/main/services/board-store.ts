@@ -1,5 +1,6 @@
 import { isPrinted } from '@shared/types.js';
 import { readFileSync, writeFileSync, existsSync, readdirSync, statSync, mkdirSync, cpSync, rmSync } from 'node:fs';
+import { noteOwnWrite } from './own-writes.js';
 import { join, resolve, relative, isAbsolute, dirname } from 'node:path';
 import { app } from 'electron';
 import Ajv2020, { type ValidateFunction } from 'ajv/dist/2020.js';
@@ -243,6 +244,8 @@ export function snapshot(label: string): string | null {
     const stamp = new Date().toISOString().replace(/[:.]/g, '-');
     const safeLabel = label.replace(/[^a-z0-9]+/gi, '-').replace(/^-|-$/g, '').slice(0, 40) || 'edit';
     const dir = join(snapshotRoot(), `${stamp}-${safeLabel}`);
+    // This program's own write, whole folder (services/own-writes.ts): never his edit, never an agent's.
+    noteOwnWrite(dir);
     mkdirSync(dir, { recursive: true });
     for (const id of listBoards()) {
       const src = resolveBoardFile(id);
@@ -279,7 +282,7 @@ export function pruneSnapshotsAsync(retentionDays: number, batch = 32): Promise<
       for (; index < end; index++) {
         const dir = join(root, entries[index]!);
         try {
-          if (statSync(dir).mtimeMs < cutoff) { rmSync(dir, { recursive: true, force: true }); removed++; }
+          if (statSync(dir).mtimeMs < cutoff) { noteOwnWrite(dir); rmSync(dir, { recursive: true, force: true }); removed++; }
         } catch { /* a snapshot we cannot stat is left alone rather than guessed about */ }
       }
       if (index < entries.length) { setImmediate(step); return; }
@@ -298,7 +301,7 @@ export function pruneSnapshots(retentionDays: number): number {
   for (const entry of readdirSync(root)) {
     const dir = join(root, entry);
     try {
-      if (statSync(dir).mtimeMs < cutoff) { rmSync(dir, { recursive: true, force: true }); removed++; }
+      if (statSync(dir).mtimeMs < cutoff) { noteOwnWrite(dir); rmSync(dir, { recursive: true, force: true }); removed++; }
     } catch { /* a snapshot we cannot stat is left alone rather than guessed about */ }
   }
   if (removed) console.log(`[board] pruned ${removed} snapshot(s) older than ${retentionDays} days`);
@@ -332,6 +335,9 @@ export function writeBoard(board: Board): { ok: true; file: string } | { ok: fal
   if (problems.length) return { ok: false, problems };
   const file = resolveBoardFile(board.id);
   if (!file) return { ok: false, problems: [`ILLEGAL BOARD ID — "${board.id}"`] };
+  // Main writes the board file, whoever asked for the edit: on the Workbench's map it is not "changed
+  // on disk, no agent" (services/own-writes.ts). The command bus says when it was written for an agent.
+  noteOwnWrite(file);
   writeFileSync(file, canonicalBoardJson(board), 'utf8');
   return { ok: true, file };
 }

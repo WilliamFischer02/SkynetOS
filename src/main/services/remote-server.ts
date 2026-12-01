@@ -12,6 +12,7 @@ import {
   rewriteIndexHtml,
   type ServerMessage
 } from '@shared/remote.js';
+import { callIsLocal } from './remote-armed.js';
 import { upgradeToWebSocket, type WsConnection } from './websocket.js';
 import { appendAudit, type DeviceStore, type PairingCodes, type RemoteDevice } from './remote-devices.js';
 
@@ -30,11 +31,30 @@ import { appendAudit, type DeviceStore, type PairingCodes, type RemoteDevice } f
  * allowlist, and every upgrade to a same-origin check, before anything else is read.
  */
 
+/**
+ * Where a connection's calls come from. The server binds 127.0.0.1, so the socket's peer is always
+ * this machine: a browser on it, or the tunnel forwarding for a device elsewhere, which names that
+ * device in `X-Forwarded-For` (src/main/services/remote-armed.ts `callRoute`).
+ */
+export interface RemoteOrigin {
+  /**
+   * True unless main can see, positively, that the call is another machine's: exactly one forwarded
+   * address, in Tailscale's ranges, that is not one of this PC's own (review 4, F13).
+   */
+  local: boolean;
+}
+
 export interface RemoteServerOptions {
   port: number;
   rendererDir: string;
   /** Run one allowlisted call for a device. Throw or reject for an error the client sees. */
-  dispatch: (channel: string, args: unknown[], device: RemoteDevice) => Promise<unknown>;
+  dispatch: (channel: string, args: unknown[], device: RemoteDevice, origin: RemoteOrigin) => Promise<unknown>;
+  /**
+   * The addresses this PC has now (`os.networkInterfaces()`), its tailnet address among them. Left
+   * out, or with no tailnet address in it: main cannot tell this PC's own tailnet address from a
+   * phone's, so EVERY call is taken to be this PC's (remote-armed.ts `callRoute`).
+   */
+  ownAddresses?: () => readonly string[];
   devices: DeviceStore;
   pairing: PairingCodes;
   auditFile: string | null;
@@ -167,6 +187,17 @@ export async function startRemoteServer(opts: RemoteServerOptions): Promise<Remo
       socket.destroy();
       return;
     }
+    // Read now, from the request that opened the connection: who the tunnel says it is forwarding for.
+    // EVERY `X-Forwarded-For` line, each as it was sent (`headers` would join two lines into one):
+    // the tunnel writes exactly one, and anything else is not read as the tunnel's.
+    const peer = req.socket.remoteAddress;
+    const forwardedFor: string | readonly string[] | undefined = req.headersDistinct?.['x-forwarded-for'] ?? req.headers['x-forwarded-for'];
+    const origin = (): RemoteOrigin => {
+      // This PC's addresses are read at each call. If they cannot be read, no address can be said to be somebody else's.
+      let own: readonly string[] = [];
+      try { own = opts.ownAddresses?.() ?? []; } catch { own = []; }
+      return { local: callIsLocal(peer, forwardedFor, own) };
+    };
     const conn = upgradeToWebSocket(req, socket, head, REMOTE_MAX_MESSAGE_BYTES);
     if (!conn) return;
 
@@ -205,7 +236,9 @@ export async function startRemoteServer(opts: RemoteServerOptions): Promise<Remo
       if (message.t !== 'call') return;
       const { id, ch, args } = message;
       const at = new Date().toISOString();
-      void opts.dispatch(ch, args, client.device)
+      // A dispatch that throws before it returns a promise is an error the client sees, like any other.
+      const called = new Promise<unknown>((resolveCall) => { resolveCall(opts.dispatch(ch, args, client!.device, origin())); });
+      void called
         .then((value) => {
           send({ t: 'result', id, ok: true, value: value === undefined ? null : value });
           appendAudit(opts.auditFile, { at, device: client!.device.id, channel: ch, ok: true });

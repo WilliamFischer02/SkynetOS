@@ -16,6 +16,7 @@ import { runNamedAction, sendHologramControl } from './hologram-control.js';
 import { planAndRun } from './planner.js';
 import { say, speechStatus, stopSpeaking } from './speech.js';
 import { failTurn, finishTurn } from './turn.js';
+import { vouchWorkbenchControl } from './workbench-door.js';
 import { markTurn } from './turn-timing.js';
 import { setVoiceEnabled } from './voice.js';
 import { hologramSplit } from './window-split.js';
@@ -44,7 +45,7 @@ import { hologramSplit } from './window-split.js';
  * `finishTurn` waits for it to be said. The planner and conversation end their own turns.
  */
 
-function contextWithoutBoard(): IntentContext {
+function contextWithoutBoard(heard: Pick<VoiceHeard, 'workbench'>): IntentContext {
   const root = loadBoard('root');
   const nodes = root.ok ? root.board.nodes : [];
   const edges = root.ok ? root.board.edges : [];
@@ -58,7 +59,12 @@ function contextWithoutBoard(): IntentContext {
   } catch (err) {
     console.warn('[voice-only] the desktop catalogue did not load:', (err as Error).message);
   }
-  return { boardId: 'root', nodes, edges, selectedId: null, actor: 'voice', apps, monitors, catalogue: catalogue(), boards, inRoom: false, pendingEdit: false };
+  return {
+    boardId: 'root', nodes, edges, selectedId: null, actor: 'voice', apps, monitors, catalogue: catalogue(), boards, inRoom: false, pendingEdit: false,
+    // 2026-11-30, the Workbench by voice: main's word on where the globe was as this sentence started its
+    // turn (index.ts stamps it from `hologramWorkbenchHasHands()`). Only inside is a sentence the Workbench's.
+    workbench: { inside: heard.workbench?.inside === true }
+  };
 }
 
 /** Say the line when speech is on, then end the turn DONE once it has been said. */
@@ -103,7 +109,11 @@ async function carryOut(route: ReturnType<typeof routeWithoutBoard>, intent: Ret
         const result = await carryOutGestureVoice(intent.control.request, gestureVoiceApi, { switchWords: intent.control.switchWords === true });
         return result.say;
       }
-      const result = await sendHologramControl(intent.control);
+      // A sentence for the Workbench: what goes to the JARVIS window is main's own reading of the sentence main
+      // handed out for this turn (services/workbench-door.ts), with who asked taken from where main got it.
+      const vouched = vouchWorkbenchControl(intent.control, 'main');
+      if (!vouched.ok) return vouched.error;
+      const result = await sendHologramControl(vouched.control);
       return result.ok ? (result.said || intent.say) : (result.error ?? 'THE JARVIS WINDOW DID NOT ANSWER');
     }
     case 'action': {
@@ -149,7 +159,7 @@ export async function actWithoutBoard(heard: VoiceHeard): Promise<void> {
   const text = typeof heard.text === 'string' ? heard.text.trim() : '';
   if (!text) return;
   try {
-    const intent = resolveIntent(text, contextWithoutBoard());
+    const intent = resolveIntent(text, contextWithoutBoard(heard));
     const route = routeWithoutBoard(intent);
     console.log(`[voice-only] no board: "${text}" -> ${intent.kind} via ${route.via}`);
     if (route.via === 'plan') {

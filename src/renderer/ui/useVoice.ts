@@ -106,7 +106,8 @@ export function useVoice(): void {
         clearLater(1800);
         return;
       }
-      const context = intentContext('voice');
+      // The sentence carries main's word on where the globe is: inside, it may be the Workbench's (actOnIntent.ts).
+      const context = intentContext('voice', sentence);
       if (!context) {
         state.setVoiceMoment({ stage: 'did', text: sentence.text, say: 'The board is not loaded yet.' });
         clearLater(SHOW_MS);

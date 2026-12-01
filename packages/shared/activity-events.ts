@@ -24,7 +24,23 @@ export interface ActivityAccess {
   kind: HoloKind;
   /** True when the tool named a directory (Glob, Grep, cd). */
   directory?: boolean;
+  /**
+   * A shell command sent to the background (`run_in_background`): what it started runs on after the
+   * tool has answered, for as long as its session lives. Only on a `run`.
+   */
+  background?: boolean;
 }
+
+/**
+ * NOTHING AN AGENT'S COMMAND LINE CONTAINED BECOMES A PLACE (2026-11-30, after a review: a quoted
+ * `sed` expression holding an API key, and a sentence in quotes after `cat`, were each taken for a
+ * path and shown on the globe). A word lifted from shell text is a path only when whoever holds the
+ * disk says so: under a trusted root, not a secret, and really there (main's
+ * services/path-admit.ts is that test). WITHOUT one, no word of a command is taken for a path at all,
+ * and the command is shown only as having run in its working folder, which is the transcript's own
+ * field and not the command's text.
+ */
+export type PathAdmit = (path: string) => boolean;
 
 const isAbsolute = (p: string): boolean => /^[a-zA-Z]:[\\/]/.test(p) || p.startsWith('/') || p.startsWith('\\\\');
 
@@ -40,32 +56,84 @@ const EXE_EXT = /\.(exe|bat|cmd|ps1|msi|lnk)$/i;
 /** The first path-like token of a shell command: quoted, or bare with a drive or slash. */
 const PATH_TOKEN = /"([^"]+)"|'([^']+)'|((?:[a-zA-Z]:)?[\\/][^\s"'&|;<>]+|[A-Za-z0-9_.-]+(?:[\\/][^\s"'&|;<>]+)+)/;
 
-/** What a Bash command was about: a folder it entered, a program it ran, a file it looked at. */
-export function bashAccess(command: string, cwd?: string): { path: string; action: HoloAction; directory: boolean } | null {
+/**
+ * What a Bash command was about: a folder it entered, a program it ran, a file it looked at.
+ *
+ * THE ONE PLACE A PATH IS TAKEN FROM SHELL TEXT. Every word lifted from the command is offered to
+ * `admit` and is a path only if it says so (`PathAdmit`); a word it refuses, and every word when
+ * there is no `admit`, is dropped, and the command is then only "ran in its working folder".
+ */
+export function bashAccess(command: string, cwd?: string, admit?: PathAdmit): { path: string; action: HoloAction; directory: boolean } | null {
   const text = command.trim();
   if (!text) return null;
+  const real = (raw: string): string | null => {
+    // Git Bash spells a drive `/c/dev`: the disk, which is asked next, knows it as `c:/dev`.
+    const path = absolute(raw, cwd)?.replace(/^\/([a-z])(?=\/|$)/, '$1:') ?? null;
+    if (!path || !admit) return null;
+    let ok = false;
+    try { ok = admit(path) === true; } catch { ok = false; }
+    return ok ? path : null;
+  };
   const cd = /(?:^|&&|;|\|\|)\s*cd\s+("[^"]+"|'[^']+'|[^\s;&|]+)/.exec(text);
   if (cd) {
-    const path = absolute(cd[1]!, cwd);
+    const path = real(cd[1]!);
     if (path) return { path, action: 'run', directory: true };
   }
   const first = text.split(/\s+/)[0] ?? '';
-  const firstPath = absolute(first, cwd);
-  if (firstPath && EXE_EXT.test(firstPath)) return { path: firstPath, action: 'run', directory: false };
+  if (EXE_EXT.test(first.replace(/^["']|["']$/g, ''))) {
+    const firstPath = real(first);
+    if (firstPath) return { path: firstPath, action: 'run', directory: false };
+  }
   const browse = /^(ls|dir|tree|Get-ChildItem|gci)\b(.*)$/i.exec(text);
   if (browse) {
     const m = PATH_TOKEN.exec(browse[2] ?? '');
-    const path = m ? absolute(m[1] ?? m[2] ?? m[3] ?? '', cwd) : cwd ? normalisePath(cwd) : null;
+    // With no word after it, a listing is of the working folder: the transcript's own field, not the command's text.
+    const path = m ? real(m[1] ?? m[2] ?? m[3] ?? '') : cwd ? normalisePath(cwd) : null;
     if (path) return { path, action: 'browse', directory: true };
   }
   const look = /^(cat|type|head|tail|sed|less|more|bat|Get-Content|gc)\b(.*)$/i.exec(text);
   if (look) {
     const m = PATH_TOKEN.exec(look[2] ?? '');
-    const path = m ? absolute(m[1] ?? m[2] ?? m[3] ?? '', cwd) : null;
+    const path = m ? real(m[1] ?? m[2] ?? m[3] ?? '') : null;
     if (path) return { path, action: 'read', directory: false };
   }
   if (cwd) return { path: normalisePath(cwd), action: 'run', directory: true };
   return null;
+}
+
+/** The tools that run a shell line. One list: the transcript reader asks here too. */
+export function isShellTool(name: unknown): boolean {
+  return name === 'Bash' || name === 'PowerShell';
+}
+
+/**
+ * A FILE-WRITING TOOL OF AN OUTSIDE SERVER (`mcp__<server>__<tool>`), read as an agent's write only
+ * where the tool's NAME says it writes and its INPUT makes the path plain: a verb of writing in the
+ * name, and a full path under one of the keys such tools use. A relative path is not plain (relative
+ * to what is the server's affair), and a tool that names no path is not read at all. What this
+ * misses is still never called his: a session at work is a session at work (workbench-since-build.ts).
+ */
+const MCP_WRITES = /(?:^|_)(write|create|save|append|copy|move|rename|delete|remove)(?:_|$)/;
+const MCP_EDITS = /(?:^|_)(edit|replace|patch|update|insert)(?:_|$)/;
+const MCP_READS = /(?:^|_)(read|get|list|search|find|info|stat|show|view|open|diff)(?:_|$)/;
+const MCP_PATH_KEYS = ['path', 'file_path', 'filePath', 'filepath', 'destination', 'source', 'target_path', 'notebook_path'] as const;
+
+export function mcpFileWrites(name: string, input: Record<string, unknown>): { path: string; action: 'edit' | 'write' }[] {
+  if (!name.startsWith('mcp__')) return [];
+  const tool = name.slice(name.lastIndexOf('__') + 2).toLowerCase();
+  // A tool that reads, lists, searches or asks about files is not one that writes them, whatever else is in its name.
+  if (MCP_READS.test(tool)) return [];
+  const action = MCP_EDITS.test(tool) ? 'edit' : MCP_WRITES.test(tool) ? 'write' : null;
+  if (!action) return [];
+  const out: { path: string; action: 'edit' | 'write' }[] = [];
+  for (const key of MCP_PATH_KEYS) {
+    const raw = input[key];
+    // eslint-disable-next-line no-control-regex
+    if (typeof raw !== 'string' || !isAbsolute(raw.trim()) || /[\u0000-\u001f]/.test(raw)) continue;
+    const path = normalisePath(raw.trim());
+    if (path && !out.some((o) => o.path === path)) out.push({ path, action });
+  }
+  return out;
 }
 
 interface ToolUse { name: string; input: Record<string, unknown> }
@@ -94,17 +162,21 @@ export interface TranscriptLine {
 /**
  * Every path a transcript line's tool calls touched, with what was done to it.
  * Read → read; Edit, MultiEdit, NotebookEdit → edit; Write → write; Glob, Grep → search on the
- * directory (or the cwd); Bash → see `bashAccess`. Other tools touch nothing the globe shows.
+ * directory (or the cwd); Bash → see `bashAccess`; a file-writing tool of an outside server → see
+ * `mcpFileWrites`. Other tools touch nothing the globe shows.
+ *
+ * `opts.admit` is asked about every word lifted from a SHELL command, and only those (`bashAccess`):
+ * a file tool's path is the tool's own parameter, and whoever shows it tests it where it is shown.
  */
-export function eventsFromMessage(line: TranscriptLine, cwd?: string, session?: string, at?: number): ActivityAccess[] {
+export function eventsFromMessage(line: TranscriptLine, cwd?: string, session?: string, at?: number, opts: { admit?: PathAdmit } = {}): ActivityAccess[] {
   const dir = typeof line.cwd === 'string' && line.cwd ? line.cwd : cwd;
   const sess = session ?? (typeof line.sessionId === 'string' ? line.sessionId : '');
   const when = at ?? (typeof line.timestamp === 'string' ? Date.parse(line.timestamp) : NaN);
   const stamp = Number.isFinite(when) ? when : Date.now();
   const out: ActivityAccess[] = [];
-  const push = (path: string | null, action: HoloAction, directory: boolean) => {
+  const push = (path: string | null, action: HoloAction, directory: boolean, background = false) => {
     if (!path) return;
-    out.push({ path, action, at: stamp, session: sess, kind: kindOf(path, { directory }), directory });
+    out.push({ path, action, at: stamp, session: sess, kind: kindOf(path, { directory }), directory, ...(background ? { background: true } : {}) });
   };
   for (const tool of toolUses(line.message?.content)) {
     const input = tool.input;
@@ -125,11 +197,13 @@ export function eventsFromMessage(line: TranscriptLine, cwd?: string, session?: 
       case 'PowerShell': {
         const cmd = str('command');
         if (!cmd) break;
-        const a = bashAccess(cmd, dir);
-        if (a) push(a.path, a.action, a.directory);
+        const a = bashAccess(cmd, dir, opts.admit);
+        if (a) push(a.path, a.action, a.directory, a.action === 'run' && input['run_in_background'] === true);
         break;
       }
-      default: break;
+      default:
+        for (const w of mcpFileWrites(tool.name, input)) push(w.path, w.action, false);
+        break;
     }
   }
   return out;

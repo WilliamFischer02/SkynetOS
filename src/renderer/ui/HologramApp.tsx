@@ -162,8 +162,10 @@ export function HologramApp(): React.JSX.Element {
   const has = useCallback((channel: string): boolean => typeof (api as unknown as Record<string, unknown>)[channel] === 'function', [api]);
 
   // The Workbench (docs/14): inside the globe, fullscreen, and back. A view of this window, nothing more.
-  const bench = useWorkbench({ renderer: rendererRef, legacy, note, perf });
-  const { goInside, comeOut, sound: benchSound } = bench;
+  // The session picker's setter, for the Workbench's "only this agent's files": a ref, because the picker is declared further down.
+  const pickSession = useRef<(id: string | null) => void>(() => undefined);
+  const bench = useWorkbench({ renderer: rendererRef, legacy, note, perf, streamMode, filterSession: (id) => pickSession.current(id) });
+  const { goInside, comeOut, escape: benchEscape, said: benchSaid, sound: benchSound } = bench;
 
   // Gesture control of the desktop (docs/13): its status is followed in a store of its own
   // (../hologram/gestureOs.ts), so ten pushes a second re-render the indicator and not this page.
@@ -420,6 +422,9 @@ export function HologramApp(): React.JSX.Element {
 
   /** A spoken control (packages/shared/hologram-control.ts): exactly what the click would do. */
   const performControl = useCallback((control: HologramControl): void => {
+    // A sentence FOR the Workbench (wave 3, packages/shared/workbench-sentences.ts): it is bound where the globe is,
+    // and what is shown is what it came to there (a deed, an answer, a refusal in words), never only "asked".
+    if (control.op === 'workbench' && control.said) { benchSaid(control.said); return; }
     note(describeControl(control), CONTROL_CAPTION_MS);
     const effect = controlEffect(control);
     switch (effect.kind) {
@@ -466,7 +471,7 @@ export function HologramApp(): React.JSX.Element {
         void (api as unknown as Record<string, () => Promise<unknown>>)[effect.channel]?.().catch((err: unknown) => note(message(err)));
         return;
     }
-  }, [api, comeOut, flip, goInside, note, openDropdown, setDictateOn, setTrainAction]);
+  }, [api, benchSaid, comeOut, flip, goInside, note, openDropdown, setDictateOn, setTrainAction]);
 
   const performRef = useRef(performControl);
   performRef.current = performControl;
@@ -571,6 +576,7 @@ export function HologramApp(): React.JSX.Element {
       note(r.filter ? `SHOWING ${label}` : 'SHOWING EVERY SESSION', 1500);
     } catch (err) { note(`SESSIONS — ${message(err)}`); }
   }, [api, has, note, sessionInfo.sessions]);
+  pickSession.current = (id) => { void chooseSession(id ?? ''); };
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent): void => {
@@ -578,12 +584,13 @@ export function HologramApp(): React.JSX.Element {
       event.preventDefault();
       if (panel !== 'main') { setPanel('main'); return; }
       // In the Workbench, Escape is also the way out. The stop comes first, always; and a stop that
-      // throws (an older main without the channel) must not leave him inside.
-      try { halt(); } finally { comeOut(); }
+      // throws (an older main without the channel) must not leave him inside. With the options ring
+      // open, what follows the stop is the ring closing, and he stays inside (useWorkbench `escape`).
+      try { halt(); } finally { benchEscape(); }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [comeOut, halt, panel]);
+  }, [benchEscape, halt, panel]);
 
   const micOn = voice.enabled && voice.phase !== 'off';
   const micLabel = voice.phase === 'off' ? 'MIC' : voice.phase === 'unavailable' ? 'MIC ✕' : voice.phase === 'starting' ? 'MIC …' : 'MIC ●';
@@ -716,7 +723,7 @@ export function HologramApp(): React.JSX.Element {
         {/* The Workbench's readout: where the camera is, what the ray is on, what is selected. Under the panels. */}
         {bench.on ? (
           <WorkbenchHud
-            readout={bench.readout} layout={bench.layout} passes={perf ? bench.passes : null} map={bench.map} help={bench.help}
+            readout={bench.readout} layout={bench.layout} passes={perf ? bench.passes : null} map={bench.map} help={bench.help} seam={bench.seam} streamMode={streamMode}
             sound={{ mode: bench.soundMode, saved: bench.soundSaved, state: bench.soundState, cycle: bench.cycleSound }}
           />
         ) : null}

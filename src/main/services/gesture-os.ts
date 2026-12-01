@@ -254,6 +254,12 @@ export interface GestureOsService {
    */
   setRoute(route: 'desktop' | 'workbench'): void;
   route(): 'desktop' | 'workbench';
+  /**
+   * WORKBENCH (docs/14; docs/13 Contract A): the daemon's own `haptic` request, for a caller that has
+   * already decided one is due. The daemon is this service's; this is the one door to that request
+   * besides the machine's own tick. False with no daemon. It is not input and presses nothing.
+   */
+  haptic(pattern: 'tick' | 'double' | 'long', strength: number | null): boolean;
 }
 
 /** No more than ten pushes a second, except on a change of phase or indicator. */
@@ -1457,7 +1463,8 @@ export function createGestureOs(deps: GestureOsDeps): GestureOsService {
       }
       publishNow();
     },
-    route: () => route
+    route: () => route,
+    haptic: (pattern, strength) => daemon?.haptic(pattern, strength) ?? false
   };
 }
 
@@ -1700,6 +1707,8 @@ let frameTap: ((frame: HandFrame, atMs: number) => void) | null = null;
 export function setGestureOsFrameTap(tap: ((frame: HandFrame, atMs: number) => void) | null): void { frameTap = tap; }
 export function setGestureOsRoute(route: 'desktop' | 'workbench'): void { theService().setRoute(route === 'workbench' ? 'workbench' : 'desktop'); }
 export function gestureOsRoute(): 'desktop' | 'workbench' { return service ? service.route() : 'desktop'; }
+/** WORKBENCH: one haptic to the watch, through the daemon this service holds. False before the service exists or with no daemon. */
+export function gestureOsHaptic(pattern: 'tick' | 'double' | 'long', strength: number | null): boolean { return service ? service.haptic(pattern, strength) : false; }
 
 /** True while a daemon or an injector exists: the quit must wait for them (index.ts, before-quit). */
 export function gestureOsActive(): boolean { return service !== null && service.active(); }

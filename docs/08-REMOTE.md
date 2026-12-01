@@ -61,7 +61,7 @@ says what that means.
 | Option | For | Against | Verdict |
 |---|---|---|---|
 | **The desktop renderer, served over Tailscale** | Nothing exposed to the internet. End-to-end encrypted. Free for personal use. Works on any network, including mobile data. Real TLS through `tailscale serve`. No App Store. One UI for every device | Tailscale must be installed on the PC and on each device, once | **Built** |
-| Cloudflare Tunnel + Access | No app on the phone; an email one-time code at the edge | A public hostname pointing at the desktop; a third party in the auth path; more to configure | **The fallback.** Add the hostname to `remoteAllowedHosts` |
+| Cloudflare Tunnel + Access | No app on the phone; an email one-time code at the edge | A public hostname pointing at the desktop; a third party in the auth path; more to configure. And since 2026-11-30 a device that arrives this way is treated as THIS PC while hands are armed (Security, 9): only a tailnet address is taken as another machine, so through this tunnel a phone is refused everything that types into or answers an agent or stops something until gestures are paused | **The fallback.** Add the hostname to `remoteAllowedHosts` |
 | Screen streaming: Parsec, RustDesk, Chrome Remote Desktop | Works today with no code | A desktop-sized UI on a 6-inch screen with mouse semantics. Grants the whole desktop, not SkynetOS, and has no allowlist | **The stopgap** until the tunnel is set up |
 | A separate phone app (a second Vite entry, this document's first draft) | A UI designed for the phone | Two UIs that drift apart. Every board feature built twice. A "Now" view is not the "full access" William asked for | **Rejected** 2026-09-11 |
 | Port-forward the router | Nothing to install | A home desktop exposed to the internet, running a program that spawns shells | **Rejected** |
@@ -150,6 +150,25 @@ One WebSocket per device, at `/ws`. It carries JSON text frames under RFC 6455
      leaving a modal on an empty desk (`remote-context.ts`, using AsyncLocalStorage).
 8. **An audit log without contents.** `userData/remote-audit.log` records the time, the device id,
    the channel, and ok or error. It never records arguments.
+9. **A page open on this PC is not a phone** (2026-11-30; docs/07 §Remote devices has the whole
+   rule). While gesture control's hands are armed a pinch is a real click, and a browser on this PC
+   showing this page is not a window main can keep a pinch off. So main asks where each call comes
+   from (`callRoute`, `src/main/services/remote-armed.ts`). A call is ANOTHER MACHINE'S only when
+   main can see so, positively: it arrived through `tailscale serve` with exactly one forwarded
+   address, on one `X-Forwarded-For` line, that parses, lies in Tailscale's own ranges
+   (100.64.0.0/10 or fd7a:115c:a1e0::/48), and is not this PC's own tailnet address, which must be
+   visible in this PC's interface list. Everything else is this PC: no forwarded address, two, one
+   that does not parse, a LAN or virtual-adapter range, a public address, any spelling of loopback.
+   From this PC, while a pinch can press, a call that types into or answers an agent, stops
+   something, or that the board itself asks about first is refused in words: HANDS ARE ARMED AT
+   THIS PC.
+   - A phone on the tailnet is unaffected, armed or not. Not armed, nothing here refuses anything.
+   - A device through any other tunnel (the Cloudflare fallback) is treated as this PC. So is every
+     call if Tailscale's adapter is not in this PC's interface list.
+   - Not told apart: a program on this PC that writes the header itself (a browser page cannot), and
+     a virtual machine on this PC that has joined the tailnet as a device of its own.
+   - Not proven live: that `tailscale serve` writes exactly one bare address in that header is its
+     documented behaviour, not something measured here.
 
 ---
 
@@ -206,7 +225,9 @@ untouched.
    type the code.
 5. On iOS, Share → Add to Home Screen gives a full-screen app.
 
-`http://127.0.0.1:47821/` works on the PC itself, which is how the smoke test runs it.
+`http://127.0.0.1:47821/` works on the PC itself, which is how the smoke test runs it. A page opened
+that way is "this PC" to main: while hands are armed it may look and may start an agent, and is
+refused what types into or answers one or stops something (Security, 9).
 
 ---
 

@@ -8,7 +8,13 @@ import type { WorldSnapshot } from '@shared/workbench-slots.js';
  * it, as the `workbench:world` event, and it always sends the whole of it, exactly as the store
  * returns it (`worldSnapshot()`): nothing here makes up, filters or rewrites an entry.
  *
- * WHEN. Only while the JARVIS window is laid out as the Workbench:
+ * WHEN. Only while the GLOBE IS INSIDE: the JARVIS window laid out as the Workbench, OR its page's
+ * word that the globe went inside in the window as it is, because no display could be filled. That
+ * is one fact, the same one the hands follow (services/hologram-window.ts
+ * `hologramWorkbenchHasHands()`), and it reaches this module through `windowHasWorkbench`: until
+ * 2026-11-30 the map followed the fullscreen layout alone, and a globe inside in the ordinary window
+ * had hands and an empty wall. `layout(on)` is what the answer to `hologram:setWorkbench` calls: the
+ * map is followed when the layout is on or that fact says the globe is inside, whichever.
  *
  *   - ON ENTERING (`hologram:setWorkbench` answered on, and again every time it is asked for again:
  *     a page that was reloaded, a move to another display): the map, at once.
@@ -38,7 +44,10 @@ export interface WorkbenchWorldDeps {
   refreshFlags(): Promise<number>;
   /** One map, to the JARVIS window and to nothing else. False when it could not be sent (no window, still loading). */
   send(snapshot: WorldSnapshot): boolean;
-  /** Is the JARVIS window still laid out as the Workbench? Asked at every look. May throw: not knowing is "no". */
+  /**
+   * Is the globe inside: the JARVIS window laid out as the Workbench, or inside in the window as it
+   * is (`hologramWorkbenchHasHands()`)? Asked at every look, and by `layout`. May throw: not knowing is "no".
+   */
   windowHasWorkbench(): boolean;
   setTicker(fn: () => void, ms: number): unknown;
   clearTicker(handle: unknown): void;
@@ -46,8 +55,14 @@ export interface WorkbenchWorldDeps {
 }
 
 export interface WorkbenchWorld {
-  /** The window's Workbench layout went on or off (`hologram:setWorkbench` answered; the window closed). */
+  /** Follow the map, or stop: the caller knows which (the window closed; the globe's one fact changed). */
   follow(on: boolean): void;
+  /**
+   * `hologram:setWorkbench` was answered, and this is whether the window's layout is on. The layout
+   * off is not the globe out: it may be inside in the window as it is. So the map is followed when
+   * the layout is on OR `windowHasWorkbench` says the globe is inside.
+   */
+  layout(on: boolean): void;
   following(): boolean;
   /** Maps sent, and maps that could not be, since the layout last went on. */
   stats(): { sent: number; unsent: number };
@@ -123,17 +138,21 @@ export function createWorkbenchWorld(deps: WorkbenchWorldDeps): WorkbenchWorld {
     askDisk();
   };
 
+  /** The globe's one fact, asked safely. */
+  const inside = (): boolean => {
+    try { return deps.windowHasWorkbench() === true; } catch { return false; }
+  };
+
   function look(): void {
     if (!following) return;
-    let has = false;
-    try { has = deps.windowHasWorkbench() === true; } catch { has = false; }
-    if (!has) { follow(false); return; }
+    if (!inside()) { follow(false); return; }
     sync();
     if (++looks % WORLD_FLAGS_EVERY === 0) askDisk();
   }
 
   return {
     follow,
+    layout: (on) => follow(on === true || inside()),
     following: () => following,
     stats: () => ({ sent, unsent })
   };
@@ -148,7 +167,10 @@ export function initWorkbenchWorld(deps: WorkbenchWorldDeps): WorkbenchWorld {
   return world;
 }
 
-/** `hologram:setWorkbench` answered, or the JARVIS window closed: the map follows the layout. */
+/**
+ * `hologram:setWorkbench` answered (ipc.ts hands this the layout's `on`): the map follows the GLOBE,
+ * which is inside when the layout is on or when the page has said so in the window as it is.
+ */
 export function workbenchWorldFollow(on: boolean): void {
-  world?.follow(on === true);
+  world?.layout(on === true);
 }

@@ -1,5 +1,5 @@
 import { app, ipcMain, screen, shell } from 'electron';
-import { CHANNELS, isAgentMethod, isConfirmMethod, isGestureOsMethod, isHologramAllowed, isRemoteMethod, isVisionMethod, isVisionShared, isVoiceMethod, isWindowMethod, type Channel, type SkynetApi } from '@shared/ipc.js';
+import { CHANNELS, consoleCallRefusal, isAgentMethod, isConfirmMethod, isGestureOsMethod, isHologramAllowed, isRemoteMethod, isVisionMethod, isVisionShared, isVoiceMethod, isWindowMethod, isWorkbenchMethod, type Channel, type SkynetApi } from '@shared/ipc.js';
 import { prepareRemoteCall } from '@shared/remote.js';
 import type { BoardNode } from '@shared/types.js';
 import { asWilliam, type Actor, type CommandRequest } from '@shared/commands.js';
@@ -9,7 +9,7 @@ import { apply, historyStatus, redo, undo } from './services/command-bus.js';
 import { pick } from './services/pickers.js';
 import { boardWindow } from './services/main-window.js';
 import { consoleRoster, isConsoleSender, runConsoleVoice } from './services/console-window.js';
-import { agentBuffer, agentStatuses, markAgentSeen, resizeAgent, sendToAgent, writeAgent } from './services/agent-pty.js';
+import { agentBuffer, agentStatuses, markAgentSeen, resizeAgent, sendOwnLine, writeAgent } from './services/agent-pty.js';
 import { showBoard } from './services/tray.js';
 import { agentFeed } from './services/agent-pty.js';
 import { browseFolders, consolePrefs, loadoutView } from './services/console-prefs.js';
@@ -119,6 +119,13 @@ import { checkGestureOs, gestureOsStatus, pauseGestureOs, rearmGestureOs, resume
 // docs/14 § Presence: live hands for the Workbench follow the JARVIS window's Workbench layout. No channel of their own.
 import { workbenchHandsFollow } from './services/workbench-hands.js';
 import { workbenchWorldFollow } from './services/workbench-world.js';
+// Wave 3 (2026-11-30): what changed and the agents follow the globe too; the stations ride the layout's
+// request; a deed and a tick are the JARVIS window's alone (WORKBENCH_METHODS, checked in `registerIpc`).
+import { workbenchSinceFollow } from './services/workbench-since.js';
+import { workbenchAgentsFollow } from './services/workbench-agents.js';
+import { keepStations, withStations } from './services/workbench-stations.js';
+import { vouchWorkbenchControl, workbenchDeed } from './services/workbench-door.js';
+import { workbenchTick } from './services/workbench-ticks.js';
 
 /**
  * Handlers, one per allowlisted channel. The type says every channel in CHANNELS must have one
@@ -506,7 +513,10 @@ const handlers: Handlers = {
     }),
   'console:buffer': (sessionId) => agentBuffer(String(sessionId)),
   'console:write': (sessionId, data) => writeAgent(String(sessionId), data),
-  'console:send': (sessionId, text) => sendToAgent(String(sessionId), text),
+  // HIS OWN LINE, from the console's prompt box (or a paired device's): the one caller of `sendOwnLine`.
+  // Everything else that types into a session goes through `sendToAgent`, which is "from outside" and
+  // refuses a turn in flight (review 4, 2026-11-30). The sender rule above keeps this to the console window.
+  'console:send': (sessionId, text) => sendOwnLine(String(sessionId), text),
   'console:resize': (sessionId, cols, rows) => resizeAgent(String(sessionId), Number(cols), Number(rows)),
   'console:seen': (sessionId) => { markAgentSeen(String(sessionId)); return { ok: true }; },
   'console:showBoard': () => { showBoard(); return { ok: true }; },
@@ -779,13 +789,29 @@ const handlers: Handlers = {
   // docs/14 § Presence: the hands follow the GLOBE: the layout on, or the page's word that it is inside in the
   // window as it is (`inside`; no display could be filled). Then the desktop machine lets go and is kept paused,
   // and the window is sent `workbench:hands`. Out: the route goes back, and the machine stays paused.
-  // The map follows the layout (`workbench:world`, services/workbench-world.ts): hands first.
+  // The map follows the globe too (`workbench:world`, services/workbench-world.ts): hands first.
+  // Wave 3: THE JARVIS WINDOW ALONE may ask (`registerIpc`, WORKBENCH_METHODS). The eight stations ride
+  // this request and its answer (services/workbench-stations.ts): saved first, and a request that
+  // carries nothing else lays nothing out. And when the request says where the globe IS (`on`,
+  // `inside`), what changed since he left (`workbench:since`) and the agents (`workbench:agents`)
+  // follow it: sent on the way in, every time it is asked; his leaving recorded on the way out.
   'hologram:setWorkbench': (req) => {
+    const kept = keepStations(req);
+    if (kept.alone) return withStations(hologramStatus(), kept);
     const status = setHologramWorkbench(req);
     workbenchHandsFollow(hologramWorkbenchHasHands());
     workbenchWorldFollow(status.workbench?.on === true);
-    return status;
+    if (req?.on !== undefined || req?.inside !== undefined) {
+      workbenchSinceFollow(hologramWorkbenchHasHands());
+      workbenchAgentsFollow(hologramWorkbenchHasHands());
+    }
+    return withStations(status, kept);
   },
+  // A deed from inside the globe (packages/shared/workbench-deeds.ts): the door refuses with the globe
+  // outside, binds a brief to a sentence the voice pipeline heard, and only then performs it.
+  'hologram:deed': (deed, by) => workbenchDeed(deed, by),
+  // The wrist: one of six words, rate-limited in main; a haptic goes out only while the Workbench has the hands.
+  'hologram:tick': (kind) => workbenchTick(kind),
   // 2026-09-27: the session picker; the feed refuses an id it has not seen.
   'hologram:setSessionFilter': (id) => setSessionFilter(id),
   // Gated in registerIpc: only the confirm window that owns `id` reaches this handler.
@@ -989,15 +1015,18 @@ export function registerIpc(): void {
         if (channel === 'agent:send' || channel === 'agent:roster' || channel === 'group:read' || channel === 'agent:request') {
           throw new Error(`"${channel}" IS FOR AGENTS, THROUGH skynet-comms`);
         }
-        if (channel === 'console:openUrl' && !isConsoleSender(event.sender)) {
-          throw new Error(`"${channel}" MAY ONLY BE CALLED BY THE CONSOLE WINDOW`);
-        }
-        if (channel === 'console:voice' && event.sender !== boardWindow()?.webContents) {
-          throw new Error(`"${channel}" MAY ONLY BE CALLED BY THE BOARD WINDOW`);
-        }
-        if (channel === 'console:showBoard' && !isConsoleSender(event.sender) && event.sender !== boardWindow()?.webContents) {
-          throw new Error(`"${channel}" MAY ONLY BE CALLED BY A SKYNETOS WINDOW ON THIS DESK`);
-        }
+        /*
+         * THE CONSOLE'S CHANNELS, EVERY ONE, BY WHO THE SENDER IS (docs/07 § The console; review 4, F8).
+         * Until 2026-11-30 three of them were held to a window (`openUrl`, `voice`, `showBoard`) and the
+         * rest to nobody: from the board window, or a face window, raw keys with Enter went into any
+         * embedded session. Now each is held to the windows whose job it is, by one total table
+         * (packages/shared/ipc.ts `CONSOLE_CALLERS`): the console window; the board window for what
+         * only reads and for the one sentence channel; any other window with the bridge for what only
+         * reads. The sender is known by the webContents main itself holds, never by what a page says.
+         * A paired device does not come this way (`callAsRemote`, REMOTE_METHODS), nor does an agent.
+         */
+        const consoleRefused = consoleCallRefusal(channel, isConsoleSender(event.sender) ? 'console' : event.sender === boardWindow()?.webContents ? 'board' : 'other');
+        if (consoleRefused) throw new Error(consoleRefused);
         if (isWindowMethod(channel) && event.sender !== boardWindow()?.webContents) {
           throw new Error(`"${channel}" MAY ONLY BE CALLED BY THE BOARD WINDOW`);
         }
@@ -1011,12 +1040,31 @@ export function registerIpc(): void {
         if (isGestureOsMethod(channel) && event.sender !== boardWindow()?.webContents && !isHologramSender(event.sender)) {
           throw new Error(`"${channel}" MAY ONLY BE CALLED BY THE BOARD WINDOW OR THE JARVIS WINDOW`);
         }
+        // The Workbench (docs/14; docs/07 § The Workbench): the layout, a deed and a tick are the JARVIS
+        // window's ALONE. Not the board (a sentence goes inside through `hologram:control`), not the
+        // console, not a face or chat window, though each carries the same bridge.
+        if (isWorkbenchMethod(channel) && !isHologramSender(event.sender)) {
+          throw new Error(`"${channel}" MAY ONLY BE CALLED BY THE JARVIS WINDOW`);
+        }
         const fromConfirm = isConfirmSender(event.sender);
         if (fromConfirm && !isConfirmMethod(channel)) {
           throw new Error(`"${channel}" IS NOT AVAILABLE TO THE CONFIRMATION WINDOW — it may only answer its question`);
         }
         if (isConfirmMethod(channel) && !isConfirmSender(event.sender, String(args[0]))) {
           throw new Error(`"${channel}" MAY ONLY BE CALLED BY THE CONFIRMATION WINDOW THAT ASKED`);
+        }
+        /*
+         * WHAT WAS SAID TO THE WORKBENCH IS MAIN'S TO HAND OVER (docs/07 § The Workbench; 2026-11-30,
+         * after a review: any window with the bridge could send `{ op: 'workbench', said }` and the
+         * JARVIS window would bind it to a deed). No window's `said` is passed on. A control that
+         * carries one is refused, unless it comes from the board window (the one that reads
+         * sentences) for the sentence main handed out for the turn now running: then main's OWN
+         * reading of that sentence takes its place, once (services/workbench-door.ts).
+         */
+        if (channel === 'hologram:control') {
+          const vouched = vouchWorkbenchControl(args[0], event.sender === boardWindow()?.webContents ? 'board' : 'other');
+          if (!vouched.ok) return { ok: false, said: '', error: vouched.error };
+          args[0] = vouched.control;
         }
         return await handler(...args);
       } catch (err) {

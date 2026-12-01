@@ -1,4 +1,5 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { noteOwnWrite } from './own-writes.js';
 import { basename, join } from 'node:path';
 import type { BoardNode } from '@shared/types.js';
 import { weightedTokens } from '@shared/usage.js';
@@ -140,6 +141,8 @@ export function writeJournalNote(node: BoardNode, now: Date = new Date()): Journ
   try {
     mkdirSync(join(vault, folder), { recursive: true });
     // `wx`: create, or fail if something appeared at that name since it was chosen. Never overwrite.
+    // Main's own write (services/own-writes.ts): the note is JARVIS's, not his hand on the file.
+    noteOwnWrite(file);
     writeFileSync(file, note.content, { encoding: 'utf8', flag: 'wx' });
   } catch (err) {
     return fail(`COULD NOT WRITE ${note.relPath} — ${(err as Error).message.split('\n')[0]}`);

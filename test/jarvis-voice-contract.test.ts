@@ -18,7 +18,9 @@ describe('JARVIS Voice contract', () => {
     // + turn:state, turn:report, turn:stop (2026-09-27, one turn at a time; test/turn.test.ts)
     // + board:context (2026-09-27, what the conversation can see; test/board-context.test.ts)
     // + hologram:setWorkbench (2026-11-30, the Workbench layout, docs/14; test/workbench-render.test.ts).
-    expect(VOICE_CHANNELS.length).toBe(47);
+    // + hologram:deed, hologram:tick (2026-11-30, wave 3: what the Workbench may ask main to do, and its wrist;
+    //   the JARVIS window ALONE, test/workbench-seam.test.ts).
+    expect(VOICE_CHANNELS.length).toBe(49);
     for (const c of HOLOGRAM_ALLOWED) expect(CHANNELS).toContain(c);
   });
 

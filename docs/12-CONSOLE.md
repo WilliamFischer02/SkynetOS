@@ -17,9 +17,14 @@ built is marked, what is not is marked too.
 Slices 1 and 2: The engine, the window, the launch order, JARVIS's
 console sentences, the remote allowlist, and (slice 2, below) the main agent, the conversation
 view, model and effort, files, the PR and CI queue, group chats, agent to agent, the loadout and
-the home-screen app are in. It has been run end to end by `npm run smoke:console`
+the home-screen app are in. It was run end to end by `npm run smoke:console` on 2026-11-28
 (a real Claude Code session, photographed). **William has not yet used it**, and it has not been
 opened on a phone.
+
+**The rule for typing into a session was rebuilt on 2026-11-30** (review 3, and review 4 the same
+day: § Typing into a session). **None of that has met a live session or run in the live app.** It
+was tested against terminals the tests draw and against a stand-in program; the smoke run has a new
+step for it and has not been run since (§ The smoke run).
 
 ---
 
@@ -36,11 +41,12 @@ opened on a phone.
         │   ▲                         │
         │   │ keys, prompts           │ hooks, passed for THIS launch by `--settings <file>`
         ▼   │                         ▼
-     claude.exe  ── POST http://127.0.0.1:<port>/hook/<token>/<session> ──►  hook server (agent-pty.ts)
+     claude.exe  ── POST http://127.0.0.1:<port>/hook/<token>/<session> ──►  hook server (console-hooks.ts)
         │                                                                        │
-        │ terminal output                                                        ▼
-        ▼                                                         agentReduce (packages/shared/agent-state.ts)
-  console:data  ─────────────►  the tab's terminal (xterm)         console:status ──► the tab's light
+        │ terminal output ──► TermScreen: what is on its screen ──► readAgentScreen ──┐
+        ▼                                                                        ▼    ▼
+  console:data  ─────────────►  the tab's terminal (xterm)        agentReduce (packages/shared/agent-state.ts)
+                                                                   console:status ──► the tab's light
 ```
 
 **The backend is a real terminal.** Each agent is the same interactive `claude` William runs by
@@ -50,10 +56,36 @@ its one way in is to bring the window forward and simulate keys); an embedded se
 SkynetOS, so what it prints can be shown anywhere, what it is sent is a write to its input, and
 nothing steals focus.
 
-**The state is Claude Code's own.** It is not guessed from the screen. Claude Code's hooks report
-each moment, and they are supplied per launch with `--settings`, so neither William's
-`~/.claude/settings.json` nor any repo's `.claude/` is edited, and a session started outside
-SkynetOS is untouched. Hook lists merge, so his own hooks still run.
+**The state is Claude Code's own**, told twice. Claude Code's hooks report each moment, and they
+are supplied per launch with `--settings`, so neither William's `~/.claude/settings.json` nor any
+repo's `.claude/` is edited, and a session started outside SkynetOS is untouched. Hook lists merge,
+so his own hooks still run. And since 2026-11-30 main also FOLLOWS THE SCREEN: every byte a session
+draws passes through the pseudo-console SkynetOS holds, so what is on its glass is known
+(`TermScreen`, packages/shared/term-screen.ts) and one function says whether it shows a question
+and what its prompt box holds (`readAgentScreen`, packages/shared/agent-screen.ts). The terminal
+model is xterm.js's parser, state for state, because the tab's own view of the same bytes is
+xterm.js; it is tested against xterm.js itself (`test/review4-screen-fuzz.test.ts`). The hooks say
+WHAT is asked and are fast; the screen says THAT something is asked, and is the one of the two that
+no other process can forge. Where they disagree, a question on the screen wins (§ State, and
+§ Typing into a session).
+
+A hook only reports. It cannot end a session (only its process exiting does), and what it says an
+agent said is shown and never typed or quoted to another agent (§ State, § Group chats).
+
+The `--settings` file holds the hook addresses and their tokens. It is named for the process that
+wrote it, removed when its session ends, and any left by a SkynetOS that has gone are removed at
+startup (`services/launch-settings.ts`). To the Workbench it is a credential, by where it lies and
+by its name: never on the map, never opened by a deed (docs/07 § The Workbench).
+
+**The same file carries the Workbench's hooks too (2026-11-30).** When its hook endpoint is
+listening (`services/claude-hooks.ts`, started at launch before anything can start a session), an
+embedded launch's `--settings` file has a second set of http hooks added AFTER the console's own
+(`withWorkbenchHooks`), for the same session, to that endpoint: nine events, of which
+`PreToolUse` is asked only for the two tools that are themselves a question. They feed the
+Workbench's agents report (docs/14) and nothing in the console; the console's own hooks, port and
+state are as they were. If they cannot be added, the file is exactly the one it always was. The
+endpoint's one reply is a constant with no decision in it (docs/07 § The console). Verified against
+`claude --help` of 2.1.332 and tested over loopback; not yet run against a live session from the app.
 
 **An agent is an `agent.code` node.** The console's roster is every such node on every board
 (19 on 2026-11-28). The board is still the data (prime directive 2): adding an agent is adding a
@@ -64,32 +96,144 @@ machine is listed BROKEN with the resolver's reason (prime directive 1).
 
 ## State
 
-Measured against Claude Code 2.1.332 on this machine, 2026-11-28, not assumed:
+The hook signals were measured against Claude Code 2.1.332 on this machine, 2026-11-28, not
+assumed. What main reads off the screen (the dialog, the prompt box, a wait only a hook raised) was
+built on 2026-11-30 from the program's own strings and drawing code, and has not met a live session:
 
 | Moment | Signal | Phase | The light |
 |---|---|---|---|
 | The process is up, first screen drawing | (none) | `starting` | dim, blinking |
-| The first screen has been quiet 2.5 s | main's own `ready` | `idle` · READY | dim |
+| The prompt box is SEEN on its screen (since review 4; it was "the first screen has been quiet 2.5 s", and quiet alone claimed a prompt nobody saw) | main's own `ready` | `idle` · READY | dim |
+| The first screen is quiet and no prompt box is on it | (none) | unchanged: `starting`. A send is refused: STILL STARTING — ITS PROMPT BOX HAS NOT BEEN SEEN ON ITS SCREEN YET. TRY AGAIN IN A MOMENT, OR LOOK AT ITS TERMINAL. NOTHING WAS SENT | dim, blinking |
 | A prompt is sent | `UserPromptSubmit` (and the console's own `sent`, at once) | `working` | blue, blinking |
 | A tool is about to run | `PreToolUse` | `working`, with the tool's name | blue |
-| A permission prompt appears | `PermissionRequest`, 100 ms after `PreToolUse` | `needs-input` · NEEDS YOU · WANTS PERMISSION — WRITE | amber, blinking fast |
+| A permission prompt appears | `PermissionRequest`, 100 ms after `PreToolUse`; and the dialog on its screen | `needs-input` · NEEDS YOU · WANTS PERMISSION — WRITE | amber, blinking fast |
 | (the same, 6 s later) | `Notification: permission_prompt` | unchanged: too slow to be the signal, kept as a net | |
-| A question, or a plan to approve | `PreToolUse` for `AskUserQuestion` / `ExitPlanMode` | `needs-input` | amber |
-| The prompt is answered and the tool runs | `PostToolUse` | `working` | blue |
-| The turn ends | `Stop`, with `last_assistant_message` | `done` · DONE, the reply's first line under the name | green |
+| A question, or a plan to approve | `PreToolUse` for `AskUserQuestion` / `ExitPlanMode`; and the dialog on its screen | `needs-input` | amber |
+| Anything on its screen that takes an answer, hook or no hook | main's own `asking` (the screen) | `needs-input` · CLAUDE CODE IS ASKING SOMETHING | amber |
+| A sibling's tool returns while a prompt is still up | `PostToolUse` with another `tool_use_id` | unchanged: NEEDS YOU (before 2026-11-30 this read WORKING) | amber |
+| The prompt is answered | the screen is seen to stop asking; or that call's own `PostToolUse` | `working` | blue |
+| The prompt is declined (no hook fires) | the screen stops asking, and nothing is running on it | `idle` · READY | dim |
+| A hook says it is asking, and 1.5 s later its screen reads clear | main's own `unseen` | unchanged: NEEDS YOU · A HOOK SAYS IT IS ASKING; ITS SCREEN SHOWS NO QUESTION: LOOK AT ITS TERMINAL. It does not expire by itself | amber |
+| He presses Enter in that terminal while such a wait stands and its screen reads clear | main's own `dismissed` (a raw key, which is him) | `idle`, or `working` if a turn is running; DONE or FAILED if a `Stop` was held | |
+| The turn ends | `Stop`, with `last_assistant_message` and `background_tasks` | `done` · DONE, the reply's first line under the name. How many background tasks it says are still running is kept as a count (§ Typing into a session) | green |
+| A `Stop` arrives while its screen is still asking | `Stop` | unchanged: NEEDS YOU; DONE once the screen stops asking | amber |
 | The turn fails | `StopFailure` (rate limit, sign-in, server) | `error` · FAILED | red |
 | Working, and nothing (no hook, no output) for 10 minutes | derived at read time (`withStaleness`) | `stuck` · STUCK | red |
-| The session closes | `SessionEnd`, or the process exits | `ended` · CLOSED | hollow |
+| The session closes | the process exits, and nothing else | `ended` · CLOSED | hollow |
+| A `SessionEnd` hook arrives while its process is still running | `SessionEnd` | unchanged. A note in its conversation, once: A HOOK SAYS THIS SESSION ENDED; ITS PROCESS IS STILL RUNNING, SO IT HAS NOT | |
 
 DONE, NEEDS YOU and FAILED are **unread** until William looks at the tab (`console:seen`), which
 is what the dot after the name and the DONE count at the top mean. The rail sorts what needs him
 first, then what is moving, then what finished, then what is not running.
 
 `SessionStart` did not arrive over an http hook in the measurement, which is why READY is main's
-own event. If a later Claude Code sends it, the reducer already takes it.
+own event. Since review 4 that event is main SEEING the prompt box on the session's screen, not the
+terminal going quiet: a session that kept printing was never ready, and one that was quiet at a
+screen nobody recognised was called ready. So a session whose prompt box the reader never finds
+stays STARTING, and says so when something is sent to it. If a later Claude Code sends
+`SessionStart`, the reducer already takes it as READY; a line is still typed only into a prompt box
+that was seen (§ Typing into a session).
 
-The rule is `agentReduce` in `packages/shared/agent-state.ts`, pure, 29 tests in
-`test/agent-state.test.ts` using the recorded hook order.
+**One forged hook cannot stop a session for good, nor speak for it** (review 4). Only the process
+ending ends a session; a `SessionEnd` hook is a note. A wait that only a hook raised, on a screen
+that shows no question, is still a wait (the reader can miss a dialog, so the hook is believed) and
+every line is refused while it stands; but the tab says which kind of wait it is, and his own Enter
+in that terminal, with the screen reading clear, ends it. A wait the screen itself showed ends only
+when the screen is seen to stop asking.
+
+The rule is `agentReduce` in `packages/shared/agent-state.ts`, pure: `test/agent-state.test.ts`
+with the recorded hook order, `test/review3-typing-state.test.ts` for what leaves NEEDS YOU, and
+`test/review4-typing-state.test.ts` for what ends a session and a hook-only wait.
+A permission request carries no id of its own (Claude Code's hooks reference), so it is tied to
+the one announced call of its tool with its input; a question or a plan is its own call. While the
+screen is seen asking, no hook leaves NEEDS YOU.
+
+## Typing into a session (2026-11-30; default deny since review 4, the same day)
+
+Nothing but William, deliberately, ever answers an agent's prompt, and a line typed with its Enter
+into a session that is asking answers it. So the guard is in the ONE function that types a line and
+presses Enter, `typeLine` (`services/agent-pty.ts`), and two doors lead to it. `sendToAgent` is a
+line from OUTSIDE the terminal, always: the "tell", the Workbench's brief, a group post, a task, an
+agent's message, the answer to a request, the live `/model` and `/effort`. `sendOwnLine` is his own
+line from the console's prompt box (`console:send`, at the desk or on a paired device), and has no
+other caller.
+
+- **Default deny.** The WORDS go in only when the session's screen was read, shows no question, and
+  its prompt box is SEEN and EMPTY. ENTER is pressed, 350 ms later, only when the screen still shows
+  no question and the box is seen holding exactly the words just typed. A screen SkynetOS does not
+  understand gets nothing typed and nothing entered. (Before review 4 the test was that nothing on
+  the screen looked wrong.) It is one rule (`atRest`, `packages/shared/agent-rest.ts`), asked with
+  the session's phase, its screen, what its prompt box holds (none, empty, the line just typed, or
+  a draft) and the count of background tasks its last `Stop` carried. A hook can be forged by any
+  process of his, so a hook can refuse a line and is never what lets one in.
+- **Each look is at the screen as it is.** Before a look main lets the session's pending output
+  reach its model; two looks 60 ms apart must agree; a look that woke more than 25 ms late does not
+  count and the looks start again (four times, then: SKYNETOS WAS TOO BUSY TO LOOK AT ITS SCREEN IN
+  TIME — TRY AGAIN IN A MOMENT. NOTHING WAS SENT). The last look and the write are one step.
+- **The words are never keys a dialog could take.** A digit at one of Claude Code's lists chooses
+  at once, `j` and `k` move its pointer, and a survey takes one character alone in the box. So a
+  line from outside is ALWAYS pasted, even a one-liner. His own line is typed as keys only if it is
+  one line of at most 600 characters with no numeric character; otherwise it is pasted. A line of
+  one character is refused by every door (TOO SHORT TO SEND FROM HERE: TYPE IT IN ITS TERMINAL), so
+  "y" or "1" from the console box does not go. So is a line that begins with `!`, `#` or `?`, which
+  would change the mode of the prompt box (A LINE BEGINNING WITH !, # OR ? CHANGES THE MODE OF ITS
+  PROMPT BOX IN CLAUDE CODE: TYPE IT IN ITS TERMINAL. NOTHING WAS SENT). A slash command is not
+  refused. A paste drops every control character but the line break and the tab.
+- **Typed, not sent.** If the screen began asking, or the words were not seen in the box, the Enter
+  is not sent, and whoever sent them is told: TYPED, NOT SENT, the reason, and THE WORDS MAY BE IN
+  ITS PROMPT BOX OR IN A QUESTION'S OWN TEXT ROW: LOOK AT ITS TERMINAL BEFORE YOU PRESS ENTER THERE.
+  They are never typed a second time.
+- **From outside the terminal, only at rest.** At rest is READY or DONE, with the screen read and
+  clear, the prompt box seen empty, no turn running on the screen, and no background task counted.
+  `sendToAgent` refuses a session that is not; holding is the console's queue's
+  (`services/agent-queue.ts`), which looks again at the moment it types: in order, at most 8 for a
+  session, at most 30 minutes, and whatever is dropped is said. The table below says what becomes
+  of each kind of line.
+- **The terminal view is not guarded.** Keys typed there, and the answer strip, are his own hand:
+  Enter at a prompt there is him answering it. Main takes those keys (`console:write`) and his own
+  line (`console:send`) from the console window and a paired device, and from no other window
+  (docs/07 § The console has the table of who may call each console channel).
+
+**What becomes of a line that finds the session not at rest.** SkynetOS never clears a prompt box
+itself, and each refusal says which condition failed (`restRefusal`).
+
+| The session | A sentence (the "tell", a brief) | A task, a group post | An agent's message, a request's answer | His own line from the prompt box |
+|---|---|---|---|---|
+| is mid-turn | refused, said | held | held | goes in (Claude Code queues it) |
+| has a subagent or a background task still running (`background`) | refused, said | held | held | goes in |
+| failed its last turn | refused, said | refused | held | goes in |
+| is still starting | refused, said | held | held | refused |
+| has something in its prompt box, or is in shell `!` or memory `#` mode (`draft`) | refused, said | held until the box is empty | held | refused |
+| shows no prompt box that main can see (`no-box`) | refused, said | refused (he should hear at once if the reader is blind) | held | refused |
+| is waiting for an answer | refused, said | refused | held | refused: IT IS WAITING FOR AN ANSWER — ANSWER IN ITS TERMINAL FIRST. NOTHING WAS SENT |
+| has a screen that could not be read | refused, said | refused | held | refused |
+
+**What is still open.** An Enter, or his own letters, written in the few milliseconds between a
+dialog taking the keyboard and its frame reaching main cannot be called back. Measured on a real
+ConPTY with a stand-in program (not Claude Code): with main stalled 300 ms between the looks, an
+Enter reached a mounted dialog in 0 of 5 trials (5 of 5 before review 4), and a digit sent as a key
+in 0 of 48 (22 of 82 before); but in a sweep aimed at the Enter's own instant it arrived 0.7 to
+1.0 ms after the dialog mounted in 12 of 42 trials. What bounds that in practice is Claude Code's
+own refusal of keys just after a dialog mounts; whether an ordinary numbered permission dialog has
+it is not established. docs/07 § The console has the whole of it, with what the screen reader
+recognises and what it cannot.
+
+**What he will notice.**
+
+- If the reader misreads the real layout of the prompt box, every send is refused with a reason,
+  and a session whose box is never found stays STARTING. That is the designed failure. With
+  `SKYNET_SCREEN_DEBUG=1`, and never otherwise, each refused screen is saved under
+  `userData/screen-debug/` and the refusal says where.
+- Lines from outside always arrive as a paste, which an agent reads as pasted content.
+- An agent that leaves a dev server or a subagent in the background cannot be sent anything from
+  outside until its next turn ends with none running: a task, a group post and an agent's message
+  are held meanwhile (30 minutes at most), and a sentence is refused. His own line still goes.
+- A task, a group post and an agent's message wait for him to clear a draft, shell mode or memory
+  mode in that session's prompt box; a sentence is refused and says so.
+- More refusals while a reply QUOTES a key hint, a dialog's list or a survey (until it scrolls
+  away), in the agents view, and with a footer pill selected.
+- A send takes about half a second, and about 60 ms more for each look that woke late.
 
 ## The window
 
@@ -117,7 +261,8 @@ The rule is `agentReduce` in `packages/shared/agent-state.ts`, pure, 29 tests in
 - **The tab.** The agent's real terminal (scrollback 6,000 lines, keyboard goes straight in), with
   START / STOP / NEW above it and a prompt box below: Enter sends, Shift+Enter is a new line. To an
   agent that is not running, the prompt is the task it opens holding. While it NEEDS YOU, an answer
-  strip appears: ACCEPT (Enter), 1, 2, 3, DECLINE (Esc). While it works, INTERRUPT (Esc).
+  strip appears: ACCEPT (Enter), 1, 2, 3, DECLINE (Esc); the prompt box then sends nothing (§ Typing
+  into a session), because its Enter would be an answer. While it works, INTERRUPT (Esc).
 - **A session in its own window.** A popout session reads IN ITS OWN WINDOW: the console can show
   and drive only sessions it started.
 - **The tray.** Left click shows the console.
@@ -135,7 +280,7 @@ from `resolveIntent`; 18 tests in `test/console-voice.test.ts`), carried out in 
 | "who needs me", "status report", "how are my agents doing" | says what is waiting first, then what is working, then what finished |
 | "switch to the stalker agent", "show me the pace keeper terminal" | brings the console forward on that tab |
 | "what is truth quest waiting on", "how is the stalker agent doing", "is pacekeeper done yet" | that agent's state; for DONE, what it said |
-| "tell the stalker agent to run the Gradle build", "ask pacekeeper to bump the version" | sends the words into its session, or starts it with them as its task |
+| "tell the stalker agent to run the Gradle build", "ask pacekeeper to bump the version" | sends the words into its session when it is AT REST (below), or starts it with them as its task |
 | "start the giants agent", "stop the giants agent" | what the buttons do |
 | "open the console" | shows the window |
 
@@ -151,12 +296,46 @@ program, and with a roster both used to be answered "I do not see an agent calle
 **JARVIS never answers a permission prompt.** There is no op for it. "Yes" said to a microphone is
 not a hand on that dialog, here as everywhere in the voice path.
 
+**And a "tell" cannot answer one by accident (2026-11-30).** Into a running session, "tell" puts
+the words in (as a paste, since review 4) and presses Enter; at a permission prompt that Enter
+would accept the highlighted answer.
+So the words go in only when the session is at rest (READY or DONE), by the one rule everything
+that types asks (`atRest`, `packages/shared/agent-rest.ts`; § Typing into a session): once here with
+what the hooks say, and again where the typing is done, with the session's screen. Otherwise
+nothing is typed and nothing is kept for later, and he says why: "Stalker is waiting for an answer: go to its
+terminal. I have not sent it.", "Stalker is in the middle of a turn. Say it again when it is done:
+I have not sent it.", and the same for starting, failed, just closed, not known, and since review 4
+for something still running in the background, something already in its prompt box, and a prompt
+box main cannot see. Before this, a "tell" went in whatever the session was doing
+(`test/workbench-seam.test.ts`).
+
+**What a sentence can do, spoken or typed, said plainly (review 4).** A line typed into the JARVIS
+window's text box takes the same path as a spoken one (`voice:typed`, which main takes from the
+JARVIS window and the board window and from nobody else; main cuts it to 600 characters). The board
+window reads it and calls `console:voice`, which is the board window's alone. So by typing there he
+can TELL an agent (the words go into its embedded session at rest; an agent that is not running is
+started with them as its task; one in a popout is sent nothing), STOP one (its live session ends,
+embedded or popout, with no check in main: the board page asks first only while hands are armed)
+and START one. Main cannot tell his typed words from words a page invented: the screen check
+protects a prompt, only the armed ask protects STOP, and nothing protects START. And the console's
+"tell X to …" has no send word and no take-back: "tell stalker to delete the branch, no wait, never
+mind" goes whole to an agent at rest. Inside the globe a sentence that ends in "send" is the
+Workbench's brief instead, which can be taken back and which main refuses for a typed line
+(docs/14 § The seam; docs/07 § The Workbench).
+
 ## From the phone
 
 The console is what a paired device gets since 2026-11-28 (`#board` still gives the board). It is
-the same page over the same bridge (docs/08); every console channel except `console:showBoard` and
-`console:voice` is in `REMOTE_METHODS`, by William's choice of **full control**: start and stop
-agents, read their terminals, send prompts, answer permission prompts. On a small screen the rail
+the same page over the same bridge (docs/08); every console channel except `console:showBoard`,
+`console:openUrl` and `console:voice` is in `REMOTE_METHODS`, by William's choice of **full control**: start and stop
+agents, read their terminals, send prompts, answer permission prompts. One exception, since
+2026-11-30: the same page opened in a browser ON THIS PC, while hands are armed, may look and may
+start an agent, and is refused everything that types into or answers one or stops something
+(HANDS ARE ARMED AT THIS PC): a pinch is a click, and a browser is not a window main can keep a
+pinch off. A phone on the tailnet is not affected. Since review 4 "another machine" is something
+main has to see positively (one forwarded address, in Tailscale's own ranges, that is not this
+PC's): a device that arrives by any other tunnel is treated as this PC, and refused the same things
+while hands are armed (docs/07 § Remote devices). On a small screen the rail
 is a sheet over the session, targets are 44 px, and the prompt box is 16 px so iOS does not zoom.
 
 One terminal has one size: the last window to resize it sets it, so a phone and the desk looking at
@@ -222,8 +401,10 @@ Two segmented controls beside the view tabs: MODEL (AUTO, FABLE, OPUS, SONNET, H
 (AUTO, LOW, MED, HIGH, XHIGH, MAX). A choice is saved per agent (`userData/console-prefs.json`)
 and laid over the launch flags (`applyChoice`): AUTO leaves the node's own model or the
 availability rule's (Fable while it lasts, else Opus). If the session is running and at rest, the
-matching `/model` and `/effort` commands are typed into it at once; mid-turn, the choice waits for
-the next start. The board's `model` field is untouched.
+matching `/model` and `/effort` commands are sent into it at once (as a paste, like every line from
+outside its terminal: § Typing into a session); mid-turn, or not at rest for any other reason, the
+choice waits for the next start. The board's `model` field is untouched. *Not proven live:* that
+Claude Code takes a pasted slash command as a command.
 
 ### Files and images
 
@@ -235,12 +416,27 @@ paths, and Claude Code reads them like any other file here. Nothing is executed 
 
 ### Group chats
 
-`+` beside GROUP CHATS: a name and two to eight agents. A message there goes to every member at
-once as a prompt that says it is a group, who else is in it, the rules (take only your own
+`+` beside GROUP CHATS: a name and two to eight agents. A message there goes to every member
+as a prompt that says it is a group, who else is in it, the rules (take only your own
 repository's part, say what you are taking, report with the commands you ran, hand off rather than
 edit another's repo), and **what the other members have said since this member last heard**. A
-member that is not running is started with it. Each member's reply, its next finished turn, is
-posted back to the group. Members reach each other directly with `agent_send`.
+member that is not running is started with it. A running member is sent it only at rest: one that
+is mid-turn, still starting, has something in its prompt box or has a background task running has
+it held and gets it when it next comes to rest (the thread says what it is held for), and one that
+is waiting on him, has failed, or whose screen or prompt box cannot be read is not sent it (the
+thread says that too). Each member's reply is posted back to the group. Members reach each other
+directly with `agent_send`.
+
+**Whose words a reply is** (review 4). A hook says only THAT a member's turn ended. The reply's
+words are read by main from that session's own transcript, which it finds from the conversation id
+it launched the session with, and only once the session's own screen shows the turn is over. The
+reply is the turn the prompt started: the first to begin after its Enter. Before, the words were
+taken from the `Stop` hook, which any process of his can post for any session: a forged one wrote a
+member's "reply" into the thread, and the thread was then quoted to the other members inside his
+next post. Where the transcript cannot be read within about 2 s, the thread says
+`A HOOK SAYS <NAME>'S TURN ENDED; ITS REPLY COULD NOT BE READ FROM ITS TRANSCRIPT — SEE ITS TAB. NOTHING IS QUOTED`.
+A tab's last-message line still comes from the `Stop` hook: it is shown, never typed or
+quoted. Every name that goes into a typed line has its control characters and line breaks removed.
 
 There is deliberately no live relay of every reply to every member: two agents answering each
 other is a loop that spends his usage for nothing. The room's state travels with his next message,
@@ -252,9 +448,19 @@ Every console session gets one more MCP server, `skynet-comms` (`tools/skynet-co
 thin proxy like `skynet-mcp.mjs`), with three tools: `agent_roster` (names, folders, states),
 `agent_send` (a message to one agent by name) and `group_read`. A message lands in the recipient's
 session as a prompt whose first line is `[MESSAGE FROM <name> — an agent, not William]`; if the
-recipient is mid-turn or waiting on William it is held until its turn ends. At most 3 an hour per
-recipient (docs/07), 4,000 characters, only to a session the console is running. It is not the
-board's tool set: an agent without `skynet` on its node still cannot edit the board.
+recipient is not at rest (mid-turn, waiting on William, something in its prompt box, a background
+task still running, or a screen or prompt box that cannot be read) it is held and sent when it next
+is, at most 5 held for one recipient and 30 minutes each. At most 3 an hour per recipient (docs/07),
+4,000 characters, only to a session the console is running. It is not the board's tool set: an agent
+without `skynet` on its node still cannot edit the board.
+
+**Who a message is from is main's to say** (review 4). Each embedded launch is given a random key
+in its environment (`SKYNET_SESSION_ID`), held in memory only and forgotten when the process goes,
+and the comms tools present that; main looks the session up itself. Before, they sent the session's
+row id, which is a name anybody can read, so whatever held the pipe's token could send "from" any
+agent. What the line can honestly claim is "from the session SkynetOS started under that name, or
+something that read that process's environment". The sender's own conversation says SENT, HELD or
+NOT SENT once that is known; it used to read SENT before the delivery had been tried.
 
 ### The loadout
 
@@ -290,7 +496,7 @@ The page a device gets is a home-screen app: a web manifest, an Apple touch icon
 as a sheet, 44 px targets, 16 px inputs. The walkthrough is
 `docs/guides/console-on-iphone-ipad.md`.
 
-## Slice 3: getting unstuck (built 2026-11-28; proven by `npm run smoke:console`, 19 of 19)
+## Slice 3: getting unstuck (built 2026-11-28; proven that day by `npm run smoke:console`, 19 of 19)
 
 William, after an afternoon on the phone: "a connection refresh button in the console … it
 occasionally says the connection was disconnected and the only way to reestablish it is to fully
@@ -359,13 +565,17 @@ do not survive a restart of SkynetOS, and neither does the session that made the
 Claude Code asks, on screen and with no hook, whether to trust a folder a session "hasn't worked
 here before": at startup for a new working folder, and for every added folder, whether it came
 from `/add-dir` or from `--add-dir` at launch. The highlighted answer is **No**. Before this the
-tab read READY or WORKING while it waited. Now main reads the settled screen (`screenQuestion`,
-tested against the words as drawn) and the tab says NEEDS YOU · CLAUDE CODE ASKS WHETHER TO TRUST A
+tab read READY or WORKING while it waited. Now main reads the screen and the tab says NEEDS YOU · CLAUDE CODE ASKS WHETHER TO TRUST A
 FOLDER. The answer strip has **↑ ↓** beside ACCEPT, so Yes is ↓ then ACCEPT, from the desk or a
 phone. SkynetOS does not answer it for him: it is Claude Code's safeguard about running that
-folder's own skills, commands and git settings. It is the one place the console reads state off
-the screen, and it can go stale with a Claude Code update; the fallback is what it was before,
-SEE IT and the terminal.
+folder's own skills, commands and git settings. This was the one place the console read state off
+the screen, from the tail of the output (`screenQuestion`). Since 2026-11-30 the screen itself is
+followed, in every phase, and read by `readAgentScreen` (§ State, § Typing into a session): any
+dialog with a list and a pointer reads NEEDS YOU, hook or no hook. Since review 4 that holds
+for a pointer drawn as `>` as well as the heavy arrow `❯` (the program draws `>` where the terminal
+is not known to draw the arrow). It can go stale with a Claude Code update. Then a question may read READY and the terminal is where to look; but since review 4 a
+dialog the reader does not recognise usually has no prompt box under it, and nothing is typed into
+a screen with no prompt box.
 
 **The calendar.** JARVIS-PRIME runs in `C:/dev`, and the Reclaim connector is declared in
 `C:/dev/SkynetOS/.mcp.json`, which only sessions started inside the SkynetOS folder load. The kit
@@ -392,6 +602,11 @@ merge. What is true of the two together, each line with its test; none of it has
   keys (the answer strip), and removing a group (`test/armed-confirm.test.ts`).
 - **"Stop the … agent" by voice asks first while hands are armed**, as the board's kill does. Show,
   status, start and tell do not.
+- **The same page in a browser on this PC is not this window.** A pinch can press a browser. So
+  while hands can press, a remote call that comes from this PC is refused everything that types
+  into or answers an agent or stops something, in words (docs/07 § Remote devices;
+  `test/review3-typing-remote.test.ts`, `test/review4-remote.test.ts`). A phone on the tailnet is
+  unaffected; a device that arrives by any other tunnel is treated as this PC.
 - **The desktop helper types nothing here.** The console is SkynetOS's own window, so a spoken plan,
   a replayed action and dictation are refused in it: dictation does not type into the prompt box.
   "Tell the … agent to …" is the way in by voice. A popout session's Windows Terminal is another
@@ -405,6 +620,45 @@ merge. What is true of the two together, each line with its test; none of it has
   "tell the stalker agent to re-arm gestures" sends nothing (`gestureBelt` runs before the console
   rule; `test/intent-console-gesture.test.ts`).
 
+## The smoke run (`npm run smoke:console`)
+
+Proof, not a claim (`services/console-smoke.ts`). It opens the console window and drives REAL
+embedded Claude Code sessions through what the console promises, photographing each step and
+writing `console-smoke.log` beside the pictures. The sessions are probes, not William's agents:
+three of them, bound to this repository's folder, on a board id no board file has, on Haiku with
+one-line prompts, and in the roster only during the run.
+
+- **Step 1.** A session starts, works and finishes, and the hooks say so.
+- **Step 2.** A second prompt is sent into it, and its conversation feed has both turns. This send is
+  the first time the typing rule meets a real screen, so the run prints every look the rule took:
+  the phase, the screen, the prompt box, busy, the background count, how late the look woke, and the
+  reason for any no. It prints the same for any later send that is refused. Not a word of the screen
+  is printed; with `SKYNET_SCREEN_DEBUG=1` each refused screen is saved and the refusal names the
+  file.
+- **Step 3.** The loadout and the comms server are attached (the session calls `agent_roster`); and
+  an agent asks for a folder, is granted it, and is restarted holding it.
+- **Step 4.** A file is uploaded in pieces and lands where the console says.
+- **Step 5.** The PR and CI queue reads this repository through `gh`.
+- **Step 6.** A group chat with two members gets one message, and both replies are posted back.
+- **Step 6b, new with review 4: a real permission dialog, and nothing typed into it.** A third probe
+  is asked to write a file. The run waits for main's own reading of the screen to say ASKING, then
+  tries both doors, `sendToAgent` and `deliverToAgent`, and both must refuse with nothing written to
+  the terminal: no words, no Enter. THE DIALOG IS NEVER ANSWERED. The probe is ended by stopping its
+  process, and the run checks that the write never happened. If a hook says the probe is asking and
+  the screen reading does not, that is a FAIL that names the reader (and even then nothing is typed:
+  a hook that says asking refuses). If this machine's settings allow the write, no dialog is raised,
+  and the run says that the reading of a real dialog was not checked.
+- **Step 7.** The same console, over the remote bridge, in an iPhone-sized and an iPad-sized window.
+
+The run presses Enter on its own probes' prompts (raw keys), which nothing else in SkynetOS does. So
+it is **not available in an installed (packaged) copy**, whatever its environment says: it is
+refused in the log, and is run from the repository. Until review 4 two environment variables were
+all that stood in front of it.
+
+**Not run since the typing rule was rebuilt.** The 19 of 19 above was 2026-11-28, before reviews 3
+and 4. The next run is the first time the rule, the screen reader and the prompt box's layout meet
+a real session; a misread layout will show in step 2 or in 6b, as refusals with their reasons.
+
 ## What is NOT built yet
 
 | | |
@@ -413,8 +667,7 @@ merge. What is true of the two together, each line with its test; none of it has
 | **Push notifications** | A phone learns that an agent needs him by looking. A web app on iOS can be sent a push only through Apple's service, which needs a server on the internet; not built |
 | **Words between tool calls in CHAT** | Only in TERMINAL (see CHAT above) |
 | **Voice for groups** | JARVIS's console sentences reach one agent; there is no "tell the mods group …" |
-| **A group member's failure to reply** | A member that ends its turn with nothing posts "(finished without a reply)"; one that never ends its turn posts nothing, and its own tab says why |
-| **Workspace trust** | The first session in a folder Claude Code has not seen shows its trust question in the terminal; it reads as STARTING until answered there |
+| **A group member's failure to reply** | A member that ends its turn with nothing posts "(finished without a reply)"; one that never ends its turn posts nothing, and its own tab says why; one whose reply cannot be read from its transcript is said so in the thread, with nothing quoted (§ Group chats) |
 | **The loadout on a popout launch** | Only console (embedded) launches get the kit and the comms server |
 
 ## Still open
@@ -423,6 +676,12 @@ merge. What is true of the two together, each line with its test; none of it has
   false`). Behind the console that is wasted GPU. The fix is to pause its ticker while hidden, or to
   move intent resolution to main so the board can really close.
 - **Not tried by William**, not tried on a phone, not tried elevated.
+- **The typing rule has not met a live session.** Everything in § Typing into a session since
+  2026-11-30 was tested against terminals the tests draw and a stand-in program. What only a real
+  session can settle: that the prompt box's rules and glyph start in the first two columns; that
+  its placeholder is drawn faint and a typed draft never is; how a paste is shown; where the
+  surveys are drawn; and whether an ordinary permission dialog refuses an Enter just after it
+  mounts. The smoke run is where that is first seen (§ The smoke run).
 - **The installer.** `electron-builder.yml` now ships node-pty unpacked from the asar; no packaged
   build has been made or run since.
 - **Two machines.** The laptop has the same roster and no `C:/dev/…` for several of them; they read
@@ -438,4 +697,5 @@ merge. What is true of the two together, each line with its test; none of it has
 5. BOARD (top right) shows the board. Closing the board hides it; closing the console quits.
 6. For admin agents: an elevated PowerShell, `npm run autostart:on`, then
    `npm run autostart:elevated:on`, then log off and on.
-7. `npm run smoke:console` reruns the proof (one short Haiku turn).
+7. `npm run smoke:console` reruns the proof from the repository (a few short Haiku turns across
+   three probes; § The smoke run). It does not run in an installed copy.

@@ -16,9 +16,20 @@
  * the bytes a frame leaves for the collector; and stills of the layers meeting. No name in any of it
  * is invented: the map is a directory walk, the replay is git's account of real files.
  *
+ * WAVE 3 (2026-11-30, when the eight features were joined). `spec.wave3` feeds the scene everything the
+ * wave added, THROUGH THE RENDERER'S OWN SEAM (`renderer.setAgents`, `renderer.setSince`, the
+ * controller's own deeds and keys): agents on real files of the map (the AGENTS themselves, their
+ * names and their waits are made here for the picture: a probe has no sessions), what changed since he
+ * left on real files, the lens, the thread and three stations, and the options ring. Then the same
+ * three measures with all of it on, the lens's own cost with the ray moving, and the wave's stills.
+ *
  * Nothing here opens a camera, plays a sound, or shows a window.
  */
 import { HOLOGRAM_PALETTE } from '@shared/hologram.js';
+import { AGENTS_VERSION } from '@shared/workbench-agents.js';
+import { readAgentsReport } from '@shared/workbench-agents-view.js';
+import { SINCE_VERSION } from '@shared/workbench-since.js';
+import { readSinceReport } from '@shared/workbench-since-view.js';
 import { orbitsLoad, sceneAt } from './workbench-probe-orbits-page.mjs';
 import { levels, quantiles, staged } from './workbench-probe-page.mjs';
 import { presenceLoad, recorded, sampleOf, scripted } from './workbench-probe-presence-page.mjs';
@@ -95,7 +106,134 @@ function stage(spec, options) {
     wb.hand(s, now);
   };
   st.run = (ms) => { for (let t = 0; t < ms; t += FRAME) { clock.t = st.t; st.live(st.t); st.frame(); } };
+  st.said = [];
+  // The controller's ports, as a window with no main has them: a deed that needs main says so; the caption is kept.
+  wb.ports = { deed: null, tick: null, say: (line) => { st.said.push(line); }, speak: null, stations: null, filter: null };
+  if (spec.wave3) wave3(st, spec);
   return st;
+}
+
+/* ────────────────────────── wave 3: fed through the renderer's own seam ────────────────────────── */
+
+/** Every file of the map as the eye has it now: where on the canvas (NDC), and whether it is in front of him. */
+function scout(st) {
+  const { wb, r } = st;
+  const { g } = globalThis.__probeWorldInfo;
+  const snap = globalThis.__probeWorld.snapshot;
+  const globe = r.orbits.globe;
+  if (!globe.lastFrame) return [];
+  const pose = wb.pose, m = globe.lastFrame.rot, vp = pose.viewProj;
+  return snap.entries.filter((e) => !e.dir).map((e) => {
+    const ux = g.xyz[e.slot * 3] * pose.mirror, uy = g.xyz[e.slot * 3 + 1], uz = g.xyz[e.slot * 3 + 2];
+    const wx = (m[0] * ux + m[3] * uy + m[6] * uz) * pose.sphere, wy = (m[1] * ux + m[4] * uy + m[7] * uz) * pose.sphere, wz = (m[2] * ux + m[5] * uy + m[8] * uz) * pose.sphere;
+    const cw = vp[3] * wx + vp[7] * wy + vp[11] * wz + vp[15];
+    const front = cw > pose.near * 1.5;
+    return { path: e.path, slot: e.slot, front, nx: front ? (vp[0] * wx + vp[4] * wy + vp[8] * wz + vp[12]) / cw : 0, ny: front ? (vp[1] * wx + vp[5] * wy + vp[9] * wz + vp[13]) / cw : 0, behind: cw < 0 ? -cw : 0 };
+  });
+}
+
+/** The file of the map nearest a point of the canvas that nobody has taken. */
+function nearTo(seen, nx, ny, taken) {
+  let best = null, d = 9;
+  for (const e of seen) {
+    if (!e.front || taken.has(e.path) || Math.abs(e.nx) > 0.92 || Math.abs(e.ny) > 0.88) continue;
+    const dd = (e.nx - nx) ** 2 + (e.ny - ny) ** 2;
+    if (dd < d) { d = dd; best = e; }
+  }
+  if (best) taken.add(best.path);
+  return best;
+}
+
+/**
+ * Everything wave 3 added, into a staged scene, by the calls the window makes. `spec.wave3` is `true`
+ * for all of it, or an object naming what to leave out: { agents, since, lens, thread } each false.
+ */
+function wave3(st, spec) {
+  const { r, wb } = st;
+  const world = globalThis.__probeWorld;
+  const want = spec.wave3 === true ? {} : spec.wave3;
+  const now = world.now;
+  r.agents.clock = () => now;
+  const seen = scout(st);
+  const taken = new Set();
+  st.w3 = { orbs: [], since: 0, places: [] };
+  if (want.agents !== false && seen.length) {
+    // The agents are made here, for the picture. Each sits on a REAL file of the map.
+    const at = (nx, ny) => nearTo(seen, nx, ny, taken)?.path;
+    const behind = seen.filter((e) => !e.front).sort((a, b) => b.behind - a.behind).map((e) => e.path);
+    const wait = (kind, tool, agoMs) => ({ since: now - agoMs, kind, ...(tool ? { tool } : {}) });
+    const orb = (id, label, hallmark, state, source, path, extra = {}) => ({ id, label, hallmark, state, source, ...(path ? { at: path, atSince: now - 40_000 } : {}), ...extra });
+    const shared = at(-0.22, -0.3);
+    const orbs = [
+      orb('probe-wait-view', 'CC-BUILDER', 7, 'waiting', 'hook', at(0.42, 0.34), { wait: wait('permission', 'Bash', 95_000), console: true }),
+      orb('probe-wait-behind', 'CC-STALKER', 2, 'waiting', 'hook', behind[0], { wait: wait('question', undefined, 41_000), console: true }),
+      orb('probe-wait-late', 'CC-ATLAS', 12, 'waiting', 'transcript', behind[40], { wait: wait('input', undefined, 600_000) }),
+      orb('probe-work-1', 'CC-RENDER', 4, 'working', 'hook', at(-0.5, 0.42), { console: true }),
+      orb('probe-work-2', 'CC-VOICE', 9, 'working', 'hook', shared, { console: true }),
+      orb('probe-work-3', 'CC-DOCS', 14, 'working', 'transcript', shared),
+      orb('probe-idle-1', 'CC-BOARD', 0, 'idle', 'hook', at(0.62, -0.4), { console: true }),
+      orb('probe-idle-2', 'CC-MAIL', 5, 'idle', 'transcript', at(-0.7, -0.1)),
+      orb('probe-ended', 'CC-BAKE', 10, 'ended', 'hook', at(0.1, 0.62)),
+      orb('probe-unknown', 'CC-PROBE', 3, 'unknown', 'transcript', at(0.74, 0.12)),
+      orb('probe-ranked', 'CC-ELSEWHERE', 1, 'working', 'transcript', undefined),
+      orb('probe-ranked-wait', 'CC-REMOTE', 8, 'waiting', 'hook', undefined, { wait: wait('permission', 'Edit', 12_000) })
+    ];
+    const read = readAgentsReport({ v: AGENTS_VERSION, at: now, orbs, hooks: 'partial' });
+    if (!read.ok) throw new Error(`THE PROBE'S OWN AGENTS REPORT WAS REFUSED: ${read.reason}`);
+    r.setAgents(read.report);
+    st.w3.orbs = read.report.orbs;
+  }
+  if (want.since !== false && seen.length) {
+    // What changed since he left: REAL files of the map, newest first, by an agent, on disk with none, while a command ran.
+    const front = seen.filter((e) => e.front && Math.abs(e.nx) < 0.95 && Math.abs(e.ny) < 0.9);
+    const pick = [];
+    for (let i = 0; i < front.length && pick.length < (spec.sinceFiles ?? 48); i += Math.max(1, Math.floor(front.length / (spec.sinceFiles ?? 48)))) pick.push(front[i]);
+    const hidden = seen.filter((e) => !e.front).slice(0, 12);
+    const files = [...pick, ...hidden].map((e, i) => ({
+      path: e.path, who: i % 5 === 3 ? ['you'] : i % 5 === 4 ? ['command'] : ['agent'], sessions: i % 5 < 3 ? ['probe-work-1'] : i % 5 === 4 ? ['probe-work-2'] : [],
+      edits: 1 + (i % 4), lastAt: now - 60_000 - i * 31_000, ...(i % 11 === 6 ? { created: true } : {})
+    }));
+    const report = {
+      v: SINCE_VERSION, from: now - 4 * 3_600_000 - 17 * 60_000, to: now, first: false, files,
+      sessions: [
+        { id: 'probe-wait-view', label: 'CC-BUILDER', state: 'waiting', turns: 3, files: 9, lastAt: now - 95_000 },
+        { id: 'probe-work-1', label: 'CC-RENDER', state: 'running', turns: 6, files: 31, lastAt: now - 4000 },
+        { id: 'probe-ended', label: 'CC-BAKE', state: 'finished', turns: 2, files: 4, lastAt: now - 2_400_000 }
+      ],
+      totals: { files: files.length, edits: files.reduce((a, f) => a + f.edits, 0), sessions: 3, waiting: 1, yours: files.filter((f) => f.who[0] === 'you').length, created: files.filter((f) => f.created).length, missing: 0 },
+      truncated: false
+    };
+    const read = readSinceReport(report);
+    if (!read.ok) throw new Error(`THE PROBE'S OWN SINCE REPORT WAS REFUSED: ${read.reason}`);
+    st.w3.sinceReport = read.report;
+    st.w3.since = files.length;
+    // `spec.entry`: the report arrives as it does in the app, with nothing done yet: the entry plays from the top.
+    if (spec.entry !== false) r.setSince(read.report);
+  }
+  if (want.thread !== false && seen.length && spec.state === 'inside') {
+    // Three places he went to, each kept as a station; then back to where he began: a thread with three legs.
+    const stops = [nearTo(seen, -0.5, 0.2, taken), nearTo(seen, 0.45, 0.36, taken), nearTo(seen, 0.3, -0.42, taken)].filter(Boolean);
+    stops.forEach((stop, i) => {
+      wb.perform({ deed: 'bring', path: stop.path }, 'key');
+      for (let k = 0; k < 70; k++) { clock.t = st.t; st.frame(); }
+      wb.perform({ deed: 'station', n: i + 1, save: true }, 'key');
+      st.w3.places.push(stop.path);
+    });
+    if (spec.threadHome === true) { for (let k = 0; k < 2; k++) { wb.perform({ deed: 'back' }, 'key'); for (let q = 0; q < 70; q++) { clock.t = st.t; st.frame(); } } }
+  }
+  if (want.lens !== false && spec.lens !== false) r.world.setLens(true);
+  // The entry is over unless the still is OF it: the marks stay on the wall, the words are gone.
+  if (spec.entry === 'over') r.since.skip();
+}
+
+function counts3(st) {
+  const { r, wb } = st;
+  const lens = r.world.stats().lens;
+  return {
+    orbs: r.agents.stats().orbs, waiting: r.agents.stats().waiting, waitPlates: r.agents.stats().plates, edgeMarks: r.agents.stats().edges, agentSprites: r.agents.stats().sprites,
+    since: r.since.stats().phase, sincePlaces: r.since.stats().places, sinceUnseen: r.since.stats().unseen, navSegments: r.nav.segments, threadOnPicture: r.nav.onPicture,
+    lens: lens.on, lensInside: lens.inside, lensRows: lens.rows, ring: wb.ring.mode, thread: wb.readout().thread, stations: wb.readout().stations, plates: r.world.stats().plates, platesHeld: r.world.stats().platesHeld
+  };
 }
 
 const done = (st) => { st.r.destroy(); st.canvas.remove(); };
@@ -131,8 +269,57 @@ export function combinedBudget(spec) {
     for (const k of Object.keys(rows)) rows[k].push(p[k]);
   }
   performance.now = () => clock.t;
-  const out = { spec, rendered: r.stats().rendered, input: quantiles(input), ...counts(st) };
+  const out = { spec, rendered: r.stats().rendered, input: quantiles(input), ...counts(st), ...(spec.wave3 ? { w3: counts3(st) } : {}) };
   for (const k of Object.keys(rows)) out[k] = quantiles(rows[k]);
+  done(st);
+  return out;
+}
+
+/**
+ * THE LENS's own cost, with the ray MOVING. Its builder could not tell it from the spread between two
+ * runs. So here it is never two runs: ONE scene, the ray swept along the same path, the lens turned on
+ * and off in alternating batches, back to back, many times. Each batch's frames are kept; the node
+ * side compares the two sets and says how sure the difference is. `spec.measure`: false (CPU time to
+ * build and submit, which is where a lens that walks a lattice and writes a few hundred quads spends
+ * its time) or 'frame' (one wait for the GPU at the end of the frame).
+ */
+export function wave3Lens(spec) {
+  const st = stage({ ...spec, hand: 'none', touches: false, wave3: { lens: false }, entry: 'over' }, { manual: true, measure: spec.measure });
+  if (st.error) { done(st); return { spec, error: st.error }; }
+  const { r, wb } = st;
+  st.run(3000);
+  const realNow = globalThis.__realNow;
+  performance.now = realNow;
+  const point = { kind: 'point', x: 0, y: 0, t: 0 };
+  const batches = { on: [], off: [] };
+  const inside = [];
+  let k = 0;
+  const sweep = (frames, keep) => {
+    for (let i = 0; i < frames; i++, k++) {
+      // A slow figure of eight over the middle two thirds of the view: the ray crosses crowded and empty wall alike.
+      point.x = Math.sin(k * 0.021) * 0.62; point.y = Math.sin(k * 0.043) * 0.55; point.t = st.t;
+      wb.act(point, 'mouse');
+      r.renderFrame(st.t);
+      st.t += FRAME;
+      if (keep) { keep.push(r.stats().passes.total); if (r.world.lensOn) inside.push(r.world.stats().lens.inside); }
+    }
+  };
+  for (let pair = 0; pair < (spec.pairs ?? 12); pair++) {
+    for (const on of pair % 2 ? [false, true] : [true, false]) {
+      r.world.setLens(on);
+      sweep(40, null);
+      const keep = [];
+      sweep(spec.frames ?? 300, keep);
+      batches[on ? 'on' : 'off'].push(keep);
+    }
+  }
+  performance.now = () => clock.t;
+  const all = (set) => set.flat();
+  const mean = (xs) => xs.reduce((a, b) => a + b, 0) / Math.max(1, xs.length);
+  const out = {
+    spec, on: quantiles(all(batches.on)), off: quantiles(all(batches.off)), onMeans: batches.on.map(mean), offMeans: batches.off.map(mean),
+    onP95: batches.on.map((b) => quantiles(b).p95), offP95: batches.off.map((b) => quantiles(b).p95), filesInside: quantiles(inside), ...counts(st), w3: counts3(st)
+  };
   done(st);
   return out;
 }
@@ -382,6 +569,151 @@ export function combinedShots(spec) {
     st.run(400);
     const ro = st.wb.readout();
     return at && ro.card ? `ray on the card of ${ro.hover?.name}` : 'THE RAY FOUND NO CARD';
+  });
+
+  return { shots };
+}
+
+/* ────────────────────────── wave 3: the stills of everything together ────────────────────────── */
+
+/** The ray, put on the orb of session `id` by the agents' layer's own answer; the NDC point, or null when it is not in view. */
+function onOrb(st, id) {
+  const { r, wb } = st;
+  const index = r.agents.view.indexOf(id);
+  const at = new Float64Array(2);
+  if (index < 0 || !r.agents.where(index, at)) return null;
+  for (let dy = 0; dy <= 0.4; dy += 0.004) for (const dx of [0, -0.008, 0.008]) {
+    if (r.agents.pick(at[0] + dx, at[1] + dy) !== index) continue;
+    wb.act({ kind: 'point', x: at[0] + dx, y: at[1] + dy, t: st.t }, 'mouse');
+    return [at[0] + dx, at[1] + dy];
+  }
+  return null;
+}
+
+/**
+ * The wave's stills, each from a renderer of its own, every layer mounted as the app mounts it:
+ *
+ *   entry-0s .. 10s  "since you left" leading the entry: the words at once; the places lighting from
+ *                    two seconds; all of them lit; the words gone at ten and the marks left
+ *   lens-dense       the lens on the most crowded place the view holds
+ *   ring-file        the options ring open on a file of the wall, a direction aimed at
+ *   ring-agent       the same ring on an agent's orb: a session is not a file, and its sectors say so
+ *   wait             an agent waiting IN VIEW (the plate beside its orb) and two waiting BEHIND him
+ *                    (marks at the edge with an arrow along the shortest turn), and one in the rank
+ *   thread           three places he went to, each a station, and the thread back through them
+ *   hand             a hand engaged: its frame at the edge of the view, over everything
+ *   everything       all of it at once
+ */
+export function wave3Shots(spec) {
+  const shots = [];
+  const tag = spec.tag;
+  const shoot = (st, name, says, note) => { clock.t = st.t; st.frame(); shots.push({ ...capture(st, name, says), w3: counts3(st), said: st.said.slice(-2), note: note ?? null }); };
+  const each = (name, says, s, act) => {
+    const st = stage({ ...spec, state: 'inside', hand: 'none', touches: false, wave3: true, entry: 'over', ...s }, { manual: true });
+    if (st.error) { shots.push({ name, error: st.error }); done(st); return; }
+    try { shoot(st, name, says, act(st)); } catch (err) { shots.push({ name, error: String(err?.stack ?? err) }); }
+    done(st);
+  };
+
+  // THE ENTRY: one renderer, four moments. The report arrives as it does in the app: he is inside and has done nothing.
+  {
+    const st = stage({ ...spec, state: 'inside', hand: 'none', touches: false, wave3: { lens: false, thread: false }, entry: false }, { manual: true });
+    if (st.error) shots.push({ name: `${tag}-entry`, error: st.error });
+    else {
+      try {
+        st.r.setSince(st.w3.sinceReport);
+        const until = (ms) => { let guard = 0; while (st.r.since.stats().phase === 'playing' && st.r.since.stats().t < ms && guard++ < 2000) { clock.t = st.t; st.frame(); } };
+        const moments = [
+          [0, '0s', 'the entry at 0 s: SINCE YOU LEFT leads. The words at the head of the view, at once: since when, who is waiting on him (first, by name), the totals; nothing on the wall has lit yet'],
+          [2600, '2s', 'the entry at 2.6 s: the places have begun to light, oldest change first, each with a ring that grows and a square that stays; the legend under the words is made of the same marks'],
+          [5200, '5s', "the entry at 5.2 s: half the places lit; solid squares an agent wrote, dotted ones changed on disk with no agent, a chevron where an agent's command ran, a plus where a file was created"],
+          [10400, '10s', 'the entry at 10.4 s: the words have gone by themselves; every changed place keeps its mark until he has looked at it']
+        ];
+        for (const [ms, label, says] of moments) {
+          if (ms > 0) until(ms);
+          if (ms >= 10000) for (let i = 0; i < 20; i++) { clock.t = st.t; st.frame(); }
+          shoot(st, `${tag}-entry-${label}`, says, `since ${st.r.since.stats().phase} at ${Math.round(st.r.since.stats().t)} ms: ${st.r.since.stats().lit} of ${st.r.since.stats().places} places lit`);
+        }
+      } catch (err) { shots.push({ name: `${tag}-entry`, error: String(err?.stack ?? err) }); }
+    }
+    done(st);
+  }
+
+  each(`${tag}-lens-dense`, 'the lens on the most crowded place in view: a ring on the wall under the tiles, every file inside it named beside it and tied to its pin, the facts of the one under the ray on a plate; the rows keep off the cards and the waiting plate', { wave3: { thread: false } }, (st) => {
+    let best = null, most = -1;
+    // The middle of the view, where there is room on both sides for the rows: the place with the most files that get a row.
+    for (let gy = -4; gy <= 4; gy++) for (let gx = -6; gx <= 6; gx++) {
+      const x = gx / 12, y = gy / 10;
+      st.wb.act({ kind: 'point', x, y, t: st.t }, 'mouse');
+      for (let i = 0; i < 12; i++) { clock.t = st.t; st.frame(); }
+      const lens = st.r.world.stats().lens;
+      const n = st.wb.rayStopped ? -1 : lens.rows * 100 + lens.inside;
+      if (n > most) { most = n; best = [x, y]; }
+    }
+    if (!best) return 'NO PLACE FOR THE LENS';
+    st.wb.act({ kind: 'point', x: best[0], y: best[1], t: st.t }, 'mouse');
+    st.run(700);
+    const lens = st.r.world.stats().lens;
+    return `the lens at ${best.map((v) => v.toFixed(2)).join(', ')}: ${lens.inside} files inside, ${lens.rows} rows drawn, ${lens.dropped} without a row, plate ${lens.plate ? 'drawn' : 'held'}`;
+  });
+
+  each(`${tag}-ring-file`, "the options ring open on a file of the wall (C, then the right arrow: EDITOR aimed at). Eight sectors that never move; the ones that do not apply to this file are dotted and dim. The file's own name plate keeps off the ring", { wave3: { lens: false, thread: false } }, (st) => {
+    const cards = new Set(st.r.orbits.describe().map((c) => c.id));
+    const at = sweep(st, (ro, x, y) => ro.hover && !ro.card && !ro.orb && !cards.has(ro.hover.id) && Math.abs(x) < 0.5 && Math.abs(y) < 0.45);
+    if (!at) return 'NO FILE UNDER THE RAY';
+    const file = st.wb.readout().hover;
+    st.wb.act({ kind: 'select', t: st.t }, 'key');
+    st.wb.act({ kind: 'context', t: st.t }, 'key');
+    st.run(500);
+    st.wb.ringKey({ key: 'ArrowRight' }, st.t);
+    st.run(120);
+    return `ring ${st.wb.ring.mode} on ${file.path}; ${st.wb.readout().ring}`;
+  });
+
+  each(`${tag}-ring-agent`, "the same ring on an AGENT's orb (CC-RENDER, working, with a tab in the console): TERMINAL aimed at. A session is not a file: EDITOR and REVEAL are dotted. No sector answers an agent, and none hands it words", { wave3: { lens: false, thread: false } }, (st) => {
+    st.run(400);
+    const at = onOrb(st, 'probe-work-1');
+    if (!at) return 'THE ORB IS NOT IN VIEW';
+    clock.t = st.t; st.frame();
+    st.wb.act({ kind: 'select', t: st.t }, 'mouse');
+    st.wb.act({ kind: 'context', open: true, t: st.t }, 'mouse');
+    st.run(500);
+    st.wb.ringKey({ key: 'ArrowUp' }, st.t);
+    st.wb.ringKey({ key: 'ArrowRight' }, st.t);
+    st.run(120);
+    return `ring ${st.wb.ring.mode} on ${st.wb.readout().selectedOrb?.label}; ${st.wb.readout().ring}`;
+  });
+
+  each(`${tag}-wait`, "a wait IN VIEW and waits BEHIND him: CC-BUILDER's orb with its brackets and the plate beside it (who, PERMISSION and the tool's name, for how long, ANSWER IN ITS TERMINAL); at the edge of the view, marks for the two waiting out of sight with an arrow along the shortest turn; in the rank at the foot, one with no known place. Nothing here answers any of them", { wave3: { lens: false, thread: false } }, (st) => {
+    st.run(1200);
+    const a = st.r.agents.stats();
+    return `${a.orbs} orbs, ${a.waiting} waiting: ${a.plates} plates beside orbs in view, ${a.edges} marks at the edge, ${a.ranked} in the rank`;
+  });
+
+  each(`${tag}-thread`, 'getting around: he was brought to three places and kept each as a station (the numbered diamonds); the thread runs back through them along the wall, dashed, marching the way BACK goes', { wave3: { lens: false, agents: false, since: false } }, (st) => {
+    st.run(600);
+    return `at ${st.w3.places[st.w3.places.length - 1] ?? '-'}; thread ${st.wb.readout().thread} back, stations ${st.wb.readout().stations}; ${st.r.nav.segments} segments, ${st.r.nav.onPicture} of the thread's samples on the picture`;
+  });
+
+  each(`${tag}-hand`, "a hand with the frame: an open hand offered and engaged, its ray on the wall; the frame's four corners at the edge of the view and the two marks of where the hand is in its reach, over everything else", { hand: 'scripted', wave3: { thread: false } }, (st) => {
+    st.handAt = 0;
+    st.run(3050);
+    return `hands ${st.wb.readout().hands.state}/${st.wb.readout().hands.phase}; ${st.wb.presence.segments} presence segments`;
+  });
+
+  each(`${tag}-everything`, "everything at once: the lens on a crowded place, agents with a wait in view and two behind, the changed places' marks, three stations and the thread, eight cards, and the options ring open on a chosen file while the ray has moved on", {}, (st) => {
+    const cards = new Set(st.r.orbits.describe().map((c) => c.id));
+    const at = sweep(st, (ro, x, y) => ro.hover && !ro.card && !ro.orb && !cards.has(ro.hover.id) && x < -0.15 && Math.abs(y) < 0.4);
+    if (!at) return 'NO FILE UNDER THE RAY';
+    st.wb.act({ kind: 'select', t: st.t }, 'key');
+    st.wb.act({ kind: 'context', t: st.t }, 'key');
+    st.run(400);
+    st.wb.ringKey({ key: 'ArrowDown' }, st.t);
+    // The ray moves on, away from the ring: the lens follows it there.
+    const other = sweep(st, (ro, x) => ro.hover && !ro.card && !ro.orb && x > 0.25 && !st.wb.rayStopped);
+    st.run(700);
+    const c = counts3(st);
+    return `ring ${c.ring}; lens ${c.lensInside} inside, ${c.lensRows} rows; ${c.waitPlates} waiting plates, ${c.edgeMarks} edge marks; thread ${c.thread}; ray then at ${other ? other.map((v) => v.toFixed(2)).join(', ') : 'nothing'}`;
   });
 
   return { shots };

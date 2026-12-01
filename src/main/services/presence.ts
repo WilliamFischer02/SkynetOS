@@ -1,4 +1,5 @@
 import { mkdirSync, readdirSync, statSync, writeFileSync } from 'node:fs';
+import { noteOwnWrite } from './own-writes.js';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { powerMonitor } from 'electron';
@@ -280,9 +281,12 @@ function finishRun(end: AwayRunEnd, level: AwayLevel, model: string): void {
       mkdirSync(dir, { recursive: true });
       let file = join(dir, name);
       try {
+        // Main's own write (services/own-writes.ts): the away journal is not his hand on the file.
+        noteOwnWrite(file);
         writeFileSync(file, text, { encoding: 'utf8', flag: 'wx' });
       } catch {
         file = join(dir, name.replace(/\.md$/, '-skynetos.md'));
+        noteOwnWrite(file);
         writeFileSync(file, text, { encoding: 'utf8', flag: 'wx' });
       }
       state.journal = file;

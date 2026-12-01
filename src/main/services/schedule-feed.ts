@@ -1,5 +1,6 @@
 import chokidar, { type FSWatcher } from 'chokidar';
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { noteOwnWrite } from './own-writes.js';
 import { basename, dirname, join } from 'node:path';
 import { dayKey, type CalendarEvent, type PbsShift } from '@shared/schedule-week.js';
 import {
@@ -139,6 +140,9 @@ export function rebuildCalendar(reason: string): CalendarStatus {
     try {
       mkdirSync(dirname(file), { recursive: true });
       const tmp = `${file}.tmp`;
+      // Main's own write (services/own-writes.ts): the merged calendar is not his hand on the file.
+      noteOwnWrite(tmp);
+      noteOwnWrite(file);
       writeFileSync(tmp, JSON.stringify(merged, null, 2) + '\n', 'utf8');
       renameSync(tmp, file);
       const total = merged.counts.pbs + merged.counts.events + merged.counts.ics;

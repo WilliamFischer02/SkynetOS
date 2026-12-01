@@ -34,7 +34,7 @@ import { POSES, mulberry32, type HandPose } from '@shared/hand-synth.js';
 import { METRIC_POSES, metricFrame, metricHand } from '@shared/hand-synth-metric.js';
 import { createOsControl, type OsStepInput } from '@shared/gesture-os.js';
 import { gestureOsConfig } from '@shared/gesture-os-settings.js';
-import { AGENT_METHODS, CHANNELS, CONFIRM_ALLOWED, EVENTS, HOLOGRAM_ALLOWED, REMOTE_METHODS, VISION_METHODS, VISION_SHARED, VOICE_METHODS } from '@shared/ipc.js';
+import { AGENT_METHODS, CHANNELS, CONFIRM_ALLOWED, EVENTS, HOLOGRAM_ALLOWED, REMOTE_METHODS, VISION_METHODS, VISION_SHARED, VOICE_METHODS, WORKBENCH_EVENTS, WORKBENCH_METHODS } from '@shared/ipc.js';
 import * as ipcModule from '@shared/ipc.js';
 import { SlotTable, WORLD_SLOTS, slotGraph, snapshotOf, type WorldSnapshot } from '@shared/workbench-slots.js';
 import { WORLD_CHECK_MS, WORLD_FLAGS_EVERY, createWorkbenchWorld, type WorkbenchWorldDeps } from '../src/main/services/workbench-world.js';
@@ -173,9 +173,19 @@ describe('`workbench:hands` is an event for the JARVIS window alone', () => {
   it('is an event and not a channel: nothing can ask main for hands', () => {
     expect(EVENTS as readonly string[]).toContain('workbench:hands');
     expect(CHANNELS as readonly string[]).not.toContain('workbench:hands');
-    // No channel about hands for the Workbench at all, by any name: the only Workbench channel is the layout.
-    expect((CHANNELS as readonly string[]).filter((c) => /workbench/i.test(c))).toEqual(['hologram:setWorkbench']);
-    for (const list of [AGENT_METHODS, REMOTE_METHODS, VOICE_METHODS, VISION_METHODS, VISION_SHARED, CONFIRM_ALLOWED, HOLOGRAM_ALLOWED] as readonly (readonly string[])[]) {
+    /*
+     * REWRITTEN 2026-11-30 (wave 3): this line used to say "the only Workbench channel is the layout".
+     * The Workbench now has exactly three invokable channels (WORKBENCH_METHODS): the layout, a deed,
+     * and a tick for the wrist. What this test is FOR still holds, and is said of each by its payload:
+     * none of the three is about hands. The layout answers a status, a deed answers done-or-refused in
+     * words, a tick answers one boolean; nothing can ask main for a hand sample.
+     */
+    expect([...WORKBENCH_METHODS]).toEqual(['hologram:setWorkbench', 'hologram:deed', 'hologram:tick']);
+    expect((CHANNELS as readonly string[]).filter((c) => /workbench|hands?\b/i.test(c))).toEqual(['hologram:setWorkbench']);
+    const contract = read('packages/shared/ipc.ts');
+    expect(contract).toContain("'hologram:deed': (deed: WorkbenchDeed, by: DeedBy) => DeedResult;");
+    expect(contract).toContain("'hologram:tick': (kind: WindowTickKind) => boolean;");
+    for (const list of [AGENT_METHODS, REMOTE_METHODS, VOICE_METHODS, VISION_METHODS, VISION_SHARED, CONFIRM_ALLOWED, HOLOGRAM_ALLOWED, WORKBENCH_METHODS] as readonly (readonly string[])[]) {
       expect(list).not.toContain('workbench:hands');
       expect(list.filter((c) => /^workbench:/.test(c))).toEqual([]);
     }
@@ -198,9 +208,19 @@ describe('`workbench:hands` is an event for the JARVIS window alone', () => {
   it('the route follows the GLOBE: the one place it is set from a window is the answer to `hologram:setWorkbench`, and the window closing', () => {
     const ipc = read('src/main/ipc.ts');
     // The hands first (the desktop lets go before anything else happens), then the map (`workbench:world`, below).
-    // The hands by where the globe is (the layout, or inside in the window as it is); the map still by the layout.
-    expect(ipc).toMatch(/'hologram:setWorkbench': \(req\) => \{\s+const status = setHologramWorkbench\(req\);\s+workbenchHandsFollow\(hologramWorkbenchHasHands\(\)\);\s+workbenchWorldFollow\(status\.workbench\?\.on === true\);\s+return status;\s+\}/);
+    // The hands by where the globe is (the layout, or inside in the window as it is); the map is handed the layout's
+    // `on` and asks that same fact itself (`layout`, services/workbench-world.ts).
+    /*
+     * REWRITTEN 2026-11-30 (wave 3). The handler used to be those three lines and `return status`. It is
+     * now, in this order: the stations kept (a request that carries only them returns before anything is
+     * laid out or followed); the layout; the hands; the map; then, ONLY when the request says where the
+     * globe is (`on` or `inside`, never for a sound or a display alone), what changed and the agents follow
+     * the same one fact; and the answer carries the stations.
+     */
+    expect(ipc).toMatch(/'hologram:setWorkbench': \(req\) => \{\s+const kept = keepStations\(req\);\s+if \(kept\.alone\) return withStations\(hologramStatus\(\), kept\);\s+const status = setHologramWorkbench\(req\);\s+workbenchHandsFollow\(hologramWorkbenchHasHands\(\)\);\s+workbenchWorldFollow\(status\.workbench\?\.on === true\);\s+if \(req\?\.on !== undefined \|\| req\?\.inside !== undefined\) \{\s+workbenchSinceFollow\(hologramWorkbenchHasHands\(\)\);\s+workbenchAgentsFollow\(hologramWorkbenchHasHands\(\)\);\s+\}\s+return withStations\(status, kept\);\s+\}/);
     expect(ipc.match(/workbenchHandsFollow\(/g)).toHaveLength(1);
+    expect(ipc.match(/workbenchSinceFollow\(/g)).toHaveLength(1);
+    expect(ipc.match(/workbenchAgentsFollow\(/g)).toHaveLength(1);
     const index = read('src/main/index.ts');
     expect(index).toContain('onHologramClosed(() => workbenchFeed.follow(false));');
     expect(index).toContain('setRoute: (route) => setGestureOsRoute(route)');
@@ -248,9 +268,15 @@ describe('`workbench:hands` is an event for the JARVIS window alone', () => {
   it('the window subscribes to the event and asks for nothing', () => {
     const page = read('src/renderer/hologram/useWorkbench.ts');
     expect(page).toContain("window.skynet.on('workbench:hands'");
-    // The only channel the page side of the Workbench invokes is still the layout.
+    // REWRITTEN 2026-11-30 (wave 3): "the only channel the page side of the Workbench invokes is the layout" is no
+    // longer true. It invokes the Workbench's own three (WORKBENCH_METHODS: the layout, a deed, a tick).
     const invoked = [...page.matchAll(/\['([a-zA-Z]+:[a-zA-Z]+)'\]/g)].map((m) => m[1]);
-    expect([...new Set(invoked)]).toEqual(['hologram:setWorkbench']);
+    expect(invoked).toContain('hologram:setWorkbench');
+    // Whatever else it invokes is a channel that EXISTS and that the JARVIS window is allowed (its own older ones:
+    // a line said aloud, the session filter). A name main does not have, or one this window may not call, fails here.
+    expect([...new Set(invoked)].filter((c) => !(HOLOGRAM_ALLOWED as readonly string[]).includes(c!))).toEqual([]);
+    // And none of them hands it a hand: hands arrive as the event above, and only as that.
+    expect([...new Set(invoked)].filter((c) => /hands?|frame|sample/i.test(c!))).toEqual([]);
   });
 });
 
@@ -296,15 +322,19 @@ describe('`workbench:world`: the whole map, to the JARVIS window alone, and only
     expect(EVENTS as readonly string[]).toContain('workbench:world');
     expect(CHANNELS as readonly string[]).not.toContain('workbench:world');
     // Every list of names the bridge, an agent, a phone or a window is served from: all of them, found by reading the module.
-    const lists = Object.entries(ipcModule).filter(([name, value]) => name !== 'EVENTS' && Array.isArray(value) && value.every((v) => typeof v === 'string')) as [string, readonly string[]][];
-    expect(lists.map(([name]) => name)).toEqual(expect.arrayContaining(['CHANNELS', 'AGENT_METHODS', 'REMOTE_METHODS', 'VISION_METHODS', 'VOICE_METHODS', 'VISION_SHARED', 'HOLOGRAM_ALLOWED', 'CONFIRM_ALLOWED', 'WINDOW_METHODS', 'GESTURE_OS_METHODS']));
+    // (The two lists of EVENTS are not invokable lists: EVENTS, and WORKBENCH_EVENTS, which names this one.)
+    const lists = Object.entries(ipcModule).filter(([name, value]) => name !== 'EVENTS' && name !== 'WORKBENCH_EVENTS' && Array.isArray(value) && value.every((v) => typeof v === 'string')) as [string, readonly string[]][];
+    expect(lists.map(([name]) => name)).toEqual(expect.arrayContaining(['CHANNELS', 'AGENT_METHODS', 'REMOTE_METHODS', 'VISION_METHODS', 'VOICE_METHODS', 'VISION_SHARED', 'HOLOGRAM_ALLOWED', 'CONFIRM_ALLOWED', 'WINDOW_METHODS', 'GESTURE_OS_METHODS', 'WORKBENCH_METHODS']));
     for (const [name, list] of lists) {
       expect(list, name).not.toContain('workbench:world');
       expect(list.filter((c) => /world/i.test(c)), name).toEqual([]);
     }
-    // The Workbench has two events and still one channel: the layout.
-    expect((EVENTS as readonly string[]).filter((e) => /workbench/i.test(e))).toEqual(['workbench:hands', 'workbench:world']);
-    expect((CHANNELS as readonly string[]).filter((c) => /workbench/i.test(c))).toEqual(['hologram:setWorkbench']);
+    // REWRITTEN 2026-11-30 (wave 3): "two events and still one channel" is now FOUR events and THREE channels,
+    // exactly these, and no `workbench:*` name is invokable.
+    expect((EVENTS as readonly string[]).filter((e) => /workbench/i.test(e))).toEqual(['workbench:hands', 'workbench:world', 'workbench:since', 'workbench:agents']);
+    expect([...WORKBENCH_EVENTS]).toEqual(['workbench:hands', 'workbench:world', 'workbench:since', 'workbench:agents']);
+    expect([...WORKBENCH_METHODS]).toEqual(['hologram:setWorkbench', 'hologram:deed', 'hologram:tick']);
+    expect((CHANNELS as readonly string[]).filter((c) => /^workbench:/.test(c))).toEqual([]);
   });
 
   it('a snapshot is sent on ENTERING: nothing before, the store\'s whole map at once, before any look', () => {

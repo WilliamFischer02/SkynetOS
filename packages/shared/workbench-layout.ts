@@ -17,6 +17,7 @@
  * subtle) and `soundLevel` (0..1; absent is WORKBENCH_DEFAULT_SOUND_LEVEL). Written, like `display`,
  * only by `hologram:setWorkbench`; they lay nothing out.
  */
+import type { StationFile } from './workbench-nav.js';
 
 export interface WorkbenchSettings {
   display: 'window' | number;
@@ -179,6 +180,13 @@ export interface WorkbenchRequest {
   sound?: WorkbenchSoundMode;
   soundLevel?: number;
   inside?: boolean;
+  /**
+   * The eight stations to KEEP (2026-11-30, wave 3; workbench-nav.ts `StationFile`): main writes them
+   * to userData and answers with them (`WorkbenchStatus.stations`). Read and checked by main's handler
+   * (src/main/services/workbench-stations.ts), not by `readWorkbenchRequest`: they lay nothing out, and
+   * a request that carries only this moves nothing.
+   */
+  stations?: StationFile;
 }
 
 /** What a request means, made safe: anything else is refused by main in words. */
@@ -244,6 +252,13 @@ export interface WorkbenchStatus {
   /** `hologram.workbench.sound` and `.soundLevel` as they are saved. Absent from a main that does not send them yet: the window then holds `subtle` for the run. */
   sound?: WorkbenchSoundMode;
   soundLevel?: number;
+  /**
+   * The stations as main keeps them (userData/workbench-stations.json), in the ANSWER to
+   * `hologram:setWorkbench` only. Absent: none saved yet, or the file could not be read (then
+   * `stationsNote` says why, as it does when a save was refused).
+   */
+  stations?: StationFile;
+  stationsNote?: string;
 }
 
 export const WORKBENCH_OFF: WorkbenchStatus = Object.freeze({ on: false, display: null, setting: 'window', fraction: WORKBENCH_DEFAULT_FRACTION, displays: [] });

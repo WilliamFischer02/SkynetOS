@@ -14,6 +14,7 @@ import {
 import type { MicKind } from '@shared/turn.js';
 import type { VoiceHeard, VoiceMicState } from '@shared/voice.js';
 import { markTurn, observeTiming } from './turn-timing.js';
+import { noteHeardSentence } from './workbench-door.js';
 
 /**
  * The turn engine (docs/11 § One turn at a time). ONE state, owned here, that every producer
@@ -42,8 +43,12 @@ import { markTurn, observeTiming } from './turn-timing.js';
 export interface TurnHandlers {
   /** `turn:state` to the board and the hologram. */
   onState(state: TurnState): void;
-  /** A sentence that starts a turn: `voice:heard` to the board (which acts) and the hologram (which shows). */
-  onSentence(heard: VoiceHeard): void;
+  /**
+   * A sentence that starts a turn: `voice:heard` to the board (which acts) and the hologram (which shows).
+   * `origin` is where MAIN got it (its own voice pipeline, or a typed line): main's own fact, kept in main
+   * (services/workbench-door.ts `noteSentenceOut`), never sent to a window to be said back.
+   */
+  onSentence(heard: VoiceHeard, origin: 'voice' | 'typed'): void;
 }
 
 export interface TurnEffects {
@@ -179,12 +184,18 @@ function after(prev: TurnState, next: TurnState): void {
   }
 }
 
+/** Where the sentence now held came from. A held sentence is one line of text in the turn's state: this is main's note beside it. */
+let pendingOrigin: { text: string; origin: 'voice' | 'typed' } | null = null;
+
 function startPending(): void {
   if (!state.pending || turnBusy(state)) return;
   const next = dispatch({ type: 'takePending' });
   if (next.phase !== 'heard' || !next.transcript) return;
   console.log(`[turn] starting the held sentence as turn ${next.turnId}`);
-  handlers?.onSentence({ text: next.transcript, confidence: 1, ms: 0, turnId: next.turnId });
+  // Not known to have been heard: then it was not. A typed line never passes for a spoken one.
+  const origin = pendingOrigin && pendingOrigin.text === next.transcript ? pendingOrigin.origin : 'typed';
+  pendingOrigin = null;
+  handlers?.onSentence({ text: next.transcript, confidence: 1, ms: 0, turnId: next.turnId }, origin);
 }
 
 /**
@@ -194,13 +205,16 @@ function startPending(): void {
 export function sentence(text: string, meta: { confidence: number; ms: number; origin: 'voice' | 'typed' }): 'started' | 'held' | 'stopped' | 'empty' {
   const line = (typeof text === 'string' ? text : '').replace(/\s+/g, ' ').trim();
   if (!line) return 'empty';
+  // What the VOICE pipeline heard, and only that (never a typed line): the record a spoken brief is
+  // bound to (services/workbench-door.ts; docs/07 § The Workbench). Noted when heard, started or held.
+  if (meta.origin === 'voice') noteHeardSentence(line);
   if (turnBusy(state) && isStopSentence(line)) {
     stopTurn();
     return 'stopped';
   }
   const next = dispatch({ type: 'sentence', text: line, origin: meta.origin });
-  if (next.pending === line && turnBusy(next)) return 'held';
-  handlers?.onSentence({ text: line, confidence: meta.confidence, ms: meta.ms, turnId: next.turnId });
+  if (next.pending === line && turnBusy(next)) { pendingOrigin = { text: line, origin: meta.origin }; return 'held'; }
+  handlers?.onSentence({ text: line, confidence: meta.confidence, ms: meta.ms, turnId: next.turnId }, meta.origin);
   return 'started';
 }
 

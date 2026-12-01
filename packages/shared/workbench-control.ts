@@ -83,6 +83,8 @@ export interface WorkbenchKey {
   alt?: boolean;
   shift?: boolean;
   meta?: boolean;
+  /** The physical key (`KeyboardEvent.code`), when the source has it: only the options ring reads it, to tell the numpad's eight from the row of digits (workbench-ring.ts). */
+  code?: string;
 }
 
 export interface WorkbenchKeyState {
@@ -90,7 +92,16 @@ export interface WorkbenchKeyState {
   active: boolean;
   /** The caret is in a text box or a list: letters, arrows and Enter belong to it. */
   typing: boolean;
+  /**
+   * The options ring is open (workbench-ring.ts `WorkbenchRing.isOpen`). Its keys are its own: the
+   * ring is asked first (`WorkbenchRing.key`), and if a key of its reaches here anyway, Escape closes
+   * the ring instead of leaving the Workbench, and the arrows, Enter and the digits do nothing here.
+   */
+  ring?: boolean;
 }
+
+/** The keys that are the open ring's and nobody else's: the arrows, Enter, and the digits that name a sector. */
+const RING_OWNS = /^(Arrow(Left|Right|Up|Down)|Enter|[1-9])$/;
 
 /**
  * The whole keyboard path. F11 goes in and comes out from anywhere in the window. While the
@@ -102,6 +113,11 @@ export function workbenchKey(e: WorkbenchKey, state: WorkbenchKeyState, t: numbe
   if (e.ctrl || e.alt || e.meta) return null;
   if (e.key === 'F11') return state.active ? { kind: 'leave', t } : { kind: 'enter', t };
   if (!state.active) return null;
+  // The options ring is open: Escape closes IT, and the keys that choose from it turn and select nothing.
+  if (state.ring && !state.typing) {
+    if (e.key === 'Escape') return { kind: 'context', open: false, t };
+    if (RING_OWNS.test(e.key)) return null;
+  }
   if (e.key === 'Escape') return { kind: 'leave', t };
   if (state.typing) return null;
   const step = WB_CONTROL.nudgeRad * (e.shift ? WB_CONTROL.nudgeShift : 1);

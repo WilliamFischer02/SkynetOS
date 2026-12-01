@@ -153,7 +153,9 @@ describe('moonOf: the files that live on a moon, not the terrain', () => {
  */
 describe('the atlas store: one slot a file, on disk', () => {
   type Store = typeof import('../src/main/services/globe-atlas-store.js');
-  const fresh = async (): Promise<Store> => { vi.resetModules(); return import('../src/main/services/globe-atlas-store.js'); };
+  // 2026-11-30: the map takes no agent's path until it has a gate (services/path-admit.ts). Here every path is a place;
+  // test/review3-claims.test.ts holds the gate itself.
+  const fresh = async (): Promise<Store> => { vi.resetModules(); const store: Store = await import('../src/main/services/globe-atlas-store.js'); store.setAtlasGate(() => true); return store; };
   const atlasFile = (): string => join(disk.userData, 'globe-atlas.json');
   const arc = (a: { lat: number; lon: number }, b: { lat: number; lon: number }): number => {
     const r = Math.PI / 180;
@@ -163,18 +165,18 @@ describe('the atlas store: one slot a file, on disk', () => {
   const norm = (p: string): string => p.replace(/\\/g, '/').toLowerCase();
 
   beforeEach(() => { disk.userData = mkdtempSync(join(tmpdir(), 'skynetos-atlas-')); });
-  afterEach(() => { rmSync(disk.userData, { recursive: true, force: true }); });
+  afterEach(() => { rmSync(disk.userData, { recursive: true, force: true }); rmSync(`${disk.userData}-work`, { recursive: true, force: true }); });
 
   it('gives a path the coordinate of a slot of its own, the same every time, and writes the table', async () => {
     const store = await fresh();
     const g = slotGraph();
-    const a = store.pinFor('C:\\dev\\SkynetOS\\handoff.md', 1000);
+    const a = store.pinFor('C:\\dev\\SkynetOS\\handoff.md', 1000)!;
     expect(store.pinFor('c:/dev/skynetos/handoff.md/', 2000)).toEqual(a);
     const slot = slotAt(g, a.lat, a.lon);
     expect(a.lat).toBeCloseTo(g.lat[slot]!, 3);
     expect(a.lon).toBeCloseTo(g.lon[slot]!, 3);
     // Siblings no longer share a cell: each has its own slot, side by side.
-    const b = store.pinFor('C:/dev/SkynetOS/README.md', 3000);
+    const b = store.pinFor('C:/dev/SkynetOS/README.md', 3000)!;
     expect(slotAt(g, b.lat, b.lon)).not.toBe(slot);
     expect(arc(a, b)).toBeLessThan(5);
     expect(store.atlasSize()).toBe(2);
@@ -200,7 +202,7 @@ describe('the atlas store: one slot a file, on disk', () => {
     const store = await fresh();
     const seen = new Set<number>();
     for (const [path, pin] of Object.entries(old)) {
-      const now = store.pinFor(path, 1_800_000_000_000);
+      const now = store.pinFor(path, 1_800_000_000_000)!;
       if (moonOf(path)) { expect(now).toEqual({ lat: 12.345, lon: -67.891 }); continue; }
       // Ten siblings shared each old cell: each is now within a few slots of it.
       expect(arc(now, pin), path).toBeLessThan(12);
@@ -234,7 +236,9 @@ describe('the atlas store: one slot a file, on disk', () => {
   });
 
   it('keeps a file of a moon off the terrain, finds a repo by its .git, and asks the disk what is still there', async () => {
-    const repo = join(disk.userData, 'Repo');
+    // RESTATED (review 4, 2026-12-01): the repo stood INSIDE the stand-in data folder. The program's own data folder is a
+    // credential store, whole (test/review4-paths.test.ts), so nothing in it is a place any more: the repo stands beside it.
+    const repo = join(`${disk.userData}-work`, 'Repo');
     mkdirSync(join(repo, '.git'), { recursive: true });
     mkdirSync(join(repo, 'src'));
     writeFileSync(join(repo, 'src', 'main.ts'), 'x');

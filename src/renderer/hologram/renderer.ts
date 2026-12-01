@@ -3,13 +3,24 @@ import { BRIGHTEN_DOWN_MS, BRIGHTEN_UP_MS, brightnessFor, flickerAt, paletteFor,
 import { HoloReaction, WAITING_LIFT, freshLevels, globeDrive, reactionStateForMood } from '@shared/holo-reaction.js';
 import { LEVEL_BANDS, type AudioLevels } from '@shared/speech-levels.js';
 import { FRAME_WINDOW_MS, summariseFrames, type FrameSample, type FrameSummary } from '@shared/frame-stats.js';
+import type { AgentsReport } from '@shared/workbench-agents.js';
+import { SnapIndex } from '@shared/workbench-detent.js';
+import { DEFAULT_REACH, reachHands } from '@shared/workbench-reach.js';
+import type { SinceReport } from '@shared/workbench-since.js';
+// AGENTS (docs/14 § Wave 3): the sessions' orbs, their waiting marks; and "since you left", through the same sprites.
+import { AgentsLayer, type WallFrame } from './agents-layer.js';
 import { createTarget, globeScale, mul3, resizeTarget, rotationX, rotationY, rotationZ, type Target } from './gl.js';
 import { Globe } from './globe.js';
 import { Hud, hudBounds } from './hud.js';
+// GETTING AROUND: the thread, the stations, the latch's brackets, a bring in flight.
+import { NavLayer, type NavFrame } from './nav-layer.js';
 // ORBIT LAYER (docs/14 § The orbit): the eight satellites, their cards and their trajectories.
 import { OrbitLayer } from './orbit-layer.js';
 import { Post, Upscale } from './post.js';
+// THE OPTIONS RING: eight sectors that never move.
+import { RingLayer } from './ring-layer.js';
 import { SceneLayer } from './scene.js';
+import { SinceLayer } from './since-layer.js';
 import { Wisps } from './wisps.js';
 import { WorkbenchController } from './workbench.js';
 // WORLD LAYER (docs/14 § The world): every file in its slot on the Workbench's sphere.
@@ -84,6 +95,47 @@ import { WorldLayer, type WorldFrame } from './world-layer.js';
  * and onto the canvas after the post pass: the old icons (handed over in Workbench mode) and the
  * world's plates, which keep clear of the cards by one rule (world-layer.ts). WHAT THE RAY IS ON is
  * found once, by the controller (`resolve`), and every layer is told: a card first, then the wall.
+ *
+ * WAVE 3, JOINED (2026-11-30). Seven more things draw: the lens (inside the world layer), age in the
+ * tiles' fill and the three touch signs (inside the tiles), the navigation layer, the agents' layer,
+ * "since you left", the options ring, and the hand's frame (inside the pointer's marks). Each was
+ * built apart and asked for a place; three of them asked for the SAME place ("after the cards, before
+ * the pointer"). THE FINAL ORDER, bottom to top, which is also packages/shared/workbench-meet.ts
+ * `DRAW_ORDER` (a test holds this function's calls to that list):
+ *
+ *   INTO THE LIGHT (the intensity target; the post pass dithers the sum onto the palette)
+ *    1  the grid, the wisps                     the globe, as ever
+ *    2  the world's ground and borders,         on the surface. The lens's ring is here, UNDER the tiles: it
+ *       and the lens's ring                     never covers a pin
+ *    3  marks 0                                 the cell swelling under the ray
+ *    4  the old pins                            gone as the world arrives
+ *    5  the world's tiles                       opaque. Age is in their fill; the touch signs in their corners
+ *    6  marks 1                                 the selection's rings, a tap's ripple: over the tiles
+ *    7  the navigation layer                    the thread, the stations, the latch, a bring: ON the wall, so
+ *                                               before the cards, which are in front of the wall and cover it
+ *    8  the orbit                               trajectories, tendrils, cards
+ *    9  the agents                              orbs, trails, waiting plates, marks at the edge: over the cards.
+ *                                               A WAIT IS NEVER UNDER A CARD: it is the one thing here he must not miss
+ *   10  since you left                          the changed places' marks, and the words at the head of the view:
+ *                                               over the orbs, because it leads the entry and is gone at his first act
+ *   11  the options ring                        over all of that: he is choosing from it, its plate puts out what is
+ *                                               behind it, and it opens ON a card when asked for there
+ *   12  marks 2                                 the pointer, the hands, the hand's frame: over everything, the ring included
+ *   13  the old HUD                             only on the way in; gone inside
+ *
+ *   ONTO THE CANVAS (after the post pass, at its own resolution, exact palette colours)
+ *   14  the old icons and the centre panel      handed over in Workbench mode
+ *   15  the lens's rows and plate, and the      drawn LAST and over everything, which is why it is THESE that keep
+ *       name plates                             clear: of cards that hold (as before), and now of 9, 10 and 11, whose
+ *                                               rectangles are handed to the world layer every frame (`reserve`)
+ *
+ * WHO YIELDS, in one line: the pointer to nothing; then the ring; the words of since you left; a
+ * waiting plate; a card that is open or being worked on; a name plate or the lens; an idle card (it
+ * is drawn as a ghost under any of the above). WHO TAKES THE RAY is the same order read from the top
+ * (the ring while it is open and the ray is on it, an orb, a card, the wall), found ONCE by the
+ * controller. And every pick is made on the STILL sphere, for the wall, the lens and the orbs alike,
+ * while everything that marks a pick is drawn through the surface's swell with the wall: so when
+ * JARVIS speaks the reticle, the lens's ring and an orb's brackets stay on the thing they mark.
  */
 
 export interface RendererStats {
@@ -145,6 +197,18 @@ export interface HologramRenderer {
   readonly world: WorldLayer;
   /** ORBIT LAYER (docs/14 § The orbit): the last eight files touched, in orbit. Fed by `setScene` and by nothing else. */
   readonly orbits: OrbitLayer;
+  /** WAVE 3: the agents' orbs, "since you left", getting around, the options ring. Fed through the three calls below; drawn only inside. */
+  readonly agents: AgentsLayer;
+  readonly since: SinceLayer;
+  readonly nav: NavLayer;
+  readonly ring: RingLayer;
+  /**
+   * THE SEAM's two reports (./useWorkbench.ts reads each as it arrives and refuses a bad one whole):
+   * main's report of the sessions, and what changed since he left. The MAP still arrives through
+   * `world.setSnapshot`, which tells every other layer that places things on it (`world.onMap`).
+   */
+  setAgents(report: AgentsReport | null): void;
+  setSince(report: SinceReport | null): void;
   /** Draw exactly one frame at time `t` (ms), whether or not the loop is running. For `manual` callers. */
   renderFrame(t: number): void;
 }
@@ -166,12 +230,13 @@ export function createHologramRenderer(canvas: HTMLCanvasElement, options: Rende
   let target: Target = createTarget(gl, 8, 8);
   // The Workbench. Its camera needs the globe's second program: if that did not compile, the orb is
   // as it was and going inside is refused in words.
-  const workbench = new WorkbenchController();
+  // THE REACH: his elbow rests at his lap or hip, and the app's hand is mapped for that (workbench-reach.ts).
+  const workbench = new WorkbenchController({ hands: reachHands(DEFAULT_REACH) });
   if (globe.cameraError) workbench.unavailable = `THE WORKBENCH'S SHADER DID NOT COMPILE — ${globe.cameraError.split('\n')[0] ?? ''}`.trim();
   const detachPointer = workbench.attach(canvas);
   // WORLD LAYER: drawn only while the Workbench has the camera; at rest outside it draws nothing. One frame object, refilled.
   const world = new WorldLayer(gl, globe);
-  const worldFrame: WorldFrame = { width: 8, height: 8, pose: workbench.pose, rot: new Float32Array(9), quat: [0, 0, 0, 1], bands: [], rms: 0, now: 0, pointing: false, pointX: 0, pointY: 0 };
+  const worldFrame: WorldFrame = { width: 8, height: 8, pose: workbench.pose, rot: new Float32Array(9), quat: [0, 0, 0, 1], bands: [], rms: 0, now: 0, pointing: false, pointX: 0, pointY: 0, sim: 0 };
   // ORBIT LAYER: in Workbench mode it stands in for the old icons, trails and tendrils; out of it it draws nothing.
   const orbits = new OrbitLayer(gl, globe, scene, workbench);
   // WHERE THE LAYERS MEET: the ray finds a card before the wall; the plates keep clear of the cards; an idle card gives way to a plate.
@@ -180,6 +245,30 @@ export function createHologramRenderer(canvas: HTMLCanvasElement, options: Rende
   orbits.plates = world;
   // The sound hears a file leave the wall and come home (./sound.ts, WHERE IT GOES 6). No sound, nothing is called.
   orbits.onFlight = (kind, x) => { workbench.sound?.event({ kind, t: workbench.sim.time, x }); };
+  // WAVE 3. Each layer is made once; each frame object is made once and refilled.
+  const nav = new NavLayer(gl);
+  const agents = new AgentsLayer(gl);
+  // One program and one atlas serve both: "since you left" draws through the agents' sprites.
+  const since = new SinceLayer(gl, agents.sprites);
+  const ringLayer = new RingLayer(gl);
+  // The ring has a layer: the old eight arcs round the pin, and round a card, are not drawn under it.
+  workbench.marks.ringLayer = true;
+  // SNAP: a HAND's ray keeps the pin it has taken; for the mouse and the keys it answers exactly as the index behind it.
+  workbench.snap = new SnapIndex(workbench.motion.input);
+  // THE MAP has one way in (`world.setSnapshot`): whoever else places things on it is told from there.
+  world.onMap = (snapshot, same) => {
+    if (!same) { agents.setSnapshot(snapshot); since.setSnapshot(snapshot); }
+    workbench.setMap(snapshot);
+  };
+  workbench.orbs = agents;
+  workbench.since = since;
+  workbench.lens = world;
+  workbench.nav = nav;
+  // THE HAND'S FRAME is fixed to the view: it is handed what the surface is stretched by, and undoes it (presence-layer.ts).
+  workbench.presence.setSurface(worldFrame);
+  const wallFrame: WallFrame = { width: 8, height: 8, pose: workbench.pose, rot: new Float32Array(9), bands: [], rms: 0 };
+  const navFrame: NavFrame = { width: 8, height: 8, pose: workbench.pose, quat: [0, 0, 0, 1], bands: [], rms: 0, orb: globe.orb.drive, now: 0 };
+  const ringRect = new Int32Array(4);
   // At a fraction: the post pass's own target, and the pass that draws it to the canvas in whole blocks. Made on first use.
   let low: Target | null = null;
   let upscale: Upscale | null = null;
@@ -289,7 +378,10 @@ export function createHologramRenderer(canvas: HTMLCanvasElement, options: Rende
 
     // The Workbench's simulation, in fixed steps, and its camera. Not engaged: nothing below changes.
     workbench.setCanvas(cw, ch);
+    workbench.setPicture(w, h);
     const engaged = workbench.step(dt, aspect);
+    // The stepped marks of getting around march on the simulation's own steps: paused, they stand still.
+    nav.update(workbench.ranSteps, reduced);
     const pose = workbench.pose;
     const orbit = engaged ? pose.orbitFade : 1;
     // ORBIT LAYER: on the one clock, every frame; true in Workbench mode, when the old orbit is told to stand aside.
@@ -363,17 +455,24 @@ export function createHologramRenderer(canvas: HTMLCanvasElement, options: Rende
       worldFrame.width = w; worldFrame.height = h; worldFrame.pose = pose; worldFrame.rot = globe.lastFrame.rot; worldFrame.quat = globe.orientation;
       worldFrame.bands = globeBands; worldFrame.rms = drive.rms; worldFrame.now = t;
       worldFrame.pointing = workbench.sim.pointing; worldFrame.pointX = workbench.sim.pointX; worldFrame.pointY = workbench.sim.pointY;
+      // The Workbench's ONE clock, with this frame's remainder: the lens follows the ray on it.
+      worldFrame.sim = workbench.sim.time + workbench.motion.remainder[0]! * workbench.sim.stepMs;
       worldOn = world.begin(worldFrame);
     }
     const marks = workbench.marks;
     if (engaged) {
       // WHAT THE RAY IS ON, now that the globe has turned: ONCE, for every layer. A card first (the orbit layer
       // is asked); then the wall, through the world's lattice when the world is on the sphere, else the scene's own pins.
+      // (THE SNAP stands in front of that index inside the controller: for a hand it keeps the pin the ray has taken, for the
+      // mouse it is not there at all. `rayStopped`: an orb or the ring has the ray, and the wall behind it does not answer.)
       workbench.resolve(globe.orientation, worldOn ? world.items() : scene.items(), worldOn ? world : null);
       const under = workbench.hoverItem, chosen = workbench.selectedItem;
+      world.rayStopped = workbench.rayStopped;
       if (worldOn) world.setTarget(workbench.wallIndex, under ? under.id : null, chosen ? chosen.id : null);
       globe.setMarks(marks.data, marks.n);
     }
+    // What the layers in the light take of the picture this frame, for the name plates and the lens to keep off: filled below.
+    world.clearReserved();
     // The ground and the borders, on the surface; then the grid's own marks (the cell under the ray), under the tiles.
     if (worldOn) world.drawSurface();
     if (engaged) globe.drawMarks(0, marks.cutA);
@@ -386,9 +485,32 @@ export function createHologramRenderer(canvas: HTMLCanvasElement, options: Rende
     if (worldOn) world.drawTiles(worldFrame, globe.orb.drive);
     // What marks a place on the wall (a ripple, the ring round what the ray is on, the selection): over the tiles, under the cards.
     if (engaged) globe.drawMarks(marks.cutA, marks.cutB);
+    // WAVE 3 draws only while the Workbench has the camera, and each layer shows nothing until the eye is inside.
+    const wallOn = engaged && globe.lastFrame !== null;
+    if (wallOn) {
+      // GETTING AROUND: the thread, the stations, the latch, a bring in flight. ON the wall: under the cards.
+      navFrame.width = w; navFrame.height = h; navFrame.pose = pose; navFrame.quat = globe.orientation; navFrame.bands = globeBands; navFrame.rms = drive.rms; navFrame.orb = globe.orb.drive;
+      navFrame.now = workbench.now;
+      nav.draw(navFrame);
+    }
     // ORBIT LAYER: its light, in front of the wall, into the same intensity target, so it dithers onto the same blues.
     if (orbitsOn) orbits.draw(w, h, globeBands, drive.rms);
-    // The pointer (the reticle, the grip, the hands' strokes): over everything, a card included.
+    if (wallOn) {
+      wallFrame.width = w; wallFrame.height = h; wallFrame.pose = pose; wallFrame.rot = globe.lastFrame!.rot; wallFrame.bands = globeBands; wallFrame.rms = drive.rms;
+      // THE AGENTS: orbs, trails, waiting plates, marks at the edge. Over the cards: a wait is never under one.
+      agents.draw(wallFrame, globe.orb.drive, workbench.sim);
+      for (let i = 0; i < agents.rectCount; i++) { const o = i * 4, r = agents.rects; world.reserve(r[o]!, r[o + 1]!, r[o + 2]!, r[o + 3]!); }
+      // SINCE YOU LEFT: the changed places and the words. Over the orbs; not drawn once he has put it away.
+      if (workbench.sinceShown) {
+        since.draw(wallFrame, globe.orb.drive, workbench.sim);
+        if (since.rectOn) world.reserve(since.rect[0]!, since.rect[1]!, since.rect[2]!, since.rect[3]!);
+      }
+      // THE OPTIONS RING: over all of that; only the pointer is over it.
+      ringLayer.update(workbench.ring, workbench.sim, reduced);
+      ringLayer.draw(w, h);
+      if (workbench.ring.rectInto(ringRect)) world.reserve(ringRect[0]!, ringRect[1]!, ringRect[2]!, ringRect[3]!);
+    }
+    // The pointer (the reticle, the grip, the hands' strokes, the hand's frame): over everything, a card and the ring included.
     if (engaged) globe.drawMarks(marks.cutB, marks.n);
     // The HUD gives way to the LISTENING halo (it already says LISTENING; the two must not pile up).
     // It is part of the orbit: it grows with the globe as the camera goes in, and is gone before the eye is inside.
@@ -484,12 +606,19 @@ export function createHologramRenderer(canvas: HTMLCanvasElement, options: Rende
     setWarming(on) { warming = on; },
     // WORLD LAYER: the scene's items are also files on the map.
     setScene(next) { scene.setScene(next, performance.now()); world.setScene(next); orbits.setScene(next); },
-    setReducedMotion(on) { reduced = on; workbench.setReducedMotion(on); },
+    setReducedMotion(on) { reduced = on; workbench.setReducedMotion(on); world.setReducedMotion(on); agents.setReducedMotion(on); since.setReducedMotion(on); },
+    // THE SEAM's two reports: to the controller, which hands each to its layer and keeps what a sentence and the ring need.
+    setAgents(report) { workbench.setAgents(report); },
+    setSince(report) { workbench.setSince(report); },
     start() { if (running) return; running = true; paused = false; lastT = 0; if (!manual) raf = requestAnimationFrame(frame); },
     stop() { running = false; paused = false; if (raf) cancelAnimationFrame(raf); raf = 0; },
     workbench,
     world,
     orbits,
+    agents,
+    since,
+    nav,
+    ring: ringLayer,
     renderFrame(t) { draw(t); },
     destroy() {
       this.stop();
@@ -498,6 +627,10 @@ export function createHologramRenderer(canvas: HTMLCanvasElement, options: Rende
       upscale?.destroy();
       observer?.disconnect();
       document.removeEventListener('visibilitychange', onVisibility);
+      ringLayer.destroy();
+      since.destroy();
+      agents.destroy();
+      nav.dispose();
       orbits.destroy();
       world.destroy();
       scene.destroy();

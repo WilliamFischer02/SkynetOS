@@ -1,3 +1,5 @@
+import { DETENT_MERIDIAN, DETENT_PARALLEL, TurnDetents } from './workbench-detent.js';
+import type { HandsFeel } from './workbench-hands.js';
 import { WB_MAX_FRAME_MS, WB_STEP_MS } from './workbench-sim.js';
 
 /**
@@ -25,7 +27,8 @@ import { WB_MAX_FRAME_MS, WB_STEP_MS } from './workbench-sim.js';
  *                          what the ray is on, and the moment it changes.
  *   the pull               a soft snap of the reticle toward the pin within reach, which fades with
  *                          the ray's speed: it never fights a deliberate move, and what it snaps to is
- *                          exactly what a tap would select.
+ *                          exactly what a tap would select. A HAND's ray only: the mouse's reticle is
+ *                          where the pointer is, always (2026-11-30, with workbench-detent.ts).
  *   the ripple             a ring that runs out across the grid from the point of a tap, as strong as
  *                          the tap was sharp: that it landed, and where (the hand has drifted since).
  *   the grip               `point2` taking hold of the grid (0..1 over the hold), released underdamped,
@@ -40,6 +43,20 @@ import { WB_MAX_FRAME_MS, WB_STEP_MS } from './workbench-sim.js';
  *                          engaged. It stops the INSTANT a hand engages (cut, not eased).
  *   the dwell              the fist's ring: it IS the dwell (no spring while filling), and unwinds if
  *                          the fist is let go early.
+ *
+ * AND THE FRAME (2026-11-30; docs/14-WORKBENCH-IDEAS § 21), the quiet instrument at the edge of the
+ * view that says whether his hand is seen, offered, and inside the region where it works:
+ *
+ *   the offer              the frame's corners reach out as the offer's dwell fills (`offer`): seen,
+ *                          then offered, then his.
+ *   the place              two marks on the frame's edges follow where the hand is in its region
+ *                          (`reachX`, `reachY`), and the frame's own size its distance (`reachZ`).
+ *   the edge               the side he is about to leave by brightens and bows in, by `edge`: the
+ *                          hand's nearness to a wall with its own speed counted, so it comes BEFORE.
+ *   the word               why a hand that is seen is not followed (`why`): present while it is so.
+ *   the detent             a grid line passing the middle of the view while a hand turns the globe:
+ *                          the marks at the middle of the frame's edges flash, the grip twitches,
+ *                          and `takeDetents` hands the count to whoever ticks the wrist.
  *
  * ENGINE RULES, the simulation's own (workbench-sim.ts): fixed steps of 1/120 s; what is drawn is
  * the last two steps blended; the state is typed arrays made once, so a step allocates nothing; rest
@@ -108,7 +125,12 @@ export const WB_FEEL = Object.freeze({
   seenOmega: 30,
   /** The dwell ring unwinding, and the flash when it fires (time constant, ms). */
   dwellOmega: 30,
-  flashTauMs: 220
+  flashTauMs: 220,
+  /** THE FRAME. The warning of an edge: critically damped, and quick (it is a warning). */
+  edgeOmega: 45,
+  /** A detent's flash dies away with this time constant (ms), and kicks the grip's spring by this much. */
+  detentTauMs: 140,
+  detentKick: 5
 });
 
 export const MOTION_CELLS = 6;
@@ -160,7 +182,43 @@ export const M = Object.freeze({
   OTRUST_V: 61 + MOTION_CELLS * 5 + MOTION_RIPPLES * 5,
   OF: 62 + MOTION_CELLS * 5 + MOTION_RIPPLES * 5, // five
   OFV: 67 + MOTION_CELLS * 5 + MOTION_RIPPLES * 5, // five
-  SIZE: 72 + MOTION_CELLS * 5 + MOTION_RIPPLES * 5
+  /**
+   * THE FRAME (2026-11-30). The offer; the warning and which wall it is of (a flag); where the hand is
+   * in its region, how fast those marks are getting there, and whether that is being measured at all;
+   * the reason's presence, which reason (a flag: `HANDS_WHY`'s place) and for how long, ms; the two
+   * detent flashes and the presence of the marks they flash on; and what the wrist can do (a flag).
+   */
+  OFFER: 72 + MOTION_CELLS * 5 + MOTION_RIPPLES * 5,
+  OFFER_V: 73 + MOTION_CELLS * 5 + MOTION_RIPPLES * 5,
+  EDGE: 74 + MOTION_CELLS * 5 + MOTION_RIPPLES * 5,
+  EDGE_V: 75 + MOTION_CELLS * 5 + MOTION_RIPPLES * 5,
+  EDGE_SIDE: 76 + MOTION_CELLS * 5 + MOTION_RIPPLES * 5,
+  RX: 77 + MOTION_CELLS * 5 + MOTION_RIPPLES * 5,
+  RY: 78 + MOTION_CELLS * 5 + MOTION_RIPPLES * 5,
+  RZ: 79 + MOTION_CELLS * 5 + MOTION_RIPPLES * 5,
+  RVX: 80 + MOTION_CELLS * 5 + MOTION_RIPPLES * 5,
+  RVY: 81 + MOTION_CELLS * 5 + MOTION_RIPPLES * 5,
+  RVZ: 82 + MOTION_CELLS * 5 + MOTION_RIPPLES * 5,
+  REACH: 83 + MOTION_CELLS * 5 + MOTION_RIPPLES * 5,
+  REACH_V: 84 + MOTION_CELLS * 5 + MOTION_RIPPLES * 5,
+  WORD: 85 + MOTION_CELLS * 5 + MOTION_RIPPLES * 5,
+  WORD_V: 86 + MOTION_CELLS * 5 + MOTION_RIPPLES * 5,
+  WHY: 87 + MOTION_CELLS * 5 + MOTION_RIPPLES * 5,
+  WHY_AGE: 88 + MOTION_CELLS * 5 + MOTION_RIPPLES * 5,
+  DETX: 89 + MOTION_CELLS * 5 + MOTION_RIPPLES * 5,
+  DETY: 90 + MOTION_CELLS * 5 + MOTION_RIPPLES * 5,
+  NOTCH: 91 + MOTION_CELLS * 5 + MOTION_RIPPLES * 5,
+  NOTCH_V: 92 + MOTION_CELLS * 5 + MOTION_RIPPLES * 5,
+  WRIST: 93 + MOTION_CELLS * 5 + MOTION_RIPPLES * 5,
+  /**
+   * THE MOUSE'S PULL (2026-11-30, when wave 3 was joined): the soft pull of the reticle toward the pin
+   * under a ray that is NOT a hand's, exactly as `PULL` was for every ray before the snap was built.
+   * `PULL` became the hand's alone (a hand's reticle goes all the way to the pin it has taken, with a
+   * tether back to where the ray lands); the mouse keeps the law it always had, on a spring of its own.
+   */
+  MPULL: 94 + MOTION_CELLS * 5 + MOTION_RIPPLES * 5,
+  MPULL_V: 95 + MOTION_CELLS * 5 + MOTION_RIPPLES * 5,
+  SIZE: 96 + MOTION_CELLS * 5 + MOTION_RIPPLES * 5
 });
 
 /**
@@ -171,7 +229,7 @@ export const M = Object.freeze({
  */
 const K = Object.freeze({
   HEAD: 0, TAIL: 1, RADIUS: 2, CELL: 3, CELL_RELAX: 4, PULL: 5, HOVER: 6, HOVER_OUT: 7, GRIP: 8, GRIP_RELEASE: 9,
-  TENSION: 10, KICK: 11, FINGER: 12, TRUST: 13, ALIVE: 14, BREATH_IN: 15, DWELL: 16, SEEN_AT: 17, COUNT: 18
+  TENSION: 10, KICK: 11, FINGER: 12, TRUST: 13, ALIVE: 14, BREATH_IN: 15, DWELL: 16, SEEN_AT: 17, EDGE: 18, COUNT: 19
 });
 
 function fillCoef(table: Float64Array, kind: number, omega: number, zeta: number, h: number): void {
@@ -227,14 +285,53 @@ export interface MotionInput {
   otherY: number;
   otherTrust: number;
   otherFingers: Float64Array;
+  /**
+   * THE FRAME (2026-11-30). What `senseHand` copies from the hand's own measurements, every sample.
+   * `reachOn`: the hand's place in its region is being measured (false: nobody has said, and the frame
+   * draws no place rather than a made-up one). Then the place, each axis -1..1 at the region's walls;
+   * how near the hand is to leaving, 0..1, and by which wall (`REACH_SIDES`); the offer's dwell, 0..1;
+   * why it is not followed (`HANDS_WHY`'s place; 0: it is); and the ray's wander at rest, NDC (RMS),
+   * which the snap's band is scaled by (workbench-detent.ts).
+   */
+  reachOn: boolean;
+  reachX: number;
+  reachY: number;
+  reachZ: number;
+  edge: number;
+  edgeSide: number;
+  offer: number;
+  why: number;
+  jitter: number;
+  /** The wrist (workbench-ticks.ts `wristOf`): 0 no watch is streaming, 1 it ticks, 2 it is there and detents are off. */
+  wrist: number;
+  /** The place of the map under the middle of the view, degrees: written by the presence layer as it draws, read by the detents. */
+  viewOn: boolean;
+  viewLat: number;
+  viewLon: number;
 }
 
 export function createMotionInput(): MotionInput {
   return {
     active: false, hand: false, x: 0, y: 0, vx: 0, vy: 0, closing: 0, trust: 1, fingers: new Float64Array([1, 1, 1, 1, 1]), hold: 0, dragging: false, dwell: 0,
     seen: false, seenX: 0, seenY: 0, waiting: false, cellOn: false, cellLat: 0, cellLon: 0, pinOn: false,
-    other: false, otherX: 0, otherY: 0, otherTrust: 1, otherFingers: new Float64Array([1, 1, 1, 1, 1])
+    other: false, otherX: 0, otherY: 0, otherTrust: 1, otherFingers: new Float64Array([1, 1, 1, 1, 1]),
+    reachOn: false, reachX: 0, reachY: 0, reachZ: 0, edge: 0, edgeSide: 0, offer: 0, why: 0, jitter: 0, wrist: 0,
+    viewOn: false, viewLat: 0, viewLon: 0
   };
+}
+
+/**
+ * The hand's own measurements of this sample, into the engine's input: THE FRAME's share, and the
+ * wander the snap is scaled by. One call beside the controller's own copying
+ * (src/renderer/hologram/workbench.ts `feed`); everything it writes is a number or a flag.
+ */
+export function senseHand(inp: MotionInput, feel: HandsFeel): void {
+  inp.reachOn = feel.state !== 'none';
+  inp.reachX = feel.reachX; inp.reachY = feel.reachY; inp.reachZ = feel.reachZ;
+  inp.edge = feel.edge; inp.edgeSide = feel.edgeSide;
+  inp.offer = feel.offer;
+  inp.why = feel.whyCode;
+  inp.jitter = feel.jitter;
 }
 
 export class WorkbenchMotion {
@@ -252,6 +349,10 @@ export class WorkbenchMotion {
   private acc = 0;
   private reduced = false;
   private wasActive = false;
+  /** The grid lines passing the middle of the view while a hand turns the globe. */
+  private readonly turn = new TurnDetents();
+  private detents = 0;
+  private readonly detentDecay: number;
   /** Alone, the engine has the simulation's clock controls. In the window `run` is called instead. */
   paused = false;
   rate = 1;
@@ -265,8 +366,10 @@ export class WorkbenchMotion {
       [K.CELL, F.cellOmega, F.cellZeta], [K.CELL_RELAX, F.cellRelaxOmega, 1], [K.PULL, F.pullOmega, 1],
       [K.HOVER, F.hoverOmega, F.hoverZeta], [K.HOVER_OUT, F.hoverOmega, 1], [K.GRIP, F.gripOmega, F.gripZeta], [K.GRIP_RELEASE, F.gripOmega, F.gripReleaseZeta],
       [K.TENSION, F.tensionOmega, F.tensionZeta], [K.KICK, F.kickOmega, F.kickZeta], [K.FINGER, F.fingerOmega, F.fingerZeta],
-      [K.TRUST, F.trustOmega, 1], [K.ALIVE, F.aliveOmega, 1], [K.BREATH_IN, F.breathInOmega, 1], [K.DWELL, F.dwellOmega, 1], [K.SEEN_AT, F.seenOmega, 1]
+      [K.TRUST, F.trustOmega, 1], [K.ALIVE, F.aliveOmega, 1], [K.BREATH_IN, F.breathInOmega, 1], [K.DWELL, F.dwellOmega, 1], [K.SEEN_AT, F.seenOmega, 1],
+      [K.EDGE, F.edgeOmega, 1]
     ];
+    this.detentDecay = Math.exp(-stepMs / F.detentTauMs);
     for (const [kind, omega, zeta] of kinds) {
       fillCoef(this.coefs, kind, omega, zeta, stepMs / 1000);
       fillCoef(this.calm, kind, omega, 1, stepMs / 1000);
@@ -289,6 +392,9 @@ export class WorkbenchMotion {
     const inp = this.input;
     inp.active = false; inp.hand = false; inp.seen = false; inp.waiting = false; inp.cellOn = false; inp.pinOn = false; inp.other = false;
     inp.vx = 0; inp.vy = 0; inp.closing = 0; inp.hold = 0; inp.dragging = false; inp.dwell = 0;
+    inp.reachOn = false; inp.edge = 0; inp.edgeSide = 0; inp.offer = 0; inp.why = 0; inp.viewOn = false;
+    this.turn.reset();
+    this.detents = 0;
   }
 
   /** prefers-reduced-motion: nothing overshoots, nothing breathes, nothing leans; state is still shown. */
@@ -336,11 +442,12 @@ export class WorkbenchMotion {
   }
 
   save(): Float64Array {
-    const out = new Float64Array(M.SIZE * 2 + 2);
+    const out = new Float64Array(M.SIZE * 2 + 5);
     out.set(this.curr, 0);
     out.set(this.prev, M.SIZE);
     out[M.SIZE * 2] = this.acc;
     out[M.SIZE * 2 + 1] = this.wasActive ? 1 : 0;
+    out.set(this.turn.zone, M.SIZE * 2 + 2);
     return out;
   }
 
@@ -349,6 +456,7 @@ export class WorkbenchMotion {
     this.prev.set(saved.subarray(M.SIZE, M.SIZE * 2));
     this.acc = saved[M.SIZE * 2]!;
     this.wasActive = saved[M.SIZE * 2 + 1]! > 0.5;
+    this.turn.zone.set(saved.subarray(M.SIZE * 2 + 2, M.SIZE * 2 + 5));
     this.blend(this.acc / this.stepMs);
   }
 
@@ -356,6 +464,7 @@ export class WorkbenchMotion {
   get atRest(): boolean {
     const s = this.curr;
     if (s[M.ALIVE]! !== 0 || s[M.SEEN]! !== 0 || s[M.HAND]! !== 0 || s[M.BREATH_AMP]! !== 0 || s[M.FLASH]! !== 0 || s[M.OTHER]! !== 0) return false;
+    if (s[M.OFFER]! !== 0 || s[M.EDGE]! !== 0 || s[M.REACH]! !== 0 || s[M.WORD]! !== 0 || s[M.NOTCH]! !== 0 || s[M.DETX]! !== 0 || s[M.DETY]! !== 0) return false;
     for (let i = 0; i < MOTION_RIPPLES; i++) if (s[M.RIPPLES + i * M.RIPPLE_STRIDE + 3]! >= 0) return false;
     for (let i = 0; i < MOTION_CELLS; i++) if (s[M.CELLS + i * M.CELL_STRIDE + 4]! > 0.5) return false;
     return true;
@@ -401,6 +510,16 @@ export class WorkbenchMotion {
   /** The fist's dwell completed. */
   fired(): void {
     this.curr[M.FLASH] = 1;
+  }
+
+  /**
+   * Detents crossed since this was last asked: grid lines that passed the middle of the view while a
+   * HAND was turning the globe. Whoever ticks the wrist asks once a frame; asking empties it.
+   */
+  takeDetents(): number {
+    const n = this.detents;
+    this.detents = 0;
+    return n;
   }
 
   /* ────────────────────────── one step ────────────────────────── */
@@ -530,11 +649,67 @@ export class WorkbenchMotion {
       s[M.BREATH_PHASE] = phase >= 2 * Math.PI ? phase - 2 * Math.PI : phase;
     }
 
+    // ── THE FRAME: the offer, the hand's place in its region, the edge it is about to leave by, the reason ──
+    to[M.OFFER] = hand ? 1 : seen ? (inp.offer < 0 ? 0 : inp.offer > 1 ? 1 : inp.offer) : 0;
+    this.spring(M.OFFER, M.OFFER_V, K.ALIVE);
+    const placed = inp.reachOn && shownHand;
+    if (placed) {
+      const rx = inp.reachX < -1.25 ? -1.25 : inp.reachX > 1.25 ? 1.25 : inp.reachX;
+      const ry = inp.reachY < -1.25 ? -1.25 : inp.reachY > 1.25 ? 1.25 : inp.reachY;
+      const rz = inp.reachZ < -1.25 ? -1.25 : inp.reachZ > 1.25 ? 1.25 : inp.reachZ;
+      if (s[M.REACH]! < 0.02) {
+        // Marks that appear are THERE, as the ray is.
+        s[M.RX] = rx; s[M.RY] = ry; s[M.RZ] = rz; s[M.RVX] = 0; s[M.RVY] = 0; s[M.RVZ] = 0;
+        this.prev[M.RX] = rx; this.prev[M.RY] = ry; this.prev[M.RZ] = rz;
+      }
+      to[M.RX] = rx; to[M.RY] = ry; to[M.RZ] = rz;
+      this.spring(M.RX, M.RVX, K.SEEN_AT);
+      this.spring(M.RY, M.RVY, K.SEEN_AT);
+      this.spring(M.RZ, M.RVZ, K.SEEN_AT);
+      if (inp.edgeSide > 0) s[M.EDGE_SIDE] = inp.edgeSide;
+    }
+    to[M.REACH] = placed ? 1 : 0;
+    this.spring(M.REACH, M.REACH_V, K.ALIVE);
+    to[M.EDGE] = placed ? (inp.edge < 0 ? 0 : inp.edge > 1 ? 1 : inp.edge) : 0;
+    this.spring(M.EDGE, M.EDGE_V, K.EDGE);
+    const why = inp.why > 0 ? inp.why : 0;
+    if (why > 0) {
+      if (s[M.WHY]! !== why) { s[M.WHY] = why; s[M.WHY_AGE] = 0; } else s[M.WHY_AGE] = s[M.WHY_AGE]! + this.stepMs;
+    }
+    to[M.WORD] = why > 0 ? 1 : 0;
+    this.spring(M.WORD, M.WORD_V, K.ALIVE);
+    if (why === 0 && s[M.WORD]! === 0) { s[M.WHY] = 0; s[M.WHY_AGE] = 0; }
+    s[M.WRIST] = inp.wrist;
+
+    // ── detents: a grid line passes the middle of the view while a hand turns the globe ──────────
+    const turning = hand && inp.dragging;
+    if (turning && inp.viewOn) {
+      this.turn.at[0] = inp.viewLat; this.turn.at[1] = inp.viewLon;
+      const crossed = this.turn.step();
+      if (crossed !== 0) {
+        if ((crossed & DETENT_MERIDIAN) !== 0) s[M.DETX] = 1;
+        if ((crossed & DETENT_PARALLEL) !== 0) s[M.DETY] = 1;
+        this.detents++;
+        // Felt in the picture: the grip twitches shut and comes back.
+        if (!this.reduced) s[M.GRIP_V] = s[M.GRIP_V]! + F.detentKick;
+      }
+    } else {
+      this.turn.reset();
+    }
+    if (s[M.DETX]! > 0) { const d = s[M.DETX]! * this.detentDecay; s[M.DETX] = d < 0.004 ? 0 : d; }
+    if (s[M.DETY]! > 0) { const d = s[M.DETY]! * this.detentDecay; s[M.DETY] = d < 0.004 ? 0 : d; }
+    to[M.NOTCH] = turning ? 1 : 0;
+    this.spring(M.NOTCH, M.NOTCH_V, K.ALIVE);
+
     // ── the pull toward a pin, and the pin's own swell ───────────────────────────────────────────
     const speed = Math.sqrt(inp.vx * inp.vx + inp.vy * inp.vy);
     const near = inp.active && inp.pinOn;
-    to[M.PULL] = near && speed < F.pullGoneSpeed ? 1 - speed / F.pullGoneSpeed : 0;
+    // The pull is a hand's: the mouse's reticle is exactly where the pointer is.
+    to[M.PULL] = near && hand && speed < F.pullGoneSpeed ? 1 - speed / F.pullGoneSpeed : 0;
     this.spring(M.PULL, M.PULL_V, K.PULL);
+    // The mouse's (and the keyboard's) own, as it always was: the same law, the same spring, for a ray that is no hand's.
+    to[M.MPULL] = near && !hand && speed < F.pullGoneSpeed ? 1 - speed / F.pullGoneSpeed : 0;
+    this.spring(M.MPULL, M.MPULL_V, K.PULL);
     to[M.HOVER] = near ? 1 : 0;
     this.spring(M.HOVER, M.HOVER_V, near ? K.HOVER : K.HOVER_OUT);
 
@@ -598,6 +773,8 @@ export class WorkbenchMotion {
       if (c[k + 3]! < 0 || p[k + 3]! < 0) o[k + 3] = c[k + 3]!;
     }
     o[M.BREATH_PHASE] = c[M.BREATH_PHASE]!;
+    // Flags, and a count that starts again: the current ones, never a blend of two.
+    o[M.EDGE_SIDE] = c[M.EDGE_SIDE]!; o[M.WHY] = c[M.WHY]!; o[M.WHY_AGE] = c[M.WHY_AGE]!; o[M.WRIST] = c[M.WRIST]!;
   }
 
   /** The breath, -1..1, as drawn. Zero unless waiting. */

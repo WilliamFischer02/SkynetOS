@@ -12,8 +12,28 @@
  * replayed, so the globe shows now, not the archive.
  *
  * What it does with a file's CONTENTS: reads it, once, to draw it, and only when it lies under a
- * trusted root (devRoots, the user profile, the data home). A path outside those still gets its
- * pin and its icon, never its text: the globe shows that a system file exists, not what it says.
+ * trusted root (devRoots, the user profile, the data home).
+ *
+ * WHAT IS SHOWN AT ALL (2026-11-30; services/path-admit.ts). Until then a path outside the trusted
+ * roots still got its pin and its icon, and a word lifted from a shell command was a path like any
+ * other: a review found a file under a private drive and a quoted `sed` expression holding an API
+ * key on the globe. Now a path reaches the centre, the orbit and the map only when it is A PLACE:
+ * under a trusted root, not a secret, and on the disk (or already on the map). A word of a command
+ * that is not one is dropped where the command is read; anything else that is not one is dropped
+ * here, counted, and never shown. Whose map and which agent is where still hear EVERY access: a
+ * path that is never shown is still a sign of an agent at work.
+ *
+ * WHERE A PATH REALLY IS (the same day, after a second review). A place is judged by its REAL path
+ * (services/path-admit.ts: a short name and a junction are followed), and that is what an access is
+ * turned into before anyone is told of it (`placed`): one file is one place, at the centre, on the map
+ * and where an orb sits. And A FILE'S TEXT IS READ ONLY FROM WHERE IT REALLY IS (`readPlace`, asked at
+ * the moment of every read): the three tests this file made before a read were made on the path as it
+ * was SPELLED, and a GitHub CLI `hosts.yml` spelled `github~1/hosts.yml` passed all three.
+ *
+ * NOT YET IS NOT NO. The disk is asked about a bounded number of paths a second, and each transcript
+ * has its own share (`admitFrom`), so one that floods cannot spend what the others need. An access the
+ * disk could not be asked about in its second is HELD (a small queue), asked again on the tick, and
+ * shown then; what waits too long is let go and counted (`feedNotYetDropped`).
  * Nothing here writes anywhere but userData/globe-atlas.json (the pins).
  *
  * The rules that pick the centre are pure and tested: packages/shared/activity-events.ts.
@@ -39,7 +59,10 @@ import { EMPTY_SCENE, accessPriority, type HoloContent, type HoloItem, type Holo
 import { filterAccesses, filterOrbit, filterScheduler, recentSessions, validSessionFilter, type SeenSession } from '@shared/holo-sessions.js';
 import { normalisePath } from '@shared/usage.js';
 import { flushAtlas, pinFor } from './globe-atlas-store.js';
+import { admitFrom, admitPath, admitPending, drainAdmit, placePath, readPlace } from './path-admit.js';
 import { trustedRoots } from './settings.js';
+import { noteAgentTouches } from './workbench-agents.js';
+import { noteAgentAccesses } from './workbench-sources.js';
 
 type SceneListener = (scene: HoloScene) => void;
 
@@ -86,13 +109,6 @@ function emit(scene: HoloScene): void {
   for (const cb of listeners) {
     try { cb(scene); } catch (err) { console.error('[activity] scene listener threw:', (err as Error).message); }
   }
-}
-
-/* ────────────────────────── trust ────────────────────────── */
-
-function underTrustedRoot(path: string): boolean {
-  const p = normalisePath(path);
-  return trustedRoots().some((root) => p === root || p.startsWith(`${root}/`));
 }
 
 /* ────────────────────────── icons ────────────────────────── */
@@ -142,10 +158,12 @@ function rememberText(path: string, text: string): void {
   }
 }
 
-async function itemFor(access: ActivityAccess): Promise<HoloItem> {
+async function itemFor(access: ActivityAccess): Promise<HoloItem | null> {
   const directory = access.directory || isDirectory(access.path);
   const kind = kindOf(access.path, { directory });
+  // The map's own test, asked again here: a path it will not place is not shown at the centre either.
   const pin = pinFor(access.path, access.at);
+  if (!pin) return null;
   const name = basename(access.path) || access.path;
   const item: HoloItem = {
     id: access.path,
@@ -173,15 +191,16 @@ const MODEL_CAP_BYTES = 8 * 1024 * 1024;
 
 function contentFor(item: HoloItem, access: ActivityAccess): HoloContent {
   const title = item.name;
-  if (!underTrustedRoot(item.path)) return { type: 'none', title };
-  // A secret is a secret on a trusted root too: the globe never draws a key or an .env, and in
-  // stream mode it would be on camera (docs/07 § Secrets, § Streaming safety).
-  if (isSecretPath(item.path)) return { type: 'none', title };
+  // WHERE IT REALLY IS, asked now, at the read: under a trusted root, and not a secret (the globe never draws a key or
+  // an .env, and in stream mode it would be on camera: docs/07 § Secrets, § Streaming safety) nor anything in `.git`
+  // or `node_modules`. A short name or a junction is followed first; nothing below reads by the path as it was spelled.
+  const real = readPlace(item.path, { trustedRoots });
+  if (!real) return { type: 'none', title };
   const ext = extensionOf(item.path);
   switch (item.kind) {
     case 'folder': {
       try {
-        const entries = readdirSync(item.path, { withFileTypes: true }).slice(0, FOLDER_TOP * 2)
+        const entries = readdirSync(real, { withFileTypes: true }).slice(0, FOLDER_TOP * 2)
           .map((e) => ({ name: e.name, kind: kindOf(e.name, { directory: e.isDirectory() }) }));
         return folderFrom(entries, title);
       } catch { return { type: 'none', title }; }
@@ -189,16 +208,16 @@ function contentFor(item: HoloItem, access: ActivityAccess): HoloContent {
     case 'doc': {
       if (ext === 'pdf' || ext === 'docx' || ext === 'doc') {
         let size = 0;
-        try { size = statSync(item.path).size; } catch { /* absent */ }
+        try { size = statSync(real).size; } catch { /* absent */ }
         return { type: 'paper', title, scrollFrom: 0, lines: [title, '', `[${ext.toUpperCase()}, ${Math.max(1, Math.round(size / 1024))} KB]`] };
       }
-      const text = readText(item.path);
+      const text = readText(real);
       if (text === null) return { type: 'none', title };
       rememberText(item.path, text);
       return paperFrom(text, title);
     }
     case 'code': {
-      const text = readText(item.path);
+      const text = readText(real);
       if (text === null) return { type: 'none', title };
       const before = access.action === 'edit' || access.action === 'write' ? (previousText.get(item.path) ?? text) : text;
       rememberText(item.path, text);
@@ -206,8 +225,8 @@ function contentFor(item: HoloItem, access: ActivityAccess): HoloContent {
     }
     case 'model': {
       try {
-        if (statSync(item.path).size > MODEL_CAP_BYTES) return { type: 'none', title };
-        const bytes = new Uint8Array(readFileSync(item.path));
+        if (statSync(real).size > MODEL_CAP_BYTES) return { type: 'none', title };
+        const bytes = new Uint8Array(readFileSync(real));
         return wireFrom(bytes, ext, title);
       } catch { return { type: 'none', title }; }
     }
@@ -263,6 +282,11 @@ async function rebuildScene(): Promise<void> {
   }
   const item = await itemFor(focus.access);
   if (generation !== rebuildGeneration) return;
+  if (!item) {
+    // Not a place (it went between being read and being shown, or nothing guards the map): the centre stays empty.
+    emit({ orbit: orbitOf([...recent.values()].reverse()), focus: null, queue: scheduler.queue.length, sessions: sessionsNow(), filter: sessionFilter });
+    return;
+  }
   recent.delete(item.id);
   recent.set(item.id, item);
   const by = touchedBy.get(item.id) ?? new Set<string>();
@@ -289,15 +313,17 @@ async function rebuildScene(): Promise<void> {
   // An edit is announced before it lands: read the file again shortly after, and if it changed,
   // show the typing from what it was to what it is.
   // A secret is a secret here too: `contentFor` refuses a key or an .env, and so must this re-read,
-  // or an edited secrets file would have its text typed out on the globe (found 2026-11-30).
-  if ((focus.access.action === 'edit' || focus.access.action === 'write') && item.kind === 'code' && underTrustedRoot(item.path) && !isSecretPath(item.path)) {
+  // or an edited secrets file would have its text typed out on the globe (found 2026-11-30). And it is asked
+  // AGAIN at the read, by where the path really is THEN: what a path leads to can change in a second and a half.
+  if ((focus.access.action === 'edit' || focus.access.action === 'write') && item.kind === 'code' && !isSecretPath(item.path)) {
     if (afterEdit) clearTimeout(afterEdit);
     const before = previousText.get(item.path) ?? '';
     const path = item.path;
     afterEdit = setTimeout(() => {
       afterEdit = null;
       if (focusedPath !== path) return;
-      const after = readText(path);
+      const real = readPlace(path, { trustedRoots });
+      const after = real ? readText(real) : null;
       if (after === null || after === before) return;
       rememberText(path, after);
       emit({ ...current, focus: current.focus ? { ...current.focus, content: terminalFrom(before, after, item.name, extensionOf(path)) } : null });
@@ -316,6 +342,8 @@ function applyFocus(now: number): void {
 
 function onTick(): void {
   const now = Date.now();
+  // What the disk could not be asked about in its second is asked now, and what has an answer is shown.
+  retryHeld(now);
   const { state, changed } = tickScheduler(scheduler, now);
   scheduler = state;
   if (changed) { applyFocus(now); return; }
@@ -355,6 +383,73 @@ function projectsDir(): string {
   return join(homedir(), '.claude', 'projects');
 }
 
+/**
+ * ONE FILE IS ONE PLACE. An access as it was read off a transcript, turned into the place its path
+ * really is (services/path-admit.ts `placePath`: a short name, a `.` segment and a junction are
+ * followed). One that is not a place, or not yet, is left as it was spelled: it is still a sign of an
+ * agent at work for whoever counts those, and each consumer refuses it for itself.
+ */
+function placed(access: ActivityAccess): ActivityAccess {
+  const place = placePath(access.path);
+  return place && place !== access.path ? { ...access, path: place } : access;
+}
+
+/*
+ * NOT YET IS NOT NO (2026-11-30, after a review: two hundred junk paths in one forged transcript line spent the
+ * second's whole budget, and a real agent's real touch in the same second was refused and FORGOTTEN). An access
+ * whose path the disk could not be asked about in its second waits here, by the transcript it came from, and is
+ * handed on when the answer is in. Bounded: so many in all, each for so long; what is let go is counted.
+ */
+const HELD_CAP = 256;
+/** And from any one transcript: as many as the gate itself keeps waiting for one source, so a flood holds its own, not everyone's. */
+const HELD_PER_FILE = 16;
+const HELD_MS = 15_000;
+const waiting: { file: string; access: ActivityAccess; since: number }[] = [];
+/** Accesses that waited for the disk and were let go without an answer. A number: what they named is kept nowhere. */
+let notYetDropped = 0;
+
+export function feedNotYetDropped(): number {
+  return notYetDropped;
+}
+
+function holdForLater(file: string, held: readonly ActivityAccess[], now: number): void {
+  if (!held.length) return;
+  for (const access of held) waiting.push({ file, access, since: now });
+  // Its own oldest go first; then, with the whole list full, the oldest of all.
+  let mine = 0;
+  for (const w of waiting) if (w.file === file) mine++;
+  for (let i = 0; mine > HELD_PER_FILE && i < waiting.length;) {
+    if (waiting[i]!.file === file) { waiting.splice(i, 1); mine--; notYetDropped++; } else i++;
+  }
+  while (waiting.length > HELD_CAP) { waiting.shift(); notYetDropped++; }
+}
+
+function retryHeld(now: number): void {
+  // Ask what is waiting, as far as this second's budget goes: a round at a time, one path from each transcript.
+  drainAdmit();
+  if (!waiting.length) return;
+  const still: typeof waiting = [];
+  const ready: ActivityAccess[] = [];
+  for (const w of waiting) {
+    // Asked again, against its own transcript's share of the second. A yes is a touch, and may be shown.
+    const access = admitFrom(w.file, () => placed(w.access));
+    if (admitFrom(w.file, () => admitPath(access.path))) { ready.push(access); continue; }
+    // The disk has said no: it was only ever junk. Otherwise it is NOT YET once more, and it waits, but not for ever.
+    if (!admitPending(w.access.path)) continue;
+    if (now - w.since > HELD_MS || now < w.since) notYetDropped++; else still.push(w);
+  }
+  waiting.length = 0;
+  waiting.push(...still);
+  if (!ready.length) return;
+  // Late, and in the order they were read. Whose map heard each the first time, as a sign of work, under the path as it
+  // was spelled; an agent's WRITE is told to it again now that the place is known, so its stamp lands on the right slot.
+  // Which agent is where, and the centre, hear them now.
+  const writes = ready.filter((a) => a.action === 'edit' || a.action === 'write');
+  if (writes.length) noteAgentAccesses(writes);
+  noteAgentTouches(ready);
+  offer(ready);
+}
+
 function consume(file: string): void {
   let size: number;
   try { size = statSync(file).size; } catch { return; }
@@ -374,19 +469,53 @@ function consume(file: string): void {
   const text = (partial.get(file) ?? '') + chunk;
   const lines = text.split('\n');
   partial.set(file, lines.pop() ?? '');
-  const accesses: ActivityAccess[] = [];
-  for (const raw of lines) {
-    if (!raw.trim()) continue;
-    let line: TranscriptLine;
-    try { line = JSON.parse(raw) as TranscriptLine; } catch { continue; }
-    if (line.type !== 'assistant') continue;
-    if (typeof line.sessionId === 'string' && typeof line.cwd === 'string') cwdBySession.set(line.sessionId, line.cwd);
-    if (typeof line.sessionId === 'string' && line.sessionId) {
-      seenSessions.set(line.sessionId, { cwd: typeof line.cwd === 'string' ? line.cwd : seenSessions.get(line.sessionId)?.cwd, lastSeen: Date.now() });
+  // EVERY PATH ASKED ABOUT IN HERE IS THIS TRANSCRIPT'S (services/path-admit.ts `within`): by this file's own reading
+  // and by whoever it hands the accesses to. So one transcript spends its own share of a second's stats, not everyone's.
+  admitFrom(file, () => {
+    const read: ActivityAccess[] = [];
+    for (const raw of lines) {
+      if (!raw.trim()) continue;
+      let line: TranscriptLine;
+      try { line = JSON.parse(raw) as TranscriptLine; } catch { continue; }
+      if (line.type !== 'assistant') continue;
+      if (typeof line.sessionId === 'string' && typeof line.cwd === 'string') cwdBySession.set(line.sessionId, line.cwd);
+      if (typeof line.sessionId === 'string' && line.sessionId) {
+        seenSessions.set(line.sessionId, { cwd: typeof line.cwd === 'string' ? line.cwd : seenSessions.get(line.sessionId)?.cwd, lastSeen: Date.now() });
+      }
+      // A word of a shell command is a path only if the disk says so (packages/shared/activity-events.ts `bashAccess`).
+      read.push(...eventsFromMessage(line, undefined, undefined, undefined, { admit: admitPath }));
     }
-    accesses.push(...eventsFromMessage(line));
-  }
-  offer(accesses);
+    // ONE FILE IS ONE PLACE: each access is the place its path really is, before anyone is told of it.
+    const accesses = read.map(placed);
+    /*
+     * The Workbench hears EVERY access, before the scheduler picks which one reaches the centre (it
+     * drops most of a burst, and a write it dropped is still an agent's write): whose map
+     * (services/workbench-sources.ts: a write is stamped as an agent's, a command remembered, so a change
+     * they explain is never called his) and which agent is where (services/workbench-agents.ts).
+     */
+    if (accesses.length) {
+      noteAgentAccesses(accesses);
+      noteAgentTouches(accesses);
+    }
+    // What may be SHOWN: a place, and nothing else. Each consumer asks again (the map in `pinFor`, the agents' report in `touched`).
+    offer(accesses.filter((a) => admitPath(a.path)));
+    // NOT YET is not no: what the disk could not be asked about this second waits, and is handed on when it has answered.
+    const held: ActivityAccess[] = [];
+    for (const a of accesses) if (admitPending(a.path)) held.push(a);
+    holdForLater(file, held, Date.now());
+  });
+}
+
+/**
+ * The sessions the picker offers (a transcript line within ten minutes), each with its folder as its
+ * own transcript gave it: what the Workbench's agents report reads (services/workbench-agents.ts).
+ * A session started outside SkynetOS is known this way alone.
+ */
+export function feedSessions(now: number = Date.now()): { id: string; lastSeen: number; cwd?: string }[] {
+  return recentSessions(seenSessions, now, sessionFilter).map((s) => {
+    const cwd = seenSessions.get(s.id)?.cwd;
+    return cwd ? { id: s.id, lastSeen: s.lastSeen, cwd } : { id: s.id, lastSeen: s.lastSeen };
+  });
 }
 
 export function startActivityFeed(): void {

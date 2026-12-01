@@ -1,4 +1,5 @@
 import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, statSync, writeFileSync } from 'node:fs';
+import { noteOwnWrite } from './own-writes.js';
 import { join } from 'node:path';
 import { boardRoot } from './board-store.js';
 import type { MailboxMessage, MailSide } from '@shared/mailbox.js';
@@ -130,6 +131,8 @@ export function sendMail(
   const now = new Date();
   const file = join(sideDir(side), messageFileName(now, subject));
   try {
+    // Main's own write (services/own-writes.ts): on the Workbench's map it is not his hand on the file.
+    noteOwnWrite(file);
     writeFileSync(
       file,
       formatMessage({
@@ -165,6 +168,8 @@ export function archiveMail(side: MailSide | string, file: string): { ok: boolea
   const from = join(sideDir(which), safe);
   if (!existsSync(from)) return { ok: false, error: `NO SUCH MESSAGE — ${safe}` };
   try {
+    noteOwnWrite(from);
+    noteOwnWrite(join(archiveDir(), safe));
     renameSync(from, join(archiveDir(), safe));
     return { ok: true };
   } catch (err) {

@@ -7,6 +7,7 @@ import { useBoardStore } from '../store/useBoardStore.js';
 // 2026-09-27: the board by voice on every board, and its read-back edits.
 import { boardHits, clearPendingEdit, hasPendingEdit, runBoardOp } from './boardVoice.js';
 import type { AgentName } from '@shared/console-voice.js';
+import type { VoiceHeard } from '@shared/voice.js';
 import { confirmIfArmed } from './armedConfirm.js';
 
 /**
@@ -142,11 +143,19 @@ export async function gestureRequest(request: GestureVoiceRequest, options: Gest
   return { say: result.called ? `${result.say} Manual control off.` : 'Manual control off. The keyboard has it.', ok: true };
 }
 
-/** Everything the grammar needs to know about the board right now. */
-export function intentContext(actor: Actor): IntentContext | null {
+/**
+ * Everything the grammar needs to know about the board right now.
+ *
+ * `heard` is the sentence being resolved, when there is one (useVoice.ts). It carries main's word on
+ * where the JARVIS window's globe is (`VoiceHeard.workbench`, 2026-11-30): only while he is INSIDE is
+ * a sentence read as one for the Workbench (workbench-sentences.ts). With no sentence, or from a main
+ * that does not say, none is.
+ */
+export function intentContext(actor: Actor, heard?: Pick<VoiceHeard, 'workbench'>): IntentContext | null {
   const state = useBoardStore.getState();
   if (!state.board) return null;
   return {
+    workbench: { inside: heard?.workbench?.inside === true },
     boardId: state.boardId,
     nodes: state.board.nodes,
     edges: state.board.edges,

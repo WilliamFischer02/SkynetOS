@@ -899,6 +899,24 @@ export interface WorldEntry {
   dir?: boolean;
   /** Known not to resolve any more: drawn broken, never hidden. */
   missing?: boolean;
+  /**
+   * WHOSE MAP (William, 2026-11-30: all of it). Three optional facts, each absent when not known:
+   *   `agentAt`  ms since epoch of the newest write or edit by an agent's session;
+   *   `youAt`    ms since epoch of the newest change seen on disk WHILE NO AGENT WAS ACTIVE: not in
+   *              a generated folder, not this program's own write, and no agent session anywhere
+   *              showing any activity from ten minutes before it to one minute after, with every
+   *              session in sight for all of that (services/workbench-sources.ts has the whole
+   *              rule; restated 2026-11-30). Who made a change on disk cannot be known from
+   *              outside: words on screen must not claim more than "changed on disk, no agent
+   *              active". THE MAP HAS NO THIRD STAMP: a change seen while an agent WAS active
+   *              (whose hand it was is not known) gets no `youAt` and no other mark here; the
+   *              "since you left" report has a word for it (`SinceWho` 'command'), the map does not;
+   *   `nodes`    ids of the board nodes bound to this path (a repo, folder or file node).
+   * A file can have all three. `lastUsed` stays what it was: the newest of any use.
+   */
+  agentAt?: number;
+  youAt?: number;
+  nodes?: string[];
 }
 
 /** The whole map, for the window: who is in which slot, and the roots countries are read from. */
@@ -911,13 +929,54 @@ export interface WorldSnapshot {
   roots: string[];
   containers: string[];
   entries: WorldEntry[];
+  /**
+   * WHAT IS LEFT OFF IS SAID (2026-12-01): how many BOARD NODES are not on this map because the path
+   * each is bound to is not a place (outside the trusted folders, or a secret). A COUNT and nothing
+   * else: no node's id and no path rides here, a secret's least of all. A whole number from 1 to
+   * `WORLD_NODES_LEFT_OUT_MAX`; absent is "none", and is how a main that does not say is read.
+   */
+  nodesLeftOut?: number;
 }
+
+/** The most `WorldSnapshot.nodesLeftOut` can say: as many as the globe has slots. */
+export const WORLD_NODES_LEFT_OUT_MAX = 4096;
 
 /** What a map from main was, when it could be read; or why it could not, in words. */
 export type WorldSnapshotRead = { ok: true; snapshot: WorldSnapshot } | { ok: false; reason: string };
 
 /** The longest path a map may carry: Windows' own long-path limit. */
 const PATH_MAX = 32_767;
+
+/*
+ * WHOSE MAP: the bounds on the three facts (`agentAt`, `youAt`, `nodes`). One definition for both
+ * ends: `snapshotOf` leaves out anything outside them, so main never sends a map `readWorldSnapshot`
+ * would refuse, and the reader refuses a map that carries one all the same.
+ */
+
+/** A stamp is a time this program could have seen: from the year 2000 to the year 2100, in ms since epoch. */
+export const WORLD_STAMP_MIN = Date.UTC(2000, 0, 1);
+export const WORLD_STAMP_MAX = Date.UTC(2100, 0, 1);
+/** The most board nodes one path carries, and the longest id. (An id is the board schema's: `^[a-z0-9_]+$`.) */
+export const WORLD_NODES_MAX = 16;
+export const WORLD_NODE_ID_MAX = 64;
+const NODE_ID = /^[a-z0-9_]+$/;
+
+export function isWorldStamp(value: unknown): value is number {
+  return typeof value === 'number' && Number.isFinite(value) && value >= WORLD_STAMP_MIN && value <= WORLD_STAMP_MAX;
+}
+
+export function isWorldNodeId(value: unknown): value is string {
+  return typeof value === 'string' && value.length > 0 && value.length <= WORLD_NODE_ID_MAX && NODE_ID.test(value);
+}
+
+/** What is known of one path beyond its slot: what `snapshotOf` is told, and copies onto the entry. */
+export interface WorldFacts {
+  dir?: boolean;
+  missing?: boolean;
+  agentAt?: number;
+  youAt?: number;
+  nodes?: readonly string[];
+}
 
 /**
  * A map as it arrived over IPC (`workbench:world`), CHECKED before any of it is drawn. It is taken
@@ -958,20 +1017,58 @@ export function readWorldSnapshot(raw: unknown, slots: number = WORLD_SLOTS): Wo
     const entry: WorldEntry = { slot, path, lastUsed, useCount: typeof useCount === 'number' && Number.isFinite(useCount) && useCount >= 0 ? useCount : 1 };
     if (e['dir'] === true) entry.dir = true;
     if (e['missing'] === true) entry.missing = true;
+    // WHOSE MAP. Absent is "not known" and is the only way to say it: a stamp that is there and is
+    // not a time (a word, null, NaN, the year 1970 or 2300) refuses the map, as any bad entry does.
+    for (const key of ['agentAt', 'youAt'] as const) {
+      const stamp = e[key];
+      if (stamp === undefined) continue;
+      if (!isWorldStamp(stamp)) return no(`ENTRY ${i} (SLOT ${slot}) HAS A STAMP THAT IS NOT A TIME (${key})`);
+      entry[key] = stamp;
+    }
+    const nodes = e['nodes'];
+    if (nodes !== undefined) {
+      if (!Array.isArray(nodes) || nodes.length > WORLD_NODES_MAX) return no(`ENTRY ${i} (SLOT ${slot}) HAS NODES THAT ARE NOT A SHORT LIST`);
+      if (!nodes.every(isWorldNodeId)) return no(`ENTRY ${i} (SLOT ${slot}) NAMES A NODE THAT IS NOT A BOARD NODE'S ID`);
+      if (nodes.length) entry.nodes = (nodes as string[]).slice();
+    }
     entries.push(entry);
   }
-  return { ok: true, snapshot: { n: slots, rev: o['rev'], at: o['at'], roots, containers, entries } };
+  const snapshot: WorldSnapshot = { n: slots, rev: o['rev'], at: o['at'], roots, containers, entries };
+  // How many board nodes main left off the map. Absent is "none". Present, it is a whole number in range or the map is
+  // refused, as for any other bad field: a count that is drawn is not taken on trust.
+  if ('nodesLeftOut' in o && o['nodesLeftOut'] !== undefined) {
+    const left = o['nodesLeftOut'];
+    if (typeof left !== 'number' || !Number.isInteger(left) || left < 0 || left > WORLD_NODES_LEFT_OUT_MAX) return no(`ITS COUNT OF BOARD NODES LEFT OUT IS NOT A WHOLE NUMBER FROM 0 TO ${WORLD_NODES_LEFT_OUT_MAX}`);
+    snapshot.nodesLeftOut = left;
+  }
+  return { ok: true, snapshot };
 }
 
-export function snapshotOf(table: SlotTable, known: PlaceRoots, at: number, flags?: (path: string) => { dir?: boolean; missing?: boolean } | undefined): WorldSnapshot {
+/**
+ * The table as the window is sent it. `facts` says what else is known of a path (the store's: what
+ * the disk said, whose touch, which board nodes). A stamp outside the bounds above, an id that is
+ * not one, and ids past the sixteenth are LEFT OUT here, never sent to be refused.
+ * `more.nodesLeftOut`: how many board nodes are not on the map. None, or not a whole number above
+ * zero, and the field is left out; more than `WORLD_NODES_LEFT_OUT_MAX` is said as that many.
+ */
+export function snapshotOf(table: SlotTable, known: PlaceRoots, at: number, facts?: (path: string) => WorldFacts | undefined, more?: { nodesLeftOut?: number }): WorldSnapshot {
   const entries: WorldEntry[] = [];
   for (const r of table.records()) {
     const e: WorldEntry = { slot: r.slot, path: r.path, lastUsed: r.lastUsed, useCount: r.useCount };
-    const f = flags?.(r.path);
+    const f = facts?.(r.path);
     if (f?.dir) e.dir = true;
     if (f?.missing) e.missing = true;
+    if (f && isWorldStamp(f.agentAt)) e.agentAt = f.agentAt;
+    if (f && isWorldStamp(f.youAt)) e.youAt = f.youAt;
+    if (f?.nodes?.length) {
+      const ids = f.nodes.filter(isWorldNodeId).slice(0, WORLD_NODES_MAX);
+      if (ids.length) e.nodes = ids;
+    }
     entries.push(e);
   }
   entries.sort((a, b) => a.slot - b.slot);
-  return { n: table.graph.n, rev: table.rev, at, roots: [...(known.roots ?? [])].map(normalisePath), containers: [...(known.containers ?? [])].map(normalisePath), entries };
+  const snapshot: WorldSnapshot = { n: table.graph.n, rev: table.rev, at, roots: [...(known.roots ?? [])].map(normalisePath), containers: [...(known.containers ?? [])].map(normalisePath), entries };
+  const left = more?.nodesLeftOut;
+  if (typeof left === 'number' && Number.isInteger(left) && left > 0) snapshot.nodesLeftOut = Math.min(left, WORLD_NODES_LEFT_OUT_MAX);
+  return snapshot;
 }

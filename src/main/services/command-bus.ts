@@ -11,6 +11,7 @@ import {
   type HistoryStatus
 } from '@shared/commands.js';
 import { cloneBoard, loadBoard, snapshot, validateBoard, writeBoard } from './board-store.js';
+import { noteOwnWrite } from './own-writes.js';
 import { getSettings } from './settings.js';
 import { markActivity } from './activity.js';
 import { approvedBoard, phantomActorRefusal, unapprovedBoard, withPhantom, withoutPhantom } from '@shared/phantoms.js';
@@ -439,6 +440,9 @@ export function apply(request: CommandRequest): CommandResult {
   if (!written.ok) {
     return { ok: false, error: `WRITE REJECTED — ${written.problems.join('; ')}` };
   }
+  // An agent's edit through the MCP door: said as an agent's, so the Workbench's map stamps the board
+  // file as an agent's change and never as William's (services/own-writes.ts). Undo and redo are his key.
+  if (actor === 'agent') noteOwnWrite(written.file, 'agent');
 
   const entry: HistoryEntry = {
     id: nextHistoryId++,

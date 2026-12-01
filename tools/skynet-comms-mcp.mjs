@@ -13,7 +13,10 @@
  * `callAsAgent` and AGENT_METHODS, where it is tested.
  *
  * Who is calling: the console puts SKYNET_SESSION_ID in the session's environment, this process
- * inherits it, and it is sent with each call. It is a name, not a credential: the pipe's token is.
+ * inherits it, and it is sent with each call. Since review 4 (2026-11-30) it is not the session's
+ * row id but this launch's own key, minted by main and held only in this session's environment;
+ * main maps it to the session's row, so the caller no longer names itself. (The variable kept its
+ * name so this file needed no change.) An agent can print it: it is in every command it runs.
  */
 
 import { createConnection } from 'node:net';
