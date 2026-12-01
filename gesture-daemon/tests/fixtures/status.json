@@ -1,0 +1,16 @@
+{
+  "type": "status",
+  "t_mono_ns": 22000000000,
+  "fps_color": 59.9,
+  "fps_depth": 59.8,
+  "dropped": 0,
+  "dropped_total": 3,
+  "hands_omitted_total": 2,
+  "infer_ms_p50": 5.2,
+  "infer_ms_p95": 7.9,
+  "pipeline_ms_p50": 9.4,
+  "pipeline_ms_p95": 13.1,
+  "depth_valid_share": 0.93,
+  "gravity": [0.0131, 0.7071, 0.707],
+  "watch": {"rate_hz": 99.6, "delay_ms": 38.5, "delay_jitter_ms": 2.4, "battery": 81, "lost": 2}
+}

@@ -1,0 +1,11 @@
+{
+  "about": "The test vector for hello.proof. A FAKE token and nonce: they open nothing.",
+  "token": "000102030405060708090a0b0c0d0e0f",
+  "nonce": "101112131415161718191a1b1c1d1e1f",
+  "proof": "f5b2ee21cae10f33b21aea70c3e66054b4f29856d11592674fb577ed3ea2d0d2",
+  "algorithm": "HMAC-SHA256",
+  "key": "the token string as UTF-8 bytes: the 32 hex characters themselves (32 bytes), NOT hex-decoded to 16",
+  "message": "the nonce string as UTF-8 bytes: the 32 hex characters exactly as they follow nonce= in the URL, nothing appended",
+  "output": "the 32-byte digest as 64 lower-case hex characters",
+  "check": "printf %s 101112131415161718191a1b1c1d1e1f | openssl dgst -sha256 -hmac 000102030405060708090a0b0c0d0e0f"
+}

@@ -1,0 +1,41 @@
+# gesture-daemon: the Python sidecar for hand-gesture control (docs/13-GESTURE.md).
+#
+# The environment is made by `node tools/gesture-install.mjs` (npm run gesture:install), under the
+# gesture home (SKYNET_GESTURE_HOME, else %LOCALAPPDATA%/SkynetOS/gesture), never inside the repo.
+# The installer installs the DEPENDENCIES listed here, not this project: SkynetOS runs
+# `python -m gesture_daemon` with this folder as the working directory, so the same venv serves the
+# repo in development and the shipped resources in a release.
+[project]
+name = "gesture-daemon"
+version = "0.1.0"
+description = "Owns the Orbbec Gemini 335 and the watch's UDP socket; publishes HandFrame v1 on a loopback WebSocket."
+requires-python = ">=3.12,<3.13"
+dependencies = [
+  # Orbbec SDK v2 bindings. Coded against 2.1.3 (PyPI, 2026-10-30), the stubs it ships.
+  "pyorbbecsdk2>=2.1.3,<2.2",
+  "numpy>=2.1,<3",
+  # The WebSocket server. Coded against 17.4 (websockets.asyncio.server).
+  "websockets>=17,<18",
+  # The landmark model's runtime; the perception package owns how it is used.
+  "mediapipe>=1.2,<2",
+  # The ONE OpenCV build in the environment (see excludes.txt).
+  "opencv-python-headless>=5.1,<6",
+  # LiteRT, which gesture_daemon/perception/litert_hands.py runs the landmark network on directly.
+  # Declared here so a second machine's environment has it too.
+  "ai-edge-litert>=2.4,<3",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=9,<10"]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["gesture_daemon"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+addopts = "-ra"

@@ -1,0 +1,14 @@
+# Packages the gesture environment must NOT contain, passed to uv as `--excludes`
+# (tools/gesture-install.mjs). Each is pulled in by a dependency for a purpose the daemon does not have.
+#
+# pyorbbecsdk2 declares these for its bundled example programs (viewers, recorders); the binding
+# itself imports none of them. pynput is a keyboard and mouse hook-and-inject library: the daemon
+# can move no cursor (docs/13 § Contract A), and its environment does not hold the means to.
+pynput
+pygame
+av
+# Three OpenCV distributions would otherwise land in one venv (pyorbbecsdk2 wants opencv-python,
+# mediapipe wants opencv-contrib-python, we want headless) and overwrite each other's `cv2` folder
+# in an order nobody chose. Keep exactly one: opencv-python-headless, from pyproject.toml.
+opencv-python
+opencv-contrib-python

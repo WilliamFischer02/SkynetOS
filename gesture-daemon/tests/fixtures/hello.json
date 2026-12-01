@@ -1,0 +1,11 @@
+{
+  "type": "hello",
+  "v": 1,
+  "daemon": "0.1.0",
+  "source": "orbbec",
+  "device": {"name": "Orbbec Gemini 335", "serial": "FIXTURE0000001", "firmware": "1.8.10", "usb": "usb3"},
+  "model": {"name": "mediapipe-hand-landmarker", "runtime": "gpu", "warm_ms": 41.7},
+  "t_mono_ns": 1250000000,
+  "t_wall_ms": 1795973000123,
+  "proof": "f5b2ee21cae10f33b21aea70c3e66054b4f29856d11592674fb577ed3ea2d0d2"
+}

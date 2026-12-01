@@ -1,0 +1,57 @@
+{
+  "type": "check",
+  "lines": [
+    {
+      "n": 1,
+      "id": "sidecar",
+      "state": "pass",
+      "value": "gesture-daemon 0.1.0, HandFrame v1, Python 3.12.16"
+    },
+    {
+      "n": 2,
+      "id": "camera-link",
+      "state": "pass",
+      "value": "Orbbec Gemini 335 on USB 3.2, firmware 1.8.10, serial FIXTURE0000001"
+    },
+    {
+      "n": 3,
+      "id": "camera-streams",
+      "state": "fail",
+      "value": "55.1 fps depth of 60, 59.9 fps colour of 60, over 1.00 s",
+      "say": "Depth is short: 55.1 fps of 60 (8.2 % under). Colour is at 59.9."
+    },
+    {
+      "n": 4,
+      "id": "depth-quality",
+      "state": "skip",
+      "value": "93.1 % of the frame has depth; no interaction box yet (not calibrated)"
+    },
+    {
+      "n": 5,
+      "id": "camera-moved",
+      "state": "skip",
+      "value": "gravity (0.013, 0.707, 0.707) from 200 samples; nothing stored to compare with"
+    },
+    {
+      "n": 6,
+      "id": "model",
+      "state": "pass",
+      "value": "mediapipe-hand-landmarker on gpu, warm inference 41.7 ms"
+    },
+    {
+      "n": 7,
+      "id": "watch-link",
+      "state": "skip",
+      "value": "no datagram on UDP 7422 in 1.00 s",
+      "say": "Watch not streaming. Camera-only mode"
+    },
+    {
+      "n": 8,
+      "id": "watch-clock",
+      "state": "skip",
+      "value": "no link delay estimate: no watch",
+      "say": "No sync yet. Rotate your wrist"
+    }
+  ],
+  "took_ms": 2314.6
+}

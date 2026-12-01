@@ -1,0 +1,13 @@
+{
+  "type": "frame",
+  "v": 1,
+  "seq": 1208,
+  "device": "Orbbec Gemini 335",
+  "t_capture_ns": 21367083333,
+  "t_emit_ns": 21371204800,
+  "fps": 59.9,
+  "frame": "desk",
+  "presence": true,
+  "hands": [],
+  "watch": null
+}
