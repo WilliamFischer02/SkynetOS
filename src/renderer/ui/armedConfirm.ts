@@ -29,6 +29,17 @@ import type { Channel } from '@shared/ipc.js';
  * DESK ON, MIC ON, a profile's RECORD, starting DICTATE) go inert while armed and say to pause
  * first (HologramApp.tsx); Play is of the second kind and is left alone.
  *
+ * The console window (docs/12; merged 2026-11-30) has no gate and needs none. It shows agents'
+ * terminals and their permission prompts, so it is one of the windows a hand cannot press at all:
+ * main hands its rectangle to the machine with every other SkynetOS window that is not the board or
+ * JARVIS (`agentSurfaceBounds`, services/gesture-os.ts), which is the same veto the confirmation
+ * window itself rests on. Asking there would add nothing, and that window could not ask well: it
+ * may not read `gestureOs:status` (S5), so the gate would treat every press as armed. Its own
+ * channels are therefore EXEMPT below as `elsewhere`, each saying what it does. The one console
+ * channel THIS side reaches, `console:voice` (a sentence, through actOnIntent), asks before it
+ * stops an agent. If the console is ever made pressable by a hand, the ones marked "would ask" need
+ * a gate first.
+ *
  * No store is imported here, so the store itself can use it: whoever asks hands in its own `toast`.
  */
 
@@ -58,7 +69,8 @@ export const ARMED_ASKS = {
   'profile:record': 'opens the microphone and writes a wav into the profile (the JARVIS window: inert while armed)',
   'dictate:toggle': 'START only: opens the microphone and types into whatever has focus; stopping is never held up (the JARVIS window: inert while armed)',
   'desktop:setEnabled': 'grants authority (ON only): the one switch for moving anything on the desktop (the JARVIS window: inert while armed)',
-  'desktop:recordStart': "starts a recording of the whole PC's mouse and keyboard (the JARVIS window: inert while armed)"
+  'desktop:recordStart': "starts a recording of the whole PC's mouse and keyboard (the JARVIS window: inert while armed)",
+  'console:voice': "STOP only: a sentence that stops an agent ends its embedded session mid-task; show, status, start and tell are a sentence's and do not ask"
 } as const satisfies Partial<Record<Channel, string>>;
 
 /**
@@ -141,6 +153,8 @@ export const ARMED_DOES_NOT_ASK = {
  *   elsewhere  no control in the board or the JARVIS window calls it: another window's own channel
  *              (every other SkynetOS window is unpressable by a hand, main's `agent-surface`) or an
  *              agent's. The test holds each to that: one that gains a caller here fails until it is decided.
+ *              The console window's own are here (docs/12): "would ask" marks the ones that destroy or
+ *              grant authority, and so need a gate before a hand is ever allowed to press that window.
  */
 export const ARMED_EXEMPT_KINDS = ['read', 'view', 'page', 'key', 'gate', 'elsewhere'] as const;
 
@@ -202,6 +216,18 @@ export const ARMED_EXEMPT = {
   'desktop:actionList': 'read: the actions he has saved',
   'dictate:status': "read: dictation's state",
   'gestureOs:status': "read: gesture control's whole state",
+  'console:roster': 'read: every agent on every board, and whether its folder resolves on this machine',
+  'console:status': 'read: what each embedded session is doing',
+  'console:buffer': "read: a session's recent terminal output",
+  'console:env': "read: whether SkynetOS is elevated, the machine's name, whether gh is there",
+  'console:prefs': "read: the main agent, each agent's choices, the group chats",
+  'console:feed': "read: a session's conversation as the hooks told it",
+  'console:ci': "read: an agent's pull requests and workflow runs, through gh",
+  'console:groupFeed': "read: a group chat's posts",
+  'console:candidates': 'read: the folders under a dev root that have no agent yet',
+  'console:loadout': 'read: the kit as one agent sees it',
+  'console:browse': 'read: one level of the folder picker, names only',
+  'console:requests': 'read: what agents have asked him for and he has not answered',
 
   'settings:setUiScale': 'view: the size the chrome is drawn at; four choices, choose again to go back',
   'window:maximize': "view: the board window's frame, maximised or restored",
@@ -212,6 +238,9 @@ export const ARMED_EXEMPT = {
   'hologram:setSize': 'view: the size of the JARVIS window',
   'hologram:setWorkbench': 'view: the JARVIS window filling one display for the Workbench, or back; it opens and grants nothing',
   'hologram:setSessionFilter': 'view: which session the globe shows',
+  'console:resize': "view: the size of a session's terminal, set by the window that shows it",
+  'console:seen': 'view: he looked at this tab, so its DONE or NEEDS YOU is no longer marked unread',
+  'console:showBoard': 'view: shows the board window, which starts hidden behind the console',
 
   'board:context': 'page: tells main what is on screen, for the conversation; nothing is written',
   'watch:board': 'page: follows the files of the room in view',
@@ -236,7 +265,26 @@ export const ARMED_EXEMPT = {
   'voice:captured': 'elsewhere: the capture window only: one heard sentence',
   'voice:levels': 'elsewhere: the capture window only: microphone levels',
   'voice:mic': 'elsewhere: the capture window only: its tracks open and closed',
-  'confirm:answer': "elsewhere: the confirmation window's own button, which a gesture cannot press (S6)"
+  'confirm:answer': "elsewhere: the confirmation window's own button, which a gesture cannot press (S6)",
+
+  'console:start': "elsewhere: the console window's own: starts an agent in its tab, or hands a running one a task; starting, as session:start",
+  'console:send': "elsewhere: the console window's own: a prompt he typed, into an agent's session; typed, as prompt:send",
+  'console:write': "elsewhere: the console window's own: keys into an agent's terminal, the answer strip's ACCEPT among them; would ask (grants authority)",
+  'console:restart': "elsewhere: the console window's own: ends an agent's session and starts it again on the same conversation; would ask (destroys)",
+  'console:answerRequest': "elsewhere: the console window's own: grants or declines what an agent asked for; would ask (grants authority)",
+  'console:setFolders': "elsewhere: the console window's own: where an agent works on this machine, and the extra folders it may use; would ask (grants authority)",
+  'console:groupRemove': "elsewhere: the console window's own: takes a group chat off the console (its posts stay on disk); would ask (discards)",
+  'console:groupPost': "elsewhere: the console window's own: his typed message to every member of a group chat, starting those not running",
+  'console:groupSave': "elsewhere: the console window's own: makes or edits a group chat under a name he typed",
+  'console:choose': "elsewhere: the console window's own: a model, an effort or a kit switch for one agent; choose again to go back",
+  'console:setMain': "elsewhere: the console window's own: which agent is drawn as the main one; choose again to go back",
+  'console:addAgent': "elsewhere: the console window's own: a new agent node on the root board, through the bus; Ctrl+Z there takes it back",
+  'console:upload': "elsewhere: the console window's own: a piece of a file he attached, kept under userData; nothing is overwritten or run",
+  'console:openUrl': "elsewhere: the console window's own: a github.com page in the PC's browser; main refuses every other sender",
+  'agent:send': "elsewhere: an agent's door (skynet-comms, over the pipe); main refuses every window that calls it",
+  'agent:roster': "elsewhere: an agent's door (skynet-comms, over the pipe); main refuses every window that calls it",
+  'group:read': "elsewhere: an agent's door (skynet-comms, over the pipe); main refuses every window that calls it",
+  'agent:request': "elsewhere: an agent's door (skynet-comms, over the pipe): it asks and grants nothing; main refuses every window"
 } as const satisfies Partial<Record<Channel, string>>;
 
 /** Every channel some list has decided. */

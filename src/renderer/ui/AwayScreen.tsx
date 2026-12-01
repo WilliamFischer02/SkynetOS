@@ -87,6 +87,9 @@ type Toast = (level: 'ok' | 'warn' | 'fault', text: string) => void;
  * the button and the palette's entry can be pressed by a pinch. At VISUAL it is a sleep screen that
  * any movement ends, and nothing is asked. The level is read from main at that moment, not from what
  * this window last heard; a level that cannot be read is treated as one that starts an agent.
+ *
+ * A refusal and a rejected call both reach the toast, each with what to do next (main's `sleepNow`,
+ * kept when the console was merged into this branch, 2026-11-30).
  */
 export async function sleepNow(toast: Toast): Promise<void> {
   if (!awayBridge()) { toast('warn', 'RESTART SKYNETOS: AWAY MODE ARRIVED AFTER THIS WINDOW OPENED'); return; }
@@ -100,7 +103,7 @@ export async function sleepNow(toast: Toast): Promise<void> {
   ))) return;
   try {
     const result = await window.skynet['away:sleepNow']();
-    if (!result.ok) toast('warn', result.error ?? 'COULD NOT SLEEP');
+    if (!result.ok) toast('warn', failureLine(result.error, 'COULD NOT SLEEP', 'try again in a moment'));
   } catch (err) {
     toast('warn', failureLine((err as Error).message, 'COULD NOT SLEEP', 'TRY AGAIN, OR WAIT FOR THE IDLE TIMER'));
   }

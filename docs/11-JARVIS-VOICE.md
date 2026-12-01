@@ -255,6 +255,14 @@ Until now the board's `closed` was `app.quit()`, so this window lived exactly as
   board and all, and the new copy exits. Any other second launch hands over as before.
 - No channel was added. This window keeps exactly `HOLOGRAM_ALLOWED`, board or no board. Rules:
   docs/07 § JARVIS Voice, the Voice-only row.
+- **With the console (docs/12-CONSOLE.md; the two were built on two machines and merged 2026-11-30,
+  docs/DECISIONS.md).** Where this section and § The tray icon say "the board" as the window that
+  opens, `console.primary` (default true) now puts the console in front and the board hidden behind
+  it. `--voice-only` opens neither. The tray's left click shows the console when there is one, else
+  the board. With the console in front, **JARVIS Voice only** hides the board rather than closing
+  it (the hidden board still acts on sentences, so `actWithoutBoard` is not reached), the console
+  stays, and closing the console quits SkynetOS whether or not this window is open or voice is on:
+  the console's own rule (docs/12-CONSOLE.md § The window), not `shouldQuitOnClose`.
 
 ---
 
@@ -1321,7 +1329,10 @@ found a system-grey scrollbar in the panel, since drawn from the palette. It is 
      opens it. **Exempt**, each with its kind and reason: pure reads, view-only changes (a window's
      size, place or layout), the page's own housekeeping, RE-ARM (main takes it only from a hand on
      the real mouse), the confirmation itself, and channels no control in the board or this window
-     calls (the test fails if one gains a caller). This window may not call the confirmation
+     calls (the test fails if one gains a caller). The console window's own channels (docs/12,
+     merged 2026-11-30) are of that last kind: a hand cannot press that window at all (docs/13 S6),
+     so its controls ask nothing, and the one console channel the board reaches with a sentence,
+     `console:voice`, **asks** before it stops an agent. This window may not call the confirmation
      channel (`HOLOGRAM_ALLOWED`), so its six of the first kind do nothing while armed and say to
      pause first: TRAIN ACTION, DISCARD and DESK ON, and from 2026-11-30 the three that open a
      microphone, MIC ON, a voice profile's RECORD, and DICTATE when the press would start it

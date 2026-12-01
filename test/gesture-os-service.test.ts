@@ -68,6 +68,7 @@ import {
   SAY_NO_INDICATOR,
   SAY_OFF,
   SAY_STOPPED,
+  agentSurfaceBounds,
   createGestureOs,
   elevatedFromGroups,
   sayOwed,
@@ -2834,6 +2835,72 @@ describe('a gesture presses nothing where an agent\'s prompt can be (S6)', () =>
     rig.agentRects = () => { throw new Error('the window list is gone'); };
     rig.pinchAndHold();
     expect(rig.downs()).toBe(0);
+  });
+
+  /*
+   * The console (docs/12; merged 2026-11-30). Every embedded agent's terminal is drawn in that one
+   * window, with its permission prompts and the strip whose ACCEPT answers them, and at launch it
+   * is the window in front with the board built hidden behind it. The windows here are what
+   * Electron's `BrowserWindow` answers, and the reader is the one index.ts hands the service.
+   */
+  describe('the console window', () => {
+    type Bounds = { x: number; y: number; width: number; height: number };
+    const win = (bounds: Bounds, over: Partial<Record<'isDestroyed' | 'isVisible' | 'isMinimized', () => boolean>> = {}) =>
+      ({ isDestroyed: () => false, isVisible: () => true, isMinimized: () => false, getBounds: () => bounds, ...over });
+    const CONSOLE: Bounds = { x: 200, y: 90, width: 1500, height: 900 };
+    const theConsole = win(CONSOLE);
+    const hiddenBoard = win({ x: 0, y: 0, width: 1920, height: 1080 }, { isVisible: () => false });
+    const jarvis = win({ x: 1440, y: 0, width: 480, height: 1080 });
+
+    it('is a surface a hand cannot press: at launch, in front, with the board hidden behind it', () => {
+      expect(agentSurfaceBounds([jarvis, theConsole, hiddenBoard], hiddenBoard, jarvis)).toEqual([CONSOLE]);
+      // Before JARVIS has opened, and with no board at all: still the console, and nothing else.
+      expect(agentSurfaceBounds([theConsole, hiddenBoard], hiddenBoard, undefined)).toEqual([CONSOLE]);
+      expect(agentSurfaceBounds([theConsole], undefined, undefined)).toEqual([CONSOLE]);
+      // The board shown beside it is let through, as JARVIS is: those two and no third.
+      const board = win({ x: 0, y: 0, width: 1920, height: 1080 });
+      expect(agentSurfaceBounds([jarvis, theConsole, board], board, jarvis)).toEqual([CONSOLE]);
+      // A chat window and a face window are surfaces with it.
+      const chat = win({ x: 10, y: 10, width: 400, height: 600 });
+      expect(agentSurfaceBounds([chat, jarvis, theConsole, board], board, jarvis)).toEqual([chat.getBounds(), CONSOLE]);
+      // Minimised, hidden or gone, it is under nobody's cursor.
+      expect(agentSurfaceBounds([win(CONSOLE, { isMinimized: () => true })], undefined, jarvis)).toEqual([]);
+      expect(agentSurfaceBounds([win(CONSOLE, { isVisible: () => false })], undefined, jarvis)).toEqual([]);
+      expect(agentSurfaceBounds([win(CONSOLE, { isDestroyed: () => true })], undefined, jarvis)).toEqual([]);
+    });
+
+    it('a pinch over an agent\'s terminal presses nothing, left or right, and the indicator says why', async () => {
+      const rig = new Rig();
+      await rig.armed();
+      // The cursor is at 960,540: inside the console, where a permission prompt would be.
+      rig.agentRects = () => agentSurfaceBounds([jarvis, theConsole, hiddenBoard], hiddenBoard, jarvis);
+      rig.engage();
+      expect(rig.inputs[rig.inputs.length - 1]!.facts.agentRects).toEqual([CONSOLE]);
+      expect(rig.svc.status().indicator).toEqual({ state: 'engaged', reason: 'agent-surface' });
+      rig.play(120, (t) => [hand(blendPose(OPEN, PINCH, t))]);
+      rig.play(400, () => [hand(PINCH)]);
+      expect(rig.downs()).toBe(0);
+      rig.play(120, (t) => [hand(blendPose(PINCH, OPEN, t))]);
+      rig.play(300, () => [hand(OPEN)]);
+      rig.play(120, (t) => [hand(blendPose(OPEN, POSES.fist, t))]);
+      rig.play(900, () => [hand(POSES.fist)]);
+      expect(rig.commands().filter((c) => c.op === 'button')).toEqual([]);
+    });
+
+    it('is what main really hands the machine: every window of this process but the board and JARVIS', () => {
+      const index = readFileSync(join(__dirname, '../src/main/index.ts'), 'utf8');
+      expect(index).toContain('agentSurfaces: () => agentSurfaceBounds(BrowserWindow.getAllWindows(), boardWindow(), hologramWindow()),');
+      // One reader, and the console is not among the windows it lets through.
+      expect(index.split('agentSurfaces:').length - 1).toBe(1);
+      const reader = readFileSync(join(__dirname, '../src/main/services/gesture-os.ts'), 'utf8');
+      const body = /export function agentSurfaceBounds\([\s\S]*?\n}\n/.exec(reader)![0];
+      expect(body).toContain('win !== board && win !== hologram');
+      expect(body).not.toMatch(/console/i);
+      // It is a BrowserWindow of this process, so that list has it, and it may not call a gesture channel.
+      expect(readFileSync(join(__dirname, '../src/main/services/console-window.ts'), 'utf8')).toMatch(/const win = new BrowserWindow\(\{/);
+      const ipc = readFileSync(join(__dirname, '../src/main/ipc.ts'), 'utf8');
+      expect(ipc).toMatch(/if \(isGestureOsMethod\(channel\) && event\.sender !== boardWindow\(\)\?\.webContents && !isHologramSender\(event\.sender\)\) \{/);
+    });
   });
 
   it('a console or a terminal in front: no right click (it would paste), and a left click is unaffected', async () => {

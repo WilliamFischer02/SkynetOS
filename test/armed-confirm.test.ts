@@ -161,8 +161,13 @@ describe('the policy: what destroys, discards or grants authority asks first; op
    * The windows a hand can press: the board and JARVIS. Every other SkynetOS window is unpressable
    * by a hand already (main's `agent-surface`; the confirmation window by S6), so the pages of
    * those windows are not walked.
+   *
+   * The console window is one of those since the merge of 2026-11-30 (docs/12): ui/ConsoleApp.tsx
+   * and everything under ui/console/. That its pages are that window's alone, and that main really
+   * makes the window unpressable, is held by a test of its own below, not taken on trust here.
    */
-  const OTHER_WINDOWS = ['vision-train.ts', 'vision.ts', 'voice.ts', 'ConfirmApp.tsx'];
+  const OTHER_WINDOWS = ['vision-train.ts', 'vision.ts', 'voice.ts', 'ConfirmApp.tsx', 'ConsoleApp.tsx'];
+  const consolePage = (file: string): boolean => /[\\/]ui[\\/]console[\\/]/.test(file) || /[\\/]ui[\\/]ConsoleApp\.tsx$/.test(file);
   const everyPage: string[] = [];
   const walk = (dir: string): void => {
     for (const name of readdirSync(dir)) {
@@ -172,7 +177,7 @@ describe('the policy: what destroys, discards or grants authority asks first; op
     }
   };
   walk(join(process.cwd(), 'src/renderer'));
-  const files = everyPage.filter((file) => !OTHER_WINDOWS.some((name) => file.endsWith(name)));
+  const files = everyPage.filter((file) => !OTHER_WINDOWS.some((name) => file.endsWith(name)) && !consolePage(file));
   const short = (file: string): string => file.replace(/\\/g, '/').replace(/^.*\/src\/renderer\//, '');
   const text = new Map(everyPage.map((file) => [file, readFileSync(file, 'utf8')]));
   /** The JARVIS window's own pages. It may not call the confirmation channel, so its gate is a control that goes inert. */
@@ -252,7 +257,7 @@ describe('the policy: what destroys, discards or grants authority asks first; op
 
   it('ASKS: every call of each of these goes through the gate', () => {
     expect([...ASKS].sort()).toEqual([
-      'app:setAutostart', 'away:setMode', 'away:sleepNow', 'desktop:recordStart', 'desktop:setEnabled', 'dictate:toggle',
+      'app:setAutostart', 'away:setMode', 'away:sleepNow', 'console:voice', 'desktop:recordStart', 'desktop:setEnabled', 'dictate:toggle',
       'gesture:deleteGesture', 'gesture:repair', 'mailbox:archive', 'mailbox:send', 'models:setFableReset', 'phantom:approve', 'phantom:dismiss',
       'profile:record', 'remote:pairCode', 'remote:revoke', 'remote:setEnabled', 'service:stop', 'session:stop', 'settings:setPlan', 'update:install',
       'voice:setEnabled'
@@ -301,6 +306,10 @@ describe('the policy: what destroys, discards or grants authority asks first; op
     expect(away).toContain('const loosens = to !== undefined && levelOf(to) !== null && AWAY_MODES.indexOf(to) > AWAY_MODES.indexOf(status.mode);');
     expect(away).toMatch(/if \(loosens && !\(await confirmIfArmed\(\n {6}'Let JARVIS work while you are away\?'/);
     expect([...AWAY_MODES]).toEqual(['off', 'visual', 'plan', 'work']);
+    // The console by voice asks only before it STOPS an agent (its session is ended mid-task); show, status, start and tell do not.
+    const act = read('src/renderer/ui/actOnIntent.ts').replace(/\r\n/g, '\n');
+    expect(act).toMatch(/if \(intent\.op\.type === 'stop' && !\(await confirmIfArmed\('Stop this agent\?'[^\n]*\n {8}return 'Not stopped\. Hands are armed, and that needed a yes\.';\n {6}\}\n {6}try \{\n {8}const result = await window\.skynet\['console:voice'\]\(intent\.op\);/);
+    expect(mentions('console:voice').map((site) => `${site.file} ${site.kind}`)).toEqual(['ui/actOnIntent.ts probe', 'ui/actOnIntent.ts call']);
     // Start with Windows asks both ways: ON starts the program by itself, OFF throws the Run value away.
     expect(read('src/renderer/ui/SystemSettings.tsx').replace(/\r\n/g, '\n')).toMatch(/if \(!\(await confirmIfArmed\(what, detail, toast\)\)\) return;\n {4}const result = await window\.skynet\['app:setAutostart'\]\(on\);/);
   });
@@ -345,14 +354,21 @@ describe('the policy: what destroys, discards or grants authority asks first; op
     }
     // Everything that is not a plain read is named here too, so making a channel exempt as one of these takes two hands.
     expect(kinds['view']!.sort()).toEqual([
+      'console:resize', 'console:seen', 'console:showBoard',
       'hologram:close', 'hologram:minimize', 'hologram:setDesk', 'hologram:setSessionFilter', 'hologram:setSize', 'hologram:setWorkbench', 'settings:setUiScale', 'window:maximize', 'window:minimize'
     ]);
     expect(kinds['page']!.sort()).toEqual(['avatar:watchNodes', 'board:context', 'turn:report', 'watch:board']);
     expect(kinds['key']).toEqual(['gestureOs:rearm']);
     expect(kinds['gate']).toEqual(['command:confirmDestructive']);
     expect(kinds['elsewhere']!.sort()).toEqual([
-      'confirm:answer', 'gesture:addSample', 'gesture:dropSample', 'gesture:resetSamples', 'gesture:saveCalibration', 'gesture:setFrames',
-      'gesture:setMode', 'gesture:setTravel', 'gesture:tune', 'phantom:propose', 'vision:events', 'vision:report', 'voice:captured', 'voice:levels', 'voice:mic'
+      // An agent's four doors (skynet-comms, over the pipe): no window may call them at all.
+      'agent:request', 'agent:roster', 'agent:send',
+      'confirm:answer',
+      // The console window's own (docs/12): a hand cannot press that window (the test below).
+      'console:addAgent', 'console:answerRequest', 'console:choose', 'console:groupPost', 'console:groupRemove', 'console:groupSave', 'console:openUrl',
+      'console:restart', 'console:send', 'console:setFolders', 'console:setMain', 'console:start', 'console:upload', 'console:write',
+      'gesture:addSample', 'gesture:dropSample', 'gesture:resetSamples', 'gesture:saveCalibration', 'gesture:setFrames',
+      'gesture:setMode', 'gesture:setTravel', 'gesture:tune', 'group:read', 'phantom:propose', 'vision:events', 'vision:report', 'voice:captured', 'voice:levels', 'voice:mic'
     ]);
     // elsewhere: no control in the board or the JARVIS window reaches it. One that gains a caller there fails here, and is decided then.
     for (const channel of kinds['elsewhere']!) {
@@ -378,7 +394,7 @@ describe('the policy: what destroys, discards or grants authority asks first; op
     expect(read('src/renderer/ui/armedConfirm.ts').replace(/\r?\n \* /g, ' ')).toContain('THE RULE: while hands are armed, anything that destroys, discards or grants authority asks first; opening and starting things does not.');
   });
 
-  it('the gate is used nowhere else: eighteen calls, in the nine files the policy names', () => {
+  it('the gate is used nowhere else: nineteen calls, in the ten files the policy names', () => {
     const using = files.filter((file) => !file.endsWith('armedConfirm.ts')).map((file) => ({ file: short(file), n: text.get(file)!.split('confirmIfArmed(').length - 1 })).filter((f) => f.n > 0);
     expect(Object.fromEntries(using.map((f) => [f.file, f.n]))).toEqual({
       'store/useBoardStore.ts': 5,
@@ -389,8 +405,46 @@ describe('the policy: what destroys, discards or grants authority asks first; op
       'ui/Mailbox.tsx': 2,
       'ui/PlanDialog.tsx': 1,
       'ui/RemotePanel.tsx': 3,
-      'ui/SystemSettings.tsx': 1
+      'ui/SystemSettings.tsx': 1,
+      // 2026-11-30: the console by voice, before it stops an agent.
+      'ui/actOnIntent.ts': 1
     });
+  });
+
+  it('the console window: its pages are skipped because a hand cannot press it, and that is held to main', () => {
+    const consolePages = everyPage.filter(consolePage).map(short).sort();
+    expect(consolePages).toEqual(['ui/ConsoleApp.tsx', 'ui/console/fix.tsx', 'ui/console/panes.tsx', 'ui/console/util.ts']);
+    // WHY they may be skipped. Main hands the machine every window of this process but the board and
+    // JARVIS as a surface no button goes down on, named by exclusion, so the console is one
+    // (test/gesture-os-service.test.ts § the console window, which runs the real machine over it).
+    expect(read('src/main/index.ts')).toContain('agentSurfaces: () => agentSurfaceBounds(BrowserWindow.getAllWindows(), boardWindow(), hologramWindow()),');
+    const reader = /export function agentSurfaceBounds\([\s\S]*?\n}\n/.exec(read('src/main/services/gesture-os.ts').replace(/\r\n/g, '\n'))![0];
+    expect(reader).toContain('win !== board && win !== hologram');
+    expect(reader).not.toMatch(/console/i);
+    // Those pages are that window's alone: mounted for `#console` (and for a paired device, which no
+    // hand in front of this PC's camera can press), and imported by no page of the board or of JARVIS.
+    const entry = read('src/renderer/main.tsx');
+    expect(entry).toContain("const isConsole = window.location.hash.startsWith('#console') || (remoteClient !== null && !wantsBoard);");
+    expect(entry.split('<ConsoleApp />').length - 1).toBe(2);
+    expect(read('src/main/services/console-window.ts')).toContain('const hash = `console?ui=');
+    for (const file of files) {
+      if (short(file) === 'main.tsx') continue;
+      expect(text.get(file), short(file)).not.toMatch(/from '[^']*(?:\/console\/|ConsoleApp)[^']*'/);
+    }
+    // Nor can that window use the gate as it stands: it may not read whether hands are armed (S5),
+    // and a status that cannot be read is treated as armed. So none of its pages reaches for it.
+    expect(read('src/main/ipc.ts')).toMatch(/if \(isGestureOsMethod\(channel\) && event\.sender !== boardWindow\(\)\?\.webContents && !isHologramSender\(event\.sender\)\) \{/);
+    for (const file of everyPage.filter(consolePage)) expect(text.get(file), short(file)).not.toMatch(/confirmIfArmed|gestureOs:/);
+    // What that window can do that destroys or grants authority is written down, for the day it is made pressable.
+    const wouldAsk = Object.entries(ARMED_EXEMPT as Record<string, string>).filter(([, why]) => /would ask \((?:destroys|discards|grants authority)\)$/.test(why)).map(([channel]) => channel).sort();
+    expect(wouldAsk).toEqual(['console:answerRequest', 'console:groupRemove', 'console:restart', 'console:setFolders', 'console:write']);
+    // And every channel that window owns says so, in the same words.
+    for (const [channel, why] of Object.entries(ARMED_EXEMPT as Record<string, string>)) {
+      if (channel.startsWith('console:') && exemptKind(channel) === 'elsewhere') expect(why, channel).toMatch(/^elsewhere: the console window's own: /);
+      if (/^(?:agent|group):/.test(channel)) expect(why, channel).toMatch(/^elsewhere: an agent's door \(skynet-comms, over the pipe\)/);
+    }
+    // An agent's four doors are refused to every window by name, so no page of any window can reach them.
+    expect(read('src/main/ipc.ts')).toContain("if (channel === 'agent:send' || channel === 'agent:roster' || channel === 'group:read' || channel === 'agent:request') {");
   });
 
   it('the JARVIS window cannot ask in the confirmation window: TRAIN ACTION, DISCARD, DESK ON, MIC ON, RECORD and starting DICTATE go inert while armed, and Play does not', () => {

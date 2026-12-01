@@ -182,7 +182,7 @@ export function rewriteIndexHtml(html: string, host: string): string {
   );
   return withCsp.replace(
     /<meta name="viewport"[^>]*>/i,
-    '<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />\n    <meta name="skynet-remote" content="1" />\n    <meta name="apple-mobile-web-app-capable" content="yes" />'
+    '<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content" />\n    <meta name="skynet-remote" content="1" />\n    <meta name="apple-mobile-web-app-capable" content="yes" />\n    <meta name="mobile-web-app-capable" content="yes" />\n    <meta name="apple-mobile-web-app-title" content="SkynetOS" />\n    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />\n    <meta name="theme-color" content="#04090f" />\n    <link rel="apple-touch-icon" href="app-icon-180.png" />\n    <link rel="manifest" href="manifest.webmanifest" />'
   );
 }
 

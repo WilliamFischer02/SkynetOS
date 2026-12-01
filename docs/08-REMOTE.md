@@ -51,6 +51,11 @@ the same ipcMain handlers the desktop window uses: command bus, sessions, mailbo
 
 A small screen is a layout (§Mobile), not a second app.
 
+**Since 2026-11-28 a device opens on the console** (docs/12-CONSOLE.md), not the board: the agents
+as tabs, their terminals, the prompt box. `#board` in the address still gives the board. The
+console's channels are in the allowlist by William's choice of full control; docs/07 § The console
+says what that means.
+
 ### Why this route (and what was rejected)
 
 | Option | For | Against | Verdict |
@@ -213,7 +218,7 @@ untouched.
 | **R1** | Server on 127.0.0.1, pairing with QR, device tokens, the REMOTE panel, the switch, docs/07 rows | **Built 2026-09-11** |
 | **R2** | The act allowlist, audit log, rate limits, sleep and wake | **Built 2026-09-11.** Photos from the camera roll into `prompt:send` are not |
 | **R3** | The live board on the device, touch, the inspector | **Built 2026-09-11.** It is interactive, not read-only, because it is the same renderer |
-| **R4** | Remote-driven sessions run headless with stream-json, streamed to the phone with follow-up prompts | Not started. **Covered another way since 2026-09-21:** an `agent.code` node with `remoteControl: true` starts its session with Claude Code's own Remote Control, and the Claude app on the phone reads and drives it. SkynetOS starts the session; Anthropic's app carries the conversation. docs/07 "Sessions from the phone" |
+| **R4** | Remote-driven sessions, streamed to the phone with follow-up prompts | **Built another way 2026-11-28:** embedded sessions (docs/12), whose terminal and state are pushed to a device as `console:data` and `console:status`, and which take prompts and answers from it. Not yet opened on a real phone. The original headless stream-json plan was not started. **Covered another way since 2026-09-21:** an `agent.code` node with `remoteControl: true` starts its session with Claude Code's own Remote Control, and the Claude app on the phone reads and drives it. SkynetOS starts the session; Anthropic's app carries the conversation. docs/07 "Sessions from the phone" |
 | **R5** | Optional native wrapper: push notifications for away reports, failures and finished builds; Face ID | Not started |
 | — | Deleting from a phone, behind a second confirmation on the phone | Not started; refused until then |
 

@@ -1,0 +1,96 @@
+{
+  "$comment": "The loadout: what the SkynetOS console attaches to an agent's launch (docs/12-CONSOLE.md § The loadout). Each item is switched per agent in the console's KIT tab; `default` is the answer for an agent that has not been asked, and `stacks` narrows that default to repos the survey (repos.json) found on that stack. Everything here is instructions an agent will follow, possibly elevated: reviewed like code, nothing third-party pasted in unread.",
+  "version": 1,
+  "items": [
+    {
+      "id": "core",
+      "kind": "prompt",
+      "title": "SkynetOS core",
+      "description": "Who the agent is working for, how to finish work honestly, and how the console, group chats and other agents reach it. About 30 lines in every turn.",
+      "path": "prompts/core.md",
+      "default": true
+    },
+    {
+      "id": "skynet-kit",
+      "kind": "plugin",
+      "title": "Skills: skynet-kit",
+      "description": "Nine skills: verify before done, orient in a repo, debug systematically, ship a PR, watch CI, review a diff, tests that fail first, handoff notes, work with other agents. Only their one-line descriptions cost context until one is used.",
+      "path": "plugins/skynet-kit",
+      "default": true
+    },
+    {
+      "id": "minecraft-gradle",
+      "kind": "prompt",
+      "title": "Stack: Minecraft (Fabric, Gradle)",
+      "description": "Commands, versions and API renames for the Fabric mods on this machine.",
+      "path": "prompts/minecraft-gradle.md",
+      "default": true,
+      "stacks": [
+        "minecraft-gradle"
+      ]
+    },
+    {
+      "id": "cpp-cmake",
+      "kind": "prompt",
+      "title": "Stack: C++ (CMake)",
+      "description": "Presets, build slots and test commands for the C++ engine repos.",
+      "path": "prompts/cpp-cmake.md",
+      "default": true,
+      "stacks": [
+        "cpp-cmake"
+      ]
+    },
+    {
+      "id": "electron-ts",
+      "kind": "prompt",
+      "title": "Stack: Electron + TypeScript",
+      "description": "SkynetOS's own build, verify and packaging commands.",
+      "path": "prompts/electron-ts.md",
+      "default": true,
+      "stacks": [
+        "electron-ts"
+      ]
+    },
+    {
+      "id": "web-site",
+      "kind": "prompt",
+      "title": "Stack: web apps and sites",
+      "description": "Package managers, build and test commands and deploy targets for the web repos.",
+      "path": "prompts/web-site.md",
+      "default": true,
+      "stacks": [
+        "web-site"
+      ]
+    },
+    {
+      "id": "adobe-extensions",
+      "kind": "prompt",
+      "title": "Stack: Adobe CEP panels",
+      "description": "Build and test commands for the After Effects panel.",
+      "path": "prompts/adobe-extensions.md",
+      "default": true,
+      "stacks": [
+        "adobe-extensions"
+      ]
+    },
+    {
+      "id": "python-win",
+      "kind": "prompt",
+      "title": "Stack: Python on Windows",
+      "description": "Interpreter, lint, type and test commands for the Python tooling repos.",
+      "path": "prompts/python-win.md",
+      "default": true,
+      "stacks": [
+        "python-win"
+      ]
+    },
+    {
+      "id": "reclaim-calendar",
+      "kind": "mcp",
+      "title": "Connector: Reclaim calendar",
+      "description": "Reclaim's own MCP server (mcp.reclaim.ai): the schedule, tasks and habits. Signs in once per machine through CONNECTORS /MCP in the agent's terminal. Off unless switched on for an agent.",
+      "path": "mcp/reclaim.json",
+      "default": false
+    }
+  ]
+}

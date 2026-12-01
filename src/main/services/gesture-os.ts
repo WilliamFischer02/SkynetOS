@@ -150,8 +150,8 @@ export interface GestureOsDeps {
   nativeQuestion(): boolean;
   /**
    * Where the SkynetOS windows are that can show an agent's prompt or an embedded claude.ai page
-   * (chat and face windows; every window of ours but the board and JARVIS), in virtual-desktop
-   * pixels (S6). May throw: not knowing is treated as everywhere.
+   * (the console, chat and face windows; every window of ours but the board and JARVIS), in
+   * virtual-desktop pixels (S6). May throw: not knowing is treated as everywhere.
    */
   agentRects(): PixelRect[];
   /**
@@ -1473,7 +1473,8 @@ export interface GestureOsHandlers {
   showIndicator?(): boolean;
   /**
    * The bounds, in screen DIPs, of every visible SkynetOS window that is neither the board nor the
-   * JARVIS window: the ones that can show an agent's prompt or an embedded page (chat, face).
+   * JARVIS window: the ones that can show an agent's prompt or an embedded page (the console, chat,
+   * face). index.ts answers with `agentSurfaceBounds`, below.
    */
   agentSurfaces?(): { x: number; y: number; width: number; height: number }[];
   /** A plan, a replay or dictation is running, or ended within the last `withinMs`. */
@@ -1481,6 +1482,35 @@ export interface GestureOsHandlers {
 }
 let handlers: GestureOsHandlers | null = null;
 export function setGestureOsHandlers(next: GestureOsHandlers): void { handlers = next; }
+
+/** As much of a window as S6 asks about. Electron's `BrowserWindow` is one; a test hands in a plain object. */
+export interface SurfaceWindow {
+  isDestroyed(): boolean;
+  isVisible(): boolean;
+  isMinimized(): boolean;
+  getBounds(): { x: number; y: number; width: number; height: number };
+}
+
+/**
+ * S6, "a gesture never presses where an agent's prompt can be": of all of this process's windows,
+ * the bounds of every one that is on screen and is neither the board nor the JARVIS window.
+ *
+ * Named by EXCLUSION, so a window nobody thought of is covered until someone decides otherwise. The
+ * console window (docs/12, services/console-window.ts) is the one that matters most: every embedded
+ * agent's terminal is drawn in it, with its permission prompts and the answer strip that accepts
+ * them, and at launch it is the window in front with the board hidden behind it. It is not named
+ * here and must never be added to the two that are let through. A hidden or minimised window is
+ * not under anybody's cursor and is left out; the board hidden behind the console is left out twice.
+ */
+export function agentSurfaceBounds(
+  all: readonly SurfaceWindow[],
+  board: SurfaceWindow | undefined,
+  hologram: SurfaceWindow | undefined
+): { x: number; y: number; width: number; height: number }[] {
+  return all
+    .filter((win) => !win.isDestroyed() && win !== board && win !== hologram && win.isVisible() && !win.isMinimized())
+    .map((win) => win.getBounds());
+}
 
 /**
  * The desk calibration's source. There is none yet: the Gemini calibration wizard is docs/13

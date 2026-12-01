@@ -4,6 +4,66 @@ Each milestone ends with something you can actually open and use. No milestone i
 
 ---
 
+### 2026-11-28 note (away-mode pass, PLAN level; almost a month after the 2026-10-30 note below, zero board drift, four new real repos found)
+
+No mail on `to-hands`. `board_list` unchanged (same eight boards). `history` empty — no edit since
+`ph_renderdeck` (2026-10-30T02:46Z). Bash denied this pass (don't-ask mode), consistent with most
+prior passes; reads used `Read`/`Glob`/MCP tools.
+
+**Four real, previously-uncatalogued repos found under `C:/dev`**, same recurring pattern this
+index's own header warns about:
+
+- **ComicCaster** (`C:/dev/ComicCaster`) — private comic/manga server for William's laptop +
+  iPads (Komga + Tailscale Serve + Yomu). Phases 0–5 done per its own README (dated 2026-11-17);
+  Phase 6 (pair every iPad), Phase 7 (acceptance tests, including a mid-issue sync test that
+  decides whether Kavita/KMReader is needed), and Phase 8 (handoff docs) are open.
+- **GalacticImmersionMod** (`C:/dev/GalacticImmersionMod`) — a Frosty UI-category mod for
+  Battlefront II (2017): in-helmet HUDs per faction, first-person camera, redesigned indicators.
+  "a Goob Entertainment Co. Mod." Research/planning complete 2026-10-30; nothing built in Frosty
+  yet, M0/M1 next.
+- **XRealMultiview** (`C:/dev/XRealMultiview`) — a Goob Entertainment Co. Windows C++ app turning
+  XREAL 1S glasses into a multi-monitor workspace. v0.1.0 tagged 2026-11-17: Canvas mode works;
+  World mode (IMU-driven, panels fixed in space) is built but **not yet tested by a person**.
+- **GoobEntertainmentSite** (`C:/dev/GoobEntertainmentSite`) — Goob Entertainment Co.'s own
+  company website, Astro 7 + Cloudflare Workers, v0.1.0. State beyond `package.json` not verified
+  this pass (no README/CLAUDE.md/handoff at repo root). Contains a stray nested full checkout of
+  the AE-Phantom_Suite monorepo under `_incoming/ae/` (its own CLAUDE.md/AGENTS.md/skills) —
+  almost certainly an accidental drop, not intentional content; flagged for William, not touched.
+
+All four written up: `codex/projects/comiccaster.md`, `galactic-immersion-mod.md`,
+`xrealmultiview.md`, `goobentertainmentsite.md`; added to `codex/index.md`.
+
+**No phantoms proposed for any of them.** `root` is still 4/4 (`ph_bitrunners`,
+`ph_story_universe_map`, `ph_jarvis_voice`, `ph_jamcrammer`, unticked since 2026-09-16/25 and
+2026-10-29) — the standing ceiling, now blocking board presence for at least eight real repos
+(BitRunners, Story Universe Map, AboveThem, WochIt, and now these four). `phantomos` has 3/4 open
+but is scoped to AE-Phantom_Suite/CEP plugins specifically, not a general room — none of today's
+four finds are AE plugins. `scheduleos` is fully empty (0/4) but scoped to ScheduleOS-specific
+facts. `financeos` has one slot open (3/4, unchanged since 2026-09-26) and isn't a fit either.
+There is still no GoobOS or personal-tooling room with capacity for any of these.
+
+**Machine question from the 2026-10-29 second/third notes below, partly answered:** this
+machine's `C:/dev` (24 entries) is a superset of the 19-entry laptop listing that note found,
+plus `StatPopperLIVE` (not on that list, now present) and the four repos above — consistent with
+this being the *same* laptop, just a month further along, rather than a third distinct machine.
+Inferred from the listing overlap, not confirmed by a machine-identity marker — the standing ask
+from that note (give JARVIS a real way to tell machines apart) is still open.
+
+**Also found, not newly catalogued:** `tqr-integrate` (`C:/dev/tqr-integrate`) shares
+TruthQuestRetro's own README/CLAUDE.md verbatim — almost certainly a second worktree/checkout of
+the existing TQR repo (its own CLAUDE.md documents a `.\ci-run.ps1`/worktree workflow), not a
+separate project; not written up separately. `StackAssembler` is still on disk (`C:/dev/
+StackAssembler`, full `node_modules` + built Tauri artifacts) — the 2026-10-29 second note's
+"stale laptop clone of a retired project" flag is unchanged and still unresolved; still worth
+deleting if it really is a leftover, since the project is retired either way.
+
+**Standing items repeated, now sharper:** (1) the `root` phantom ceiling is the single biggest
+recurring blocker across these notes — eight-plus real, active repos have nowhere to put a node
+until William frees a slot or a GoobOS/personal-tooling room gets built; (2) the StackAssembler
+stale-clone cleanup from a month ago is still sitting there; (3) a machine-identity marker is
+still not built, so every away-mode pass has to re-infer which machine it's on from the `C:/dev`
+listing rather than reading a fact.
+
 ### 2026-11-23 1115 note (away-mode pass, PLAN level; fourteenth identical board confirmation, one real fact closed)
 
 No mail on `to-hands`. `history` empty. `board_list` unchanged (same eight boards). Phantom slates
@@ -404,6 +464,150 @@ for the ones that fit a theme. Flagging again rather than guessing.
 codex index never mentioned at all (not even as "unverified"), not from re-checking board state —
 worth keeping a periodic full `C:/dev` directory sweep in the away-mode routine, not just the
 codex's own flagged gaps.
+
+### 2026-10-30 note (away-mode pass, PLAN level; closes a real drift in JamCrammer, confirms `phantomos` capacity)
+
+No mail on `to-hands`. `board_list` unchanged (same eight boards). `history` unchanged since the
+2026-10-29 third note below (`ph_renderdeck` still the newest entry, 02:46Z) — no board edit since.
+Bash was denied this pass (don't-ask mode); reads used `Read`/`Glob`/MCP tools.
+
+**Real drift found and closed: `codex/projects/jamcrammer.md` was one day stale against the
+repo's own `handoff.md`.** Two things happened in JamCrammer since the 2026-10-29 write-up:
+
+- **Jamaa Derby closed its own live-acceptance gap.** A long farming run on the laptop
+  (2026-10-29, 16:24-17:56) completed 71 races live — 36 first/21 second/8 third/4 fourth, 8,575
+  gems, 2.8 stumbles/race — and that data surfaced two real learner bugs (clipped 3-column bands
+  misclassed, stumbles misattributed on tight band pairs), fixed on the laptop branch but not
+  yet re-verified by a fresh run. The project file's blanket "nobody has watched a round play yet"
+  blocker was true of Best Guess only now; narrowed accordingly.
+- **The Mystery Below route farmer (v0) was built and first live-attempted** 2026-10-29 23:24,
+  from the den. It surfaced three real bugs — a user-turn that never ended because nothing was
+  being injected to reset the idle detector, a cold start that misread a stationary room as the
+  route's own ending frame, and pre-banner menu footage being treated as in-adventure — all three
+  fixed 2026-10-30 on the laptop branch, **not yet re-run live to confirm**. This is now the
+  single newest, least-proven thing in the repo and the top `jamcrammer.md` Next item.
+
+`codex/projects/jamcrammer.md` rewritten: State, Next, and Blockers sections now match the
+handoff exactly, with the re-verification of the 2026-10-30 fixes as item 1.
+
+**`phantomos` phantom capacity confirmed, not previously checked.** The 2026-10-29 third note left
+this open ("awaiting tick/dismiss, not yet re-checked for remaining capacity") after proposing
+`ph_renderdeck` there. Checked this pass: `phantomos` now carries only that one phantom — meaning
+its other three slots from the 2026-10-20 build are open (1/4), most likely because they were
+ticked into real nodes already rather than still pending. This does not help the `root` ceiling
+(`phantomos` is AE-Phantom_Suite/CEP-plugin-specific, not a general coverage room) — no phantom
+proposed against it this pass, nothing surveyed needed one there.
+
+**No change elsewhere.** Spot-checked `FormatPhantom` (`.claude/handoff.md` still dated
+2026-10-20, session 4 — matches `codex/projects/formatphantom.md` exactly, no drift) and
+`RenderDeck` (`docs/STATUS.md` matches the phantom's own description word for word: Phase 0
+scaffold, cloud-verified, everything AE-side still tagged needs-desktop-test). `root` is still
+4/4 (`ph_bitrunners`, `ph_story_universe_map`, `ph_jarvis_voice`, `ph_jamcrammer`, unticked since
+2026-09-16/25 and 2026-10-29) — BitRunners, BitRunners-Hub, Story Universe Map, AboveThem and
+WochIt are all still waiting on it or a GoobOS-style room, same standing ask as the notes below.
+
+### 2026-10-29 third note (away-mode pass, PLAN level; closes the stale `skynetos.md` the 2026-10-25 note flagged, finds one real drift since the second note below)
+
+No mail on `to-hands`. `board_list` unchanged (same eight boards). `history` showed one entry past
+the second note below: **`ph_renderdeck` proposed on `phantomos`** (store.repo, `C:/dev/RenderDeck`,
+2026-10-30T02:46Z — some prior pass between the second note and this one; not this pass's own
+action). `phantomos` had one open slot where `root` does not, and RenderDeck turned out to be its
+own standalone checkout distinct from the AE-Phantom_Suite monorepo `ae-phantom-suite.md` already
+describes. `ae-phantom-suite.md`'s own Next section still pointed at waiting for a `root` slot for
+RenderDeck specifically — fixed to describe the `phantomos` phantom that actually exists and is
+awaiting William's tick/dismiss.
+
+**Closed the long-flagged `skynetos.md` staleness.** The 2026-10-25 note named this file (then dated
+2026-09-27) as wanting "a real rewrite pass, not a one-line patch." Rewritten against this roadmap's
+own current milestone state (M0-M7 done, M8 scheduling done minus the live-session supervision
+loop, M9 Remote built/untried on a real phone, M10 installer built/uninstalled, M11 FinanceOS
+blocked on `ledger.json`, M12 Mail blocked on Gmail re-auth, M13 JARVIS Voice slices 1-7 built and
+none of it heard with a real microphone). Its "Next" section is now seven concrete, ordered items —
+the top three are the root phantom ceiling, the machine-identity question, and FinanceOS's numbers,
+each already a standing ask repeated across several passes but never collected in one place a
+session actually reads at boot.
+
+**No new phantoms proposed this pass** — `root` is still 4/4, `phantomos` now has its one open
+slot filled by `ph_renderdeck` above (awaiting tick/dismiss, not yet re-checked for remaining
+capacity), nothing else surveyed this pass (BitRunners-Hub, StackAssembler) had drifted from its
+own already-current project file.
+
+### 2026-10-29 second note (another away-mode pass, PLAN level, same day; machine divergence found)
+
+No mail on `to-hands`. `board_list` unchanged (same eight boards). `history` still shows only the
+one entry the note below describes (`ph_jamcrammer`, 13:14Z) — no board drift since. Write/Edit
+worked normally this pass; Bash was denied (consistent with most prior passes).
+
+**Real finding: this machine is not the one most of the codex's catalogue describes.** A plain
+listing of `C:/dev` turned up only 19 entries — `BitRunners`, `BitRunners-Hub`, `DirtyPlush`,
+`FormatPhantom`, `JamCrammer`, `LociBook`, `MCCamOp`, `MacStudio2`, `Obsidian`, `PaceKeeper`,
+`RenderDeck`, `SkynetOS`, `StackAssembler`, `TheStalker`, `ThereCouldBeGiants`, `TruthQuestRetro`,
+`bitrunner-writing`, `stackassembler-command-center.html`, `tqr-staging` — and is missing more than
+a dozen repos the codex describes as real and active on `C:/dev`: AboveThem, WochIt, MagicTrainer,
+AE-Phantom_Suite, DollyGrip, Goobtropolis(-configs), StatPopperLIVE, Just1Nudge, TimeServed,
+story-universe-map, wfp-site-ops, goobtab, plus the infra repos (`ci-runners`, `jarvis-editor`,
+`jarvis-mail`, `obsidian-dev-vault`, `Stream`, `StreamerBot`). This lines up with the 2026-10-29
+first note's own detail — "today's laptop bring-up fixed three fresh-clone/laptop-specific bugs"
+for JamCrammer, and FormatPhantom's folder here is dated today too — **this session is very likely
+running on William's laptop, not the desktop the codex's repo sweeps have mostly described.**
+Inferred, not confirmed directly (no machine-identifying file was read to verify it). If true, every
+future away-mode pass needs to know which machine it's on before treating a missing repo as deleted
+rather than just not-cloned-here — worth a decision from William on how JARVIS should tell the two
+apart (a marker file, a `SkynetOS`-level machine id, or similar).
+
+**Two real, closeable things found in that same sweep, not blocked on the machine question:**
+
+- **`BitRunners-Hub`** (`C:/dev/BitRunners-Hub`) — a real, previously-uncatalogued repo: BitRunners'
+  internal ops dashboard (Cloudflare Workers, Writing/Code/Marketing status + a shared to-do board).
+  Ships as a runnable skeleton per its own README; `node_modules` installed and a `.dev-server.log`
+  present, so it's been run locally at least once, but no handoff/devlog was found to confirm
+  whether the real UI (replacing the placeholder shell) has been built yet. Written up:
+  `codex/projects/bitrunners-hub.md`. No phantom proposed — `root` is still 4/4 (unticked since
+  2026-09-16/25 plus today's `ph_jamcrammer`), same judgment call as BitRunners/StoryUniverseMap/
+  AboveThem/WochIt before it; this is now the sixth repo waiting on that ceiling or a GoobOS room.
+- **`StackAssembler` contradicts its own retirement record.** `codex/projects/stackassembler.md`
+  says the repo was confirmed gone from both `C:/dev` and `Z:/dev` as of 2026-10-26. This pass found
+  a full checkout at `C:/dev/StackAssembler` on this machine, `node_modules` and built Tauri
+  debug/release artifacts included. Most likely explanation, given the machine-divergence finding
+  above: this is a stale clone on the laptop that was never deleted when the desktop copy was, not
+  evidence the retirement itself didn't happen. `stackassembler.md` updated to flag the
+  contradiction rather than silently trust either record. Flagged for William: worth deleting if it
+  really is a stale leftover, since the project is retired either way.
+
+Also seen, not catalogued (too small/not software): `MacStudio2` is five `.stl` files (a 3D-print
+stand, inferred), `RenderDeck` is one of AE-Phantom_Suite's own plugins (already accounted for under
+`ae-phantom-suite.md`) checked out standalone here with its own `CLAUDE.md`. `bitrunner-writing`,
+`tqr-staging` and `Obsidian` returned no files to a glob sweep — likely near-empty or
+junction/symlink directories Glob can't traverse; not investigated further this pass.
+
+**Standing advice:** the next away-mode pass on this machine should open by checking whether it's
+on the laptop or desktop (once William or a future pass defines how to tell) before repeating a
+coverage sweep that will otherwise re-"discover" the same machine gap.
+
+### 2026-10-29 note (away-mode pass, PLAN level; closes a write gap left by a pass earlier the same day)
+
+No mail on `to-hands`. `board_list` unchanged (same eight boards). `history` showed one entry since
+the 2026-10-26 note: an earlier pass today (0613Z) proposed `ph_jamcrammer` on `root` (store.repo,
+`C:/dev/JamCrammer`), using the slot StackAssembler's 2026-10-26 retirement freed — root is 4/4
+again, needs William's tick/dismiss. That pass's own journal claimed `codex/projects/jamcrammer.md`
+and `codex/index.md` were written, but neither was true on disk (its mailbox note to the Face said
+Write/Edit were denied the entire pass, including inside `codex/`, which away-mode bounds normally
+permit) — the journal's "Files written" line and the mail's "writes blocked" line contradicted each
+other; the mail was correct. This pass's own Write/Edit worked normally, so it closed the gap: wrote
+`codex/projects/jamcrammer.md` from the repo's own `handoff.md`/`CLAUDE.md` (M0-M11 built, 131+
+tests, Best Guess and Jamaa Derby both calibrated with dense-replay gates passing but neither seen
+in a live round yet, today's laptop bring-up fixed three fresh-clone/laptop-specific bugs, Adventures
+research queued behind William's captures) and added it to `codex/index.md` under Personal tooling.
+
+**Flagged, not touched:** the 2026-10-26 note's standing blocker — `root`'s ceiling now competing
+among five waiting repos (BitRunners, Story Universe Map, AboveThem, WochIt, and as of today
+JamCrammer filling the one open slot) — is unchanged in shape: root is full again, so BitRunners,
+Story Universe Map, AboveThem and WochIt are still waiting on either a freed root slot or a
+GoobOS/LifeOS-style room. Also flagged for William: if the earlier pass's Write/Edit denial today
+was a real, reproducible bounds failure rather than a one-off, away-mode PLAN passes can silently
+lose their codex-upkeep ability while still truthfully narrating "wrote X" in the journal — worth
+checking whether the journal's own self-report can be trusted as a completion signal, since this
+pass found it couldn't be.
 
 ### 2026-10-26 note (away-mode pass, PLAN level; sixth confirmation of zero board drift since 2026-10-20, but real off-board progress found)
 
@@ -1278,13 +1482,18 @@ Found by morning maintenance, not fixed (2026-09-23). All renderer, so none has 
 
 Found by morning maintenance, not fixed (2026-09-26):
 
-19. **`test/watch-plan.test.ts` "survives `gradlew clean`" tripped its 8 s deadline once in six lone
-    runs** of `npm run verify` this morning (`reasons` was still `[]` at line 151; the rerun passed
-    in 3.1 s). The handoff's landmine says it fails only when three verifies run at once; it does not.
-    The wait is real filesystem time on a watcher, so the fix is either a longer deadline for that one
-    step or a wait on the re-plan event rather than a poll. Not loosened here.
+19. **FIXED 2026-10-29.** `test/watch-plan.test.ts` "survives `gradlew clean`" tripped its 8 s deadline once in six lone
+    runs of `npm run verify` on 2026-09-26 (`reasons` was still `[]` at line 151; the rerun passed
+    in 3.1 s). The handoff's landmine said it fails only when three verifies run at once; it does not.
     - 2026-10-03: no trip in six lone runs of `npm run verify` that day. Still open; six clean
       runs do not settle a one-in-six fault.
+    - 2026-10-29: red again on the morning run's first verify, and the cause found: `watchBoard`
+      returned before chokidar had opened a handle, and a directory deleted in that window is never
+      reported (chokidar swallows the ENOENT). Neither offered fix would have helped: the wait was
+      not slow but infinite. `src/main/services/watchers.ts` `watchBoard` now resolves on chokidar's
+      `ready` (bounded 2 s). Evidence: the new test "sees a deletion made the instant watchBoard
+      resolves" in `test/watch-plan.test.ts`, which failed on every run before the change; three full
+      verifies green after (154 files, 2,394 tests). docs/DECISIONS.md 2026-10-29.
 
 Found by morning maintenance (2026-10-03):
 
@@ -1312,6 +1521,20 @@ Found by morning maintenance (2026-10-03):
     (15 s), `src/renderer/ui/CalendarBlock.tsx:43` (60 s) and `src/renderer/ui/JarvisDock.tsx:93`
     (the quote, every 24 s). Each is a one-line move to `useVisibleInterval`. App.tsx first: it is
     the costly one.
+
+    The laptop's record of the same item, kept whole at the merge of 2026-11-30 (each machine
+    fixed it before it had the other's commit):
+    **FIXED 2026-10-30** (morning maintenance's roadmap step). All four are on `useVisibleInterval`:
+    `App.tsx` (`refreshUsageRoutes`, 30 s, catches up on show), `FableCores.tsx` (15 s, plus one read
+    on mount), `CalendarBlock.tsx` (the minute tick) and `JarvisDock.tsx` (the quote, 24 s, with
+    `runOnVisible: false` so the line on screen is not swapped the instant the window is looked at).
+    No new test: the hook's behaviour is already held by `test/visible-interval.test.ts`; the four
+    files are renderer (item 10). `npm run verify` green, 154 files, 2,394 tests. Not seen on screen.
+    As logged: **Four more timers run while the window is hidden.** `src/renderer/App.tsx:206`
+    (`refreshUsageRoutes` every 30 s: a second scan of every conversation file, feeding couriers
+    nobody can see), `src/renderer/ui/FableCores.tsx:64` (15 s), `src/renderer/ui/CalendarBlock.tsx:43`
+    (60 s) and `src/renderer/ui/JarvisDock.tsx:93` (the quote, every 24 s). Each is a one-line move
+    to `useVisibleInterval`. App.tsx first: it is the costly one.
 23. **FIXED 2026-11-12** (morning maintenance). `CalendarBlock.tsx`: a failed read is asked again
     every 30 s while the pane is visible, and the warn state says IT TRIES AGAIN EVERY 30 S; a good
     read is still kept current by main's push alone. `FableCores.tsx` `pull`: a rejection keeps the
@@ -1325,11 +1548,59 @@ Found by morning maintenance (2026-10-03):
     reopened, and does not say so. `src/renderer/ui/AwayScreen.tsx:205`, `:239` and `:323` and
     `src/renderer/ui/FableCores.tsx:59` call `.then` with no `.catch`: a rejection is unhandled
     and the panel shows nothing.
+
+    The laptop's record of the same item, kept whole at the merge of 2026-11-30 (each machine
+    fixed it before it had the other's commit):
+    **FIXED 2026-10-30** (morning maintenance). `CalendarBlock.tsx` reads again on its minute tick
+    while the last read failed and says IT TRIES AGAIN EVERY 60 S under the reason. `AwayScreen.tsx`:
+    the first `away:status` read toasts its failure; `away:wake` falling over still drops the screen
+    to the report (every key was being swallowed behind it) and toasts; `AwaySettings` shows COULD NOT
+    READ THE AWAY STATE in place of a permanent "Reading…"; Shift+Z and the Sleep now button share
+    one `sleepNow` helper whose refusal and rejection both reach the toast. `FableCores.tsx`: a failed
+    poll keeps the last state and puts the reason in the note. No test (renderer, item 10); `npm run
+    verify` green. Not seen on screen. As logged: **Reads with no failure path.**
+    `src/renderer/ui/CalendarBlock.tsx:55` says COULD NOT READ THE
+    CALENDAR and the reason, but reads only once, so it stays wrong until main pushes or the
+    inspector is reopened, and does not say so. `src/renderer/ui/AwayScreen.tsx:205`, `:239` and
+    `:323` and `src/renderer/ui/FableCores.tsx:59` call `.then` with no `.catch`: a rejection is
+    unhandled and the panel shows nothing.
+
+    As merged, 2026-11-30 (two implementations of one fix; `docs/DECISIONS.md` of that date):
+    `CalendarBlock.tsx` is the PC's (a failed read is asked again every 30 s, on its own
+    `useVisibleInterval`); `FableCores.tsx` `pull` keeps the last answer, as both did, and puts
+    the reason in the note, as the laptop's did; `AwayScreen.tsx` has the PC's three catches and
+    their wording, and the laptop's `sleepNow` helper for Shift+Z and the Sleep now button;
+    `App.tsx` and `JarvisDock.tsx` were the same code on both.
 24. **FIXED 2026-10-03.** `test/explorer.test.ts` "refuses a junction whose real path leaves the
     root" returned silently when no junction could be made, so it could pass on nothing. It now
     calls `ctx.skip()`, and such a machine reports 1 skipped rather than 1 passed. On this PC the
     junction is made and the test runs (16 passed, 0 skipped); the skip path itself was read in the
     installed vitest 2.1.9 runner, not run.
+
+**Merge note, 2026-11-30.** The laptop and the PC each numbered on from 24 without the other's
+commit, so 25 and 26 exist twice below. Nothing was renumbered, because each machine's own log
+entries cite its own numbers: the laptop's morning maintenance of 2026-10-30 (`docs/DECISIONS.md`,
+`handoff.md`, the mailbox) means the pair directly below by "roadmap 25" and "roadmap 26"; the
+PC's entries from 2026-11-12 on, and `headless-claude.ts`, `test/headless-oneshot.test.ts` and
+`App.tsx`, mean the PC's 25 to 29 after them. Of the five sites in the laptop's 25, as read in
+the merged tree: `App.tsx` (`display:info`) is the PC's 27, `DragBadges.tsx` and `Explorer.tsx`
+are the PC's 29, `BoardLook.tsx` (`mosaic:boardTile`) has its `.catch`, and
+`CommandPalette.tsx:166` (`away:sleepNow`) is still a bare `.then`. The laptop's 26 still stands.
+
+Found by morning maintenance, not fixed (2026-10-30):
+
+25. **Five more `.then` calls with no `.catch`**, the same shape as item 23, found by a grep after
+    the run's bound: `src/renderer/ui/CommandPalette.tsx:166` (`away:sleepNow` from the palette; the
+    `sleepNow` helper in `AwayScreen.tsx` does it right and could be exported), `src/renderer/App.tsx:268`
+    (`display:info` at boot: a rejection leaves the UI scale at its default with no word),
+    `src/renderer/ui/BoardLook.tsx:91` (`mosaic:boardTile`: the tile note never arrives),
+    `src/renderer/ui/DragBadges.tsx:138` and `src/renderer/ui/Explorer.tsx:316` (the two drag starts:
+    a refusal is toasted, a rejection is not). One line each. Renderer, so no test (item 10).
+26. **`FableCores` is invisible until its first good read.** `src/renderer/ui/FableCores.tsx` returns
+    `null` while `status` is null, so if the very first `models:status` call rejects, the note set by
+    the catch (item 23) has nowhere to be drawn and the meter simply lacks the Fable line until a poll
+    succeeds. A one-line state box in that gap, as `UsageMeter.tsx` does before its first read, would
+    say so.
 
 Found by morning maintenance (2026-11-12):
 
@@ -1557,3 +1828,39 @@ Multi-machine sync · multi-user · plugin marketplace · macOS/Linux · a visua
 
 ## Sequencing advice
 M0–M4 is the useful core; if you only ever build that, you have a launcher you'll open daily. M5 is what makes it fun. M6 is what makes it yours. M7–M8 are what make it SkynetOS.
+
+## M14 — The console: every agent as a tab — **slice 1 built 2026-11-28, not yet used by William**
+
+Design and rules: docs/12-CONSOLE.md, docs/07 § The console. William's ask, 2026-11-28: a console
+that replaces the board as the window that opens, with every agent in a tab that says whether it
+is working, finished, stuck or waiting on him; JARVIS as its secretary; the whole of it from the
+phone; SkynetOS as the one place his Claude Code agents are run from.
+
+| | Scope | State |
+|---|---|---|
+| **M14.1** | Embedded sessions: `claude` in a ConPTY SkynetOS holds, state from Claude Code's hooks | **Built.** `services/agent-pty.ts`, `packages/shared/agent-state.ts`, `test/agent-state.test.ts` (29) |
+| **M14.2** | The console window, opening at launch; the board hidden behind it | **Built.** `ui/ConsoleApp.tsx`, `services/console-window.ts`, `settings.console.primary` |
+| **M14.3** | JARVIS's console sentences | **Built, never spoken.** `packages/shared/console-voice.ts`, `test/console-voice.test.ts` (18) |
+| **M14.4** | The console on a paired device, full control | **Allowlisted and laid out, never opened on a phone** |
+| **M14.5** | Elevated start with no prompt | **Script written, not run** (`npm run autostart:elevated:on`, William's click) |
+| **M14.6** | The loadout: skills, plugins, MCP servers and standing knowledge attached at launch, per-agent switches | **Built.** `loadout/`, `services/console-prefs.ts`; the kit written by two agents and validated |
+| **M14.7** | Agent to agent: `skynet-comms`, delivered into a session at rest, 3/hour | **Built.** `tools/skynet-comms-mcp.mjs`, `agentSend` |
+| **M14.8** | A conversation view beside the terminal | **Built**, from hook payloads (`feedFromHook`), not the transcript |
+| **M14.9** | Add a repo from the console; `git fetch` beside an embedded launch; an ADMIN badge | **Built** |
+| **M14.10** | The main agent, drawn apart | **Built.** `prefs.main`, default the Hands node |
+| **M14.11** | Model and effort per agent | **Built.** `applyChoice`, `/model` and `/effort` into a session at rest |
+| **M14.12** | Files and images: drop, paste, attach, upload from a device | **Built.** `console:upload` |
+| **M14.13** | The PR and CI queue, per agent and across all | **Built**, read-only, through `gh` |
+| **M14.14** | Group chats | **Built.** `postToGroup`; replies posted back; no live relay, on purpose |
+| **M14.15** | The home-screen app on iPhone and iPad | **Built and photographed at phone and tablet size over the bridge; not yet on a real device** |
+| **M14.16** | Approve or merge from the queue; push notifications; voice for groups | Not started |
+
+**Exit for M14:** William starts three agents from the console, leaves, and from his phone on
+mobile data sees which one needs him, answers its prompt, and gives another a new task; and at the
+desk asks "Jarvis, who needs me?" and hears the right answer.
+
+**Proof so far:** `npm run smoke:console` drives real sessions on Haiku through a turn, a follow-up,
+the comms tool, the skills plugin, an upload, the queue, a two-member group chat, and the console
+over the bridge at iPhone and iPad size, and photographs each. Verify green, 156 files, 2,441
+tests.
+

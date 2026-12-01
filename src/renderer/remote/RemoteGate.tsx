@@ -44,7 +44,10 @@ export function RemoteGate({ client, children }: { client: RemoteClient; childre
         {children}
         {phase !== 'connected' ? (
           <div className="remote-strip" role="status">
-            {phase === 'refused' ? `${client.error ?? 'REVOKED'} — reload to pair again` : 'OFFLINE — RECONNECTING TO SKYNETOS…'}
+            {phase === 'refused' ? `${client.error ?? 'REVOKED'} — reload to pair again` : phase === 'connecting' ? 'CONNECTING TO SKYNETOS…' : 'OFFLINE — RECONNECTING TO SKYNETOS…'}
+            {phase !== 'refused' ? (
+              <button type="button" className="btn tiny remote-retry" title="Drop the connection and make a new one now" onClick={() => client.reconnect()}>RECONNECT NOW</button>
+            ) : null}
           </div>
         ) : null}
       </>

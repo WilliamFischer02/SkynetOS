@@ -1,3 +1,4 @@
+import { consoleWindow, showConsole } from './console-window.js';
 import { readFileSync } from 'node:fs';
 import { app, Menu, nativeImage, screen, Tray, type BrowserWindow, type MenuItemConstructorOptions, type NativeImage } from 'electron';
 import { TRAY_ICONS, TRAY_TOOLTIP, trayIconFor, trayIconPath, trayMenuTemplate, type TrayAction, type TrayState } from '@shared/tray.js';
@@ -194,7 +195,8 @@ export function initTray(next?: TrayHooks): void {
     return;
   }
   tray.setToolTip(TRAY_TOOLTIP);
-  tray.on('click', () => showBoard());
+  // The console is the program's front window since 2026-11-28 (docs/12); the board is in the menu.
+  tray.on('click', () => { if (consoleWindow()) showConsole(); else showBoard(); });
   tray.on('right-click', () => {
     if (!tray) return;
     tray.popUpContextMenu(buildMenu());

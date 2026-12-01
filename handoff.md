@@ -1,5 +1,12 @@
 ## Session (2026-11-29 evening to 2026-11-30 night, William present): Wave 2. The two machines' work is merged; the gesture engine and the Workbench are built, measured and COMMITTED on `wave2/gesture-engine`; nothing has been armed and nothing has been seen in the live app
 
+**Since then, 2026-11-30 (a merge agent, William not present): `main` `074cf8a` (the console and voice) is MERGED INTO this branch, as the merge commit on top of `c03f43a`. Not pushed.** `main` itself is unchanged. `npm run verify` exit 0 at the merge: 214 test files and 1 skipped, 4,422 tests and 3 skipped; Python daemon 548 passed, 2 skipped. Nothing was started, armed or seen in a live app. Read the last entry of `docs/DECISIONS.md` and `docs/12-CONSOLE.md` § With gesture control and the Workbench. In short:
+- Conflicts: `docs/DECISIONS.md` (both sides, by date), the two `ipc.ts` (the union), `AwayScreen.tsx` (this branch's gated `sleepNow`, main's refusal line). This file merged by itself: main's blocks (its 2026-11-30 "Latest" and the three console slices of 2026-11-28) are further down, under the old `# handoff.md` header, not in date order.
+- The console window is a surface armed hands cannot press at all (it shows agents' permission prompts), so its buttons have no ask-first gate; `src/renderer/ui/armedConfirm.ts` lists all thirty console channels and marks five "would ask". "Stop the … agent" by voice asks first while armed.
+- New: `src/main/services/quit-hold.ts` (the quit's wait for the injector, moved out of index.ts unchanged), `agentSurfaceBounds` and `ownFactsFrom` (the two window readers, made testable), `test/quit-hold.test.ts`, `test/intent-console-gesture.test.ts`.
+- "Open the gesture tab" and "open windows terminal" are no longer answered "I do not see an agent called …" (that landmine below is fixed: a name that is no agent's, said with tab, terminal or session, goes to the other rules first).
+- **For William to decide:** (a) on a paired device's `#board` page every gated control (kill a session, stop a service, mail, recommendations) now REFUSES, armed or not: a device cannot read gesture status, and the gate counts that as armed. Wave 2's, from before the merge; the device's console page is unaffected. (b) Dictation cannot type into the console's own prompt box (SkynetOS does not type in its own windows); it can into a popout session. (c) Armed hands can press nothing in the console, the window the app opens with. (d) `test/gesture-inject-surface.test.ts` used to say "no asarUnpack at all"; the console unpacks node-pty, so it now pins the list to that one entry. (e) Closing the console still quits the app with JARVIS listening; with gesture control on that quit waits up to 5 s for the injector.
+
 **Read first:** `docs/13-GESTURE.md` (contract, safety table, § What has been measured, § What his real hand showed), `docs/14-WORKBENCH.md`, `docs/14-WORKBENCH-IDEAS.md` § William's answers, the `2026-11-29` and `2026-11-30` entries at the end of `docs/DECISIONS.md`.
 
 **Git.** `main` on GitHub is `074cf8a`: the PC's voice work and the laptop's console, merged (the laptop had force-pushed over the PC's commit on 2026-11-29; nothing was lost). The laptop needs only `git pull`. **Never `--force` on this repo.** William gave standing permission to commit, merge and push as needed (not force, not history rewriting). Wave 2 is on `wave2/gesture-engine`. `C:\dev\SkynetOS-merge` is a leftover worktree of `main` with a `node_modules` junction: remove the junction before deleting it.
@@ -22,7 +29,7 @@
 - The Claude Code session that did this ran ELEVATED. Never start SkynetOS or run the click probes from one.
 - The session's network policy refuses the npm registry, Gradle's and Maven's hosts and Orbbec's firmware host. The watch's Gradle project is written and unverified; the APK was built directly (`tools/watch/build-direct.mjs`).
 - Nothing about his hands is committed: raw excerpts are in ignored folders and their tests skip elsewhere.
-- Closing the console quits the app even with JARVIS listening (from the merge). "Desk on" by voice flips `desktop.enabled`. "Open windows terminal" is refused as an unknown agent when a roster exists. His calls.
+- Closing the console quits the app even with JARVIS listening (from the merge). "Desk on" by voice flips `desktop.enabled`. "Open windows terminal" was refused as an unknown agent when a roster exists (fixed in the merge of 2026-11-30: it is the planner's again; `test/intent-console-gesture.test.ts`). The first two are his calls.
 - The avatar ("face") window has the full preload bridge with no allowlist (older than this work). `hologram:setWorkbench` is accepted from the board window too.
 - Known small gaps: about 10 KB a frame still allocated in the Workbench; a globe inside in the ordinary window gets hands but no map; the OPEN CLOSE OPEN ring does not fill; a right click withheld over a terminal shows no reason; terminals inside VS Code cannot be told; the hook does not see a hand's click on a higher-integrity window.
 - `test/watch-plan.test.ts` (a file watcher's timing test) fails under load and passes alone.
@@ -49,6 +56,248 @@
 # handoff.md
 
 Rewritten at the end of every session. This is what the next agent reads first, after `CLAUDE.md`.
+
+**Latest (2026-11-30, a merge agent on the PC WILLIAM-DESKTOP, in the worktree
+`C:/dev/SkynetOS-merge`): the laptop's console and the PC's voice are one `main` again.** The
+laptop's `147d0fc` ("skynet console creation") had been force-pushed over GitHub's `main`, which
+dropped the PC's `91ec8d4` ("Voice updates") from it; nothing was lost, `91ec8d4` was the local
+`main`. Merged as a merge commit on local `main`, in the worktree. **Not pushed.** GitHub's `main` is
+an ancestor of it now, so an ordinary push (no force) would carry it up: William's call.
+`C:/dev/SkynetOS` (branch `wave2/gesture-engine`, large uncommitted work) was not touched.
+
+**What met, and how it was settled** (docs/DECISIONS.md, 2026-11-30, has the reasons and what was
+rejected). `src/main/index.ts`: one boot path. The board is built through the PC's `openBoard`,
+hidden when the console is in front; closing the console quits, closing the board behind it hides
+it; with the board alone, Voice only's `shouldQuitOnClose` decides as before; `--voice-only` opens
+neither window. `packages/shared/voice-only.ts`: the new intent kind `console` answers "The board
+is not open." with no board. Roadmap items 22 and 23 had been fixed on both machines; one
+implementation per file is kept, both records are in docs/06. Every log entry of both machines is
+kept, in order. Both sides' docs/11 and docs/12-CONSOLE.md say how the two live together.
+
+**Checked.** `npm run verify` green: 177 test files (176 passed, the live ASR file skipped), 2,872
+tests passed, 3 skipped. `electron-vite build` green. No dependency differs: everything the console
+needs (node-pty, @xterm/xterm) was already installed. **Not launched and not seen on a screen**, and
+`npm run smoke:console` (a real Claude Code session) was not run: the first thing is still to
+restart and look, now at the console as well as the JARVIS window.
+
+**Landmines, new.**
+- **`FACE-BOOT.md` in the merge commit was baked in the worktree, and its Board truth is wrong in
+  one way.** A worktree has no gitignored data, so eight targets under `private/`, `schedule/` and
+  `codex/drops/` read MISSING (FinanceOS 7 and ScheduleOS 6, where the PC's own bake has 4 and 1),
+  the total reads 42 where it is 34, and two paths say `C:/dev/SkynetOS-merge`. Everything else in
+  it is the merged truth. The next commit made from `C:/dev/SkynetOS` (the pre-commit hook), or
+  `npm run face:bake` there, puts it right.
+- **`C:/dev/SkynetOS` has to take this merge under its uncommitted work.** That work is on
+  `91ec8d4`. It will meet this commit in `src/main/index.ts` (the boot block), `AwayScreen.tsx`
+  (both now have a `sleepNow`; theirs is the fuller one), the one-line `EVENTS` array in
+  `packages/shared/ipc.ts` (the console added seven), `packages/shared/intent.ts`, `tray.ts`, and
+  the tails of DECISIONS and this file. `test/console.test.ts` pins thirty `console:` channels and
+  exactly four `agent:`/`group:` channels.
+- **Closing the console quits, even with JARVIS open and voice listening.** That is
+  docs/12-CONSOLE.md's rule, kept; a closed board alone stays in the tray. The tray's JARVIS Voice
+  only cannot shed the console. William's decision (DECISIONS 2026-11-30, "Left for William").
+- **"docs/12" is two files**: `12-ASSISTANT.md` (the voice side's "docs/12 Part A", "Part C") and
+  `12-CONSOLE.md` (the console side's). A bare "docs/12" means its author's.
+- **Roadmap items 25 and 26 exist twice** (the laptop's of 2026-10-30, the PC's of 2026-11-12 on);
+  the merge note above them in docs/06 says which is which. `CommandPalette.tsx:166` is still a
+  bare `.then`.
+- `codex/index.md` is 159 lines against its 150.
+- `C:/dev/SkynetOS-merge/node_modules` is a junction to `C:/dev/SkynetOS/node_modules` (made for
+  verify; ignored, not committed). A recursive delete that follows junctions would empty the real
+  one: remove the link FIRST, with `rmdir` on `node_modules` from cmd in the worktree's folder (on a
+  junction it removes the link only), whatever then removes the worktree.
+
+**Latest (2026-11-29 06:45, T1 SCHED-BUILD, CC-SECRETARY unattended, the LAPTOP WF_LaptopMain):
+morning card written, Sunday with nothing fixed, 58-day read streak, December still on no calendar.**
+Fired 06:46 MST, on time (the laptop clock is Mountain now; the PDT hour-late landmine is gone).
+Reclaim MCP and the Google Calendar connector both answered: Reclaim 11/29–11/30 plus 10/18–10/31,
+11/01–11/14, 11/15–11/28 for the streak; Google calendar list, `[MAIN]` 11/29–11/30, `Work –
+Shifts` and `Work – Prep Blocks` 11/29–12/20. No calendar write. Card: KEYSTONE 09:00 `✏ WRITE 60 |
+Dirty Plush` · ANCHOR 14:00 `🧠 SKYNET 60 | SkynetOS` · STREAK `EARN — · Reading 58+ days`. Sunday
+has no shift, stream, EARN or BUILD block, so the 10/24 keystone precedent was extended one step to
+the first FOCUS block; no fixed-time block exists, so the anchor is the day's pivot (reasoning in
+`schedule/proposals.md`). EARN pick = Prolific by fallback (`private/` is not on this machine).
+Both work calendars are EMPTY through 12/20: the December ICS files in `schedule/cache/` have not
+been imported, so the Dec 10 shift (call 17:00) is on no calendar and Reclaim cannot see it.
+Quiet rule clean both days (last block ends 22:30). `npm run schedule:week` ran: 5 shifts, 0
+events, 0 habits, seven empty days in the week view, `calendar.json` 20 days / 7 blocks (all Dec
+10); its empty `today.md` was overwritten with the real card. Written: `schedule/today.md`,
+`schedule/week.html`, `schedule/proposals.md` (one section), this block, one `to-face` note.
+`calendar.json` was rewritten by the script as a side effect. No commit, nothing deleted, no code
+touched, `changes.log.jsonl` not touched (the brief's write list excludes it).
+
+**William's hands, in order:** (1) import the two December ICS files before Dec 10; (2) create the
+Sunday rituals `💰 MONEY SUNDAY` 18:00 / `📅 WEEK BUILD` 18:45 and the standing `💰 LOG IT` 21:30
+on `[MAIN]` at a week build, so SCHED-BUILD stops guessing a Sunday anchor and SCHED-NUDGE stops
+logging false; (3) `private/finance/selections.json` on the laptop, or accept Prolific as the
+laptop's permanent EARN pick.
+
+
+**Latest (2026-11-28 21:30, T2 SCHED-NUDGE, CC-SECRETARY unattended, the LAPTOP WF_LaptopMain):
+LOG IT check, fifth miss.** Fired on time. Both engines answered this session: Reclaim MCP
+(`get_schedule` 11/28–11/29) and the Google Calendar connector (`[MAIN]`, full-text "LOG IT") — the
+connector auth failure U3 hit in the afternoon did not recur. No `💰 LOG IT` event exists for 11/28.
+Tomorrow's first block is `✏ WRITE 60 | Dirty Plush` 09:00, nothing before 08:00, no PBS shift
+11/29, so the title it should carry is the plain `💰 LOG IT · earned today? 2 taps`, 21:30–21:35,
+reminder 0. Not created (the brief forbids it unattended). Written: one section in
+`schedule/proposals.md`, one `nudge-check` line (`ok: false`) in `schedule/changes.log.jsonl`, one
+`to-face` note. No calendar write, no commit, nothing deleted, no code touched. Missing on every
+nudge run so far (10/17, 10/21, 10/23, 10/29, 11/28): William enables the standing event once at a
+week build, or the run keeps logging false.
+
+
+**Latest (2026-11-28 afternoon, U3 JARVIS-PRIME in the console, William present, the LAPTOP
+WF_LaptopMain): December PBS shifts, standing in for CC-SECRETARY.** William attached Audrey
+Schied's "December Athletics Crew Lists" email (2026-11-19) and asked for his shifts on Reclaim /
+Google Calendar. He is on six events: Dec 10 Replay (call 5p), Dec 13 XPression (11a), Dec 15
+Commencement Setup (9a), Dec 18 Graphics (7:30a, processional 9:40a), Dec 19 Camera 3 (FB playoff,
+TENTATIVE, call TBD), Dec 20 Camera 4 (1p). Five timed rows now in `schedule/pbs-shifts.json`
+(recreated on the laptop), six lines in `schedule/changes.log.jsonl`, a section in
+`schedule/proposals.md`, `npm run schedule:week` run (5 shifts, calendar.json 7 blocks in its
+window; today.md overwritten with an empty card). Codex: `codex/projects/scheduleos.md` state entry;
+one `to-face` note. **No calendar event was created:** the Google Calendar connector refused auth
+twice ("Incompatible auth server: does not support dynamic client registration"), the Reclaim MCP
+is not in this session, Chrome is not connected. Two ICS files in `schedule/cache/`
+(`2026-12-work-shifts.ics`, 6 events incl. the all-day tentative marker; `2026-12-work-prep-blocks.ics`,
+30 chain events) carry the 2026-10-17 titles, reminders and offsets for William to import into
+`Work – Shifts` and `Work – Prep Blocks`. No stream overlap, so no EXDATE; nothing past 23:00.
+No code touched, so `npm run verify` was not run. Nothing committed.
+
+**Landmine:** Dec 19 is not in `pbs-shifts.json` because the file needs a `call` time and the
+source says TBD; when confirmed, add the row and EXDATE the Saturday morning cast for 12/19.
+
+**Latest (2026-11-28, evening, the LAPTOP, William present and USING the app): slice 3, getting
+unstuck.** From the phone he hit three walls; all three are addressed. He closed his copy, so it
+was rebuilt and `npm run smoke:console` passes 19 of 19, including ask → grant → restart → Claude
+Code's trust question → the agent reading the granted folder. The phone reconnect is unit-reasoned
+only: it needs a real iPhone left in the background. The three: (1) the phone's link now checks
+itself on waking and every 20 s, reconnects by itself, and has a LINK / RECONNECT button
+(`src/renderer/remote/shim.ts`); (2) an agent's folder is per machine (`cwd`, `addDirs` in
+`console-prefs.json`, `withMachineFolders`), set from a new FOLDERS · FIX view with a picker,
+never written to the board, with a diagnosis line and the levers to restart or interrupt;
+(3) agents ask for what they lack with `request_access` (a fourth skynet-comms tool), and the
+request shows above the prompt box with GRANT FOLDER / OPEN CONNECTORS / IT IS SET UP / DECLINE.
+The kit gained an opt-in Reclaim calendar connector. Verify green (counts in the session's last
+message). **Landmine found:** Claude Code shows a TRUST THIS FOLDER? dialog, default NO, with no
+hook, for any folder new to a session, even one passed by `--add-dir`. The console now reads it
+off the screen (`screenQuestion`) and says NEEDS YOU; it never answers it. Typing `/add-dir` or
+any built-in slash command into a session is not a turn: no hook follows, so nothing may wait on
+one.
+Reasoning: docs/DECISIONS.md "slice 3". **To see it: `npm run boot`** (it rebuilds; running
+console sessions close and resume on START), then on the phone reopen the app.
+
+**First things to check after the restart:** a BROKEN agent opens on FOLDERS · FIX and CHANGE
+FOLDER unbreaks it; the phone shows LINK top right and recovers after being backgrounded for a
+few minutes; "ASK WHAT IS WRONG" on JARVIS-PRIME produces a request strip; `npm run smoke:console`
+still passes 15 of 15 (run it with his copy CLOSED).
+
+**Also today:** Tailscale on the laptop was stuck in Starting because Surfshark VPN was connected
+and its filters refused every connection the Tailscale service made. Not a SkynetOS fault.
+
+**Latest (2026-11-28, later, William present, the LAPTOP WF_LaptopMain): the console, M14 slice 2.**
+William used slice 1, said it worked, and asked for the rest. Built the same day: the MAIN agent
+drawn apart (JARVIS-PRIME by default, MAKE MAIN moves it); CHAT / TERMINAL / PR · CI / KIT views
+per agent; MODEL and EFFORT controls; files and images by drop, paste, `+`, or upload from a
+device; a QUEUE of every agent's PRs and CI; group chats; agent-to-agent messages (`skynet-comms`,
+3 an hour); the loadout (`loadout/`: a core pack, six stack packs, a nine-skill plugin, a repo
+survey), written by two agents; ADD AGENT; an ADMIN badge; and the page as a home-screen app with
+its own icon. Design docs/12 § Slice 2, rules docs/07 § The console, reasoning docs/DECISIONS.md
+"The console, slice 2". **Nothing committed.**
+
+**Proven:** `npm run smoke:console`, 15 of 15: a real session through a turn and a follow-up, the
+chat feed, the comms tool ("ROSTER 20"), the skills plugin, an upload, the queue (this repo, 8
+runs), a two-member group chat with both replies posted back, and the console over the bridge at
+iPhone and iPad size with its icon and manifest served. Verify green: 157 files, 2,469 tests (see the session's last
+message for the counts). **Not proven:** a real iPhone or iPad, a real multi-repo group task,
+`agent_send` between two real agents (only `agent_roster` was called), dropping a file by hand,
+the model and effort controls against a live session, voice, a packaged build.
+
+**For William:** `npm run boot`; then docs/guides/console-on-iphone-ipad.md for the phone and the
+iPad. It starts with signing the laptop's Tailscale in (it is signed out) and switching remote on.
+
+**Landmines, new in slice 2.**
+- **The crash William saw** ("cannot be bound to SQLite parameter 2") was the proof run's own
+  SkynetOS, stopping its probes: node-pty reports a killed process's exit code as `undefined`.
+  Fixed in agent-pty.ts and db.ts. The dialog was on his screen because a smoke run is a real
+  window.
+- **A smoke run rebuilds `out/`** under a running dev copy of SkynetOS. Do not run
+  `npm run smoke:console` while his own copy is open from `npm run boot`.
+- **The smoke run writes to his userData**: a session row per probe (board `smoke`), and briefly a
+  group in `console-prefs.json`, which it removes. If a run dies mid-way, a SMOKE GROUP can be left
+  in the rail: REMOVE takes it out.
+- **Six board agents point at folders not on the laptop** (TimeServed, JohnWickMobs, Hurtcraft,
+  TheBlobs, Just1Nudge, AE-Phantom_Suite). They read BROKEN here, correctly.
+- **`loadout/repos.json` is a survey of the LAPTOP's C:/dev** on 2026-11-28. A repo only on the
+  desktop gets the core pack and the skills but no stack pack until it is added there.
+- **Every console launch now carries `--plugin-dir`, `--append-system-prompt-file` and a second
+  `--mcp-config`.** If a Claude Code update renames one, every embedded launch fails at once;
+  `claude --help` on 2.1.332 lists all three.
+- **The chat view is not the whole conversation**: it has prompts, tool steps and each turn's last
+  message. TERMINAL has every word.
+
+**Latest (2026-11-28, William present, the LAPTOP WF_LaptopMain): the console, M14 slice 1.** SkynetOS now
+opens on a console instead of the board: every `agent.code` node on every board is a tab, each
+running the real interactive `claude` in a terminal SkynetOS holds, with a light that says WORKING,
+NEEDS YOU, DONE, STUCK or CLOSED from Claude Code's own hooks. Design docs/12-CONSOLE.md, rules
+docs/07 § The console, roadmap M14, reasoning docs/DECISIONS.md 2026-11-28. Verify green: 156
+files, 2,441 tests. **Nothing committed. William has not used it yet.**
+
+**What is built and proven.** `npm run smoke:console` starts one real session (a probe on Haiku,
+board id `smoke`, so no chip's conversation is touched), sees STARTING → WORKING → DONE with the
+reply "OK", and photographs the tab. Ran green four times today.
+- Engine: `src/main/services/agent-pty.ts` (node-pty ConPTY, a hook server on 127.0.0.1 with a
+  token in the path, hooks passed per launch by `--settings`), `packages/shared/agent-state.ts`
+  (the pure reducer), `session-manager.ts` (`embedded` is a real launch mode now; `startSession`
+  takes `{ embedded, deliver }`).
+- Window: `src/renderer/ui/ConsoleApp.tsx` + `console.css` at `#console`,
+  `src/main/services/console-window.ts`, `settings.console.primary` (default true, file-only).
+  The board window is created HIDDEN behind it; BOARD in the console's top bar shows it.
+- JARVIS: `packages/shared/console-voice.ts`, called from `resolveIntent`, run by `console:voice`
+  (board window only). "who needs me", "switch to the stalker agent", "what is truth quest waiting
+  on", "tell pacekeeper to …", "start/stop the giants agent". **Never spoken yet.**
+- Phone: a paired device now opens on the console (`#board` for the board). Eight console channels
+  are in `REMOTE_METHODS`, William's choice of full control. **Never opened on a phone.**
+- Admin: `npm run autostart:elevated:on|off|status` (`tools/autostart-elevated.ps1`). **Not run.**
+
+**William's three decisions today** (asked, answered): agents run with admin rights and no UAC
+prompt; a paired phone has full control (start, prompt, answer permission prompts); the look is the
+JARVIS hologram instrument. docs/07 was amended for the first two in the same change.
+
+**For William, in order.**
+1. `npm run boot`. The console opens; the board does not. Pick an agent, START, type, Enter.
+2. Make one ask for permission (anything outside its folder): the tab goes amber, the answer strip
+   appears.
+3. BOARD shows the board. Closing the board hides it; closing the console quits SkynetOS.
+4. Voice on: "Jarvis, who needs me?"
+5. Admin, when wanted: an ELEVATED PowerShell in the repo, `npm run autostart:on`, then
+   `npm run autostart:elevated:on`, then log off and on. `:off` undoes it.
+6. To go back to the board alone: `"console": { "primary": false }` in settings.json.
+
+**Not built (docs/12 has the table):** the loadout (skills, plugins, MCP and standing knowledge
+injected at launch: designed, not started, and nothing third-party goes in unreviewed); agent to
+agent messages; a clean conversation view beside the terminal; adding a repo from the console;
+prelaunch steps (git fetch) for embedded launches; a badge that says SkynetOS is elevated.
+
+**Landmines, new.**
+- **The hidden board still renders** (`backgroundThrottling: false`). Wasted GPU behind the
+  console. Fix: pause its ticker while hidden, or move intent resolution to main.
+- **Voice needs the hidden board.** `resolveIntent` and `actOnIntent` live in its renderer. If the
+  board window fails to load, the console still works and every voice command stops.
+- **A session started from under Claude Code** inherits `CLAUDE_CODE_CHILD_SESSION` and never saves
+  its conversation. Embedded launches scrub it (`childEnv`); anything else that spawns `claude`
+  must too. Now in CLAUDE.md.
+- **Embedded sessions die with SkynetOS.** Popouts survived a restart; these do not. Their
+  conversations are on disk and resume on START.
+- **A popout session reads IN ITS OWN WINDOW** in the console and cannot be driven from it. On
+  2026-11-28 CC-SECRETARY showed that way with no terminal open: `restoreSessions` re-adopted a row
+  whose pid is alive but is probably no longer that shell (a restored session has no pid file).
+  Pre-existing; not fixed.
+- **The installer is untested with node-pty.** `electron-builder.yml` now ships it unpacked from the
+  asar. No `npm run pack` has been run since.
+- **Two machines.** On the laptop, agents whose `C:/dev/...` folder is missing read BROKEN, which is
+  correct. Run `npm install` after pulling this.
+- **The contract counts.** `test/agent-state.test.ts` pins ten `console:*` channels and which of
+  them a phone has; `jarvis-voice-contract.test.ts`'s 46 is untouched (it does not count `console:`).
 
 **Scheduled run (2026-11-23 06:45, U1 CC-SECRETARY, SCHED-BUILD, William away; catch-up at 10:22).** Tenth
 run of the morning card, three and a half hours late: the slot fell while SkynetOS was closed and fired as a
@@ -538,6 +787,138 @@ the new tool plus its package.json line). Also touched: `prime/toolbox.md` (tool
 unchanged, tick `ph_panic_rough_draft` and `ph_dirty_plush_novel` on StoryOS. The 10/26 08:00
 block below stands.
 
+**Scheduled run (2026-10-30 08:00 slot, U3 JARVIS-PRIME, T2 MORNING MAINTENANCE, William away;
+first verify 09:50 PDT, so this was the laptop WF_LaptopMain).** `npm run verify` was GREEN on
+arrival (154 files, 2,394 tests), the first morning run since 2026-10-03 to find it so. Roadmap step:
+"Known issues" 22 closed, the last four timers that ran in a hidden window (`App.tsx`'s usage-route
+scan, `FableCores`, `CalendarBlock`, `JarvisDock`'s quote) now on `useVisibleInterval`. Three
+improvements, all "Known issues" 23: the calendar pane retries a failed read on its minute tick and
+says so; the away screen's three uncaught reads now report, and a failed wake drops to the report
+instead of leaving every key swallowed; the Fable line keeps its last state and names a failed poll.
+Verify green after each change, same counts. Found, not fixed: five more `.then` calls without a
+`.catch` (roadmap 25) and the Fable line's invisible first-read failure (roadmap 26). Details under
+"Morning maintenance 2026-10-30" below; reasoning in docs/DECISIONS.md, same date. Mailbox note in
+`codex/mailbox/to-face/`. Nothing committed; no board file touched. The 06:45 block's two laptop
+landmines (clock an hour behind Mountain, double-fire if the desktop is open) apply to this run.
+
+**Scheduled run (2026-10-30 06:45 slot, U1 CC-SECRETARY, T1 SCHED-BUILD, William away; fired on the
+laptop WF_LaptopMain at 06:46 PDT = 07:46 Mountain).** Reclaim tools present and authenticated; Google
+Calendar connector present. Six reads (Reclaim 10/30–10/31, Reclaim 10/17–10/29 for the streak, the
+calendar list, `[MAIN]` 10/30–10/31, `Work – Shifts` and `Work – Prep Blocks` 10/30–11/13), no calendar
+write, no Reclaim write. Wrote `schedule/today.md`: KEYSTONE 20:00 `🔴 LIVE 8–11 · night cast · title
+set?` (no EARN block and no BUILD block today, so the stream by the 10/24 precedent); ANCHOR 19:15
+`🎛 T-45 STREAM PREP · scenes+chat+update` (the only other fixed-time block; no shift today); STREAK
+`EARN — · Reading 28+ days` (`📖 READ 30 | book` ticked every day 10/02–10/29 across yesterday's read and
+this one). EARN pick by the brief's fallback is Prolific: `private/finance/selections.json` is not on this
+machine, and nothing exists to rename. Ran `npm run schedule:week`: 0 shifts, 0 events, seven empty days;
+`week.html` and `calendar.json` regenerated empty, its `today.md` overwritten with the real card
+afterwards. Five lines appended to `schedule/proposals.md`: the Prolific fallback, no November shift on
+either work calendar through 11/13, no quiet-rule violation 10/30 or 10/31 (the night cast ends 23:00 on
+the line, MOVIE ends 22:15), the keystone and anchor choice, and the streak count. The two laptop
+landmines from the 10/29 06:45 block (clock an hour behind Mountain, double-fire if the desktop is open)
+apply to this run unchanged. Mailbox note in `codex/mailbox/to-face/`. Nothing committed. The 10/29
+21:30 block below stands.
+
+**Scheduled run (2026-10-29 21:30 slot, U1 CC-SECRETARY, T2 SCHED-NUDGE, William away; fired on the
+laptop WF_LaptopMain at 21:30 PDT = 22:30 Mountain).** Reclaim tools present and authenticated; Google
+Calendar connector present. Three reads (Reclaim 10/29–10/30, `[MAIN]` 10/29–10/30 full-text "LOG IT",
+`Work – Shifts` 10/30), no calendar write, no Reclaim write. No `💰 LOG IT` event on `[MAIN]` for 10/29:
+fourth consecutive run to find it missing (10/17, 10/21, 10/23, 10/29); not created, per the brief.
+Tomorrow's first block is `✏ WRITE 60 | Dirty Plush` 09:00 and no shift exists 10/30, so the title it
+should carry is the plain `💰 LOG IT · earned today? 2 taps`. One proposal line appended to
+`schedule/proposals.md`; one `nudge-check` line (`ok: false`) appended to `schedule/changes.log.jsonl`,
+which is new on this machine (the desktop's copy holds the earlier lines and the recoverable shift rows).
+Mailbox note in `codex/mailbox/to-face/`. Nothing committed. The 06:45 block below stands, and its two
+landmines (laptop clock an hour behind Mountain, double-fire if the desktop is open) apply to this run.
+
+**Scheduled run (2026-10-29 08:00 slot, U3 JARVIS-PRIME, T2 MORNING MAINTENANCE, William away;
+first verify 12:29).** `npm run verify` was RED on arrival: `test/watch-plan.test.ts` "survives
+`gradlew clean`" waited 8 s for a `removed` that never came, the roadmap "Known issues" 19 fault
+from 2026-09-26. Alone it passed three of three; the cause is a window, not a slow disk:
+`watchBoard` returned before chokidar had opened its handles, and a folder deleted in that window
+is never reported (chokidar swallows the ENOENT and watches nothing). Reproduced deterministically
+with a scratch script, then fixed: `watchBoard` now resolves on chokidar's `ready` (bounded 2 s),
+the test's blind 300 ms sleep is gone, and a third test pins the window. Three full verifies green
+after: 154 files, 2,394 tests. Per the brief a red verify is the day's only job, so no survey and no
+other roadmap step. Details under "Morning maintenance 2026-10-29" below; reasoning in
+docs/DECISIONS.md, same date. Mailbox note in `codex/mailbox/to-face/`. Nothing committed. The
+06:45 block below stands, and its two landmines (laptop clock, double-fire) apply to this run too
+if it is the laptop.
+
+**Scheduled run (2026-10-29 06:45 slot, U1 CC-SECRETARY, T1 SCHED-BUILD, William away; fired on
+the laptop WF_LaptopMain, whose clock is Pacific, so 06:45 PDT = 07:45 Mountain).** Reclaim tools
+present and authenticated; Google Calendar connector present. Five reads (Reclaim 10/29–10/30, the
+three Google calendars, Reclaim 10/02–10/15 and 10/16–10/28 for the streak), no calendar write, no
+Reclaim write. Wrote `schedule/today.md`: KEYSTONE 15:00 `🛠 BUILD 60 | FormatPhantom` (no EARN block,
+so BUILD by the 10/24 precedent); ANCHOR 10:00 `🔴 LIVE 10–1 · morning cast · title set?` (no shift
+today); STREAK `EARN — · Reading 27+ days` (`📖 READ 30 | book` carries a tick on every day 10/02–10/28,
+the whole window read). EARN pick by the brief's fallback is Prolific: `private/finance/selections.json`
+is not on this machine (`private/` is desktop-only, gitignored), and nothing exists to rename. Ran
+`npm run schedule:week`: 0 shifts, 0 events, seven empty days; `week.html` and `calendar.json`
+regenerated empty, its `today.md` overwritten with the real card afterwards. Four lines in
+`schedule/proposals.md` (new on this machine; the desktop's copy with the 10/17–10/25 entries is
+separate): the Prolific fallback, no November shift on `Work – Shifts`/`Work – Prep Blocks` through
+11/12, no quiet-rule violation 10/29 or 10/30 (MOVIE ends 22:15, the night cast ends 23:00 on the
+line), and the keystone choice. **Two landmines for this run:** (1) this is the laptop, so the
+secretary ran without `private/`, `schedule/pbs-shifts.json` or the drop's spec files, and the
+desktop will fire the same 06:45 slot if SkynetOS is open there (the double-fire noted on 10/29
+02:45 below); (2) the laptop's system clock is PDT while every calendar is `America/Denver`, so every
+scheduled slot here lands an hour late in Mountain time. Mailbox note in `codex/mailbox/to-face/`.
+Nothing committed. The 10/29 02:45 laptop block below stands.
+
+**Laptop session (2026-10-29 02:15–02:45 PDT, WFLaptopMain, William present): the repo launches
+here again; what the laptop still lacks to carry Prime and CI.**
+
+**Why it would not launch.** `npm run dev` on the laptop built main and preload, started Electron,
+and then sat: a main process with a GPU and a network helper and no renderer, for an hour. The
+laptop's `node_modules` dated from 2026-09-09 and six packages added to `package.json` since
+(`omggif`, `jsqr`, `qrcode-generator`, `electron-updater`, `@mediapipe/tasks-vision`,
+`@types/omggif`) were never installed; the main bundle imports `omggif` at module load, so main
+threw before `whenReady` and Electron held its error dialog open with no window. `npm install`
+fixed it (10 packages added). Relaunched with captured output: `[instance] primary copy`, board
+painted at 3.0 s, `[control] listening`, scheduler started. `npm run verify` green here: 154
+files, 2,393 tests. **Rule worth keeping: after `git pull` on either machine, run `npm install`
+before `npm run dev`; a stale node_modules fails as a silent headless Electron, not as an error
+in the terminal.** The first stuck copy (the user's terminal from 02:18) was left for him to
+Ctrl+C; the permission layer refused to kill it.
+
+**What the laptop has.** Claude Code 2.1.312 signed in (claude.ai), `gh` signed in as
+WilliamFischer02 with scopes `gist, read:org, repo` (no `admin:org`, so org runners and org
+variables are read-only 403 from here), WSL Ubuntu-24.04 with systemd, cmake and gcc, and the
+repo-level runner `WFLaptopMain-formatphantom` (labels `self-hosted, Linux, X64, formatphantom`,
+registered under the old `WilliamFischer02/FormatPhantom` URL, which GitHub carried across the
+transfer). It is enabled as a systemd unit and ran a real FormatPhantom job at 09:32 UTC today
+the moment WSL came up. No Tailscale, no Windows runner, no `private/` folder (gitignored, so
+finance ledger, mail credentials and schedule events exist only on the desktop), no
+`C:/dev/jarvis-mail` or `C:/dev/jarvis-editor` (desktop-only, not on GitHub), no `JARVIS mail
+sort` task, SkynetOS autostart OFF.
+
+**The laptop runner's real fault: nothing keeps WSL alive.** `journalctl --list-boots` shows the
+distro boots only while someone has a WSL window open (minutes at a time; one long boot 10/10 to
+10/16 while a terminal sat open). With no session, WSL idles the distro out and the runner goes
+offline with it. The desktop fixed the same thing with a logon task (`autostart-wsl-runner.ps1`,
+which lives only on the desktop, uncommitted). The equivalent for the laptop is written at the
+scratchpad path named in the session's final message and in docs/DECISIONS.md 2026-10-29;
+registering it was refused by the permission layer as persistence, so it is William's to run.
+
+**Landmine, new: two machines, one board, one scheduler each.** The scheduler keys its state on
+`scheduler-state.json` in userData, per machine, with no machine affinity on `task.scheduled`
+nodes. The laptop's copy saw all nine tasks for the first time at 09:30 UTC today and will fire
+them on their next slots exactly as the desktop does, so with SkynetOS open on both, every
+scheduled run (morning maintenance, SCHED-BUILD, the nightly journal, the Sunday finance review)
+happens twice, with two journal notes and two mailbox notes. Before leaving SkynetOS open on the
+laptop as a matter of course, either untick the task nodes here (local only is not possible, the
+board is in git) or add a machine affinity field to `task.scheduled`; the latter is a docs/06 +
+schema + DECISIONS change and was not started.
+
+**Also seen, not touched:** `C:/dev/TruthQuestRetro` on the laptop is 5 commits ahead of
+origin/main (M20-B and M20-C, 2026-10-09, Rig Lab Bones and Clips) and never pushed; its
+workflows still say `ubuntu-latest`/`windows-latest` because PR #2 (`ci/self-hosted-runners`) is
+open and unmerged. `C:/dev/StackAssembler` is 13 behind and retired. Root board paths `Z:/` and
+`Z:/DOWNLOADS/...` (u_drive_audit, f_sock_in_my_drawer) are broken on the laptop, no Z: drive.
+
+Nothing committed. The 10/26 blocks below stand.
+
 **Scheduled run (2026-10-26 08:00 slot, U3 JARVIS-PRIME, T2 MORNING MAINTENANCE, William away;
 caught up 13:20 MDT).** `npm run verify` was RED on arrival and had been since 2026-10-20:
 `test/board-types.test.ts` pinned seven room boards and William's commit `53da08b` added the eighth,
@@ -948,6 +1329,96 @@ counts. Reasoning in docs/DECISIONS.md "2026-11-12 — Morning maintenance".
 it predates everything since 11/11. To see 1: minimise SkynetOS for a minute, restore it, and the
 couriers and the Fable block refresh at once. 2 and 3 need a failed read to appear. Ctrl+Z has
 nothing to undo; no board edit.
+
+## Morning maintenance 2026-10-30
+
+The MORNING MAINTENANCE task, fired on time for the 08:00 slot (first verify at 09:50 by this
+machine's clock, which is Pacific: the laptop). Unattended, per `codex/briefs/morning-maintenance.md`.
+Nothing committed, nothing deleted, no board file touched, no dependency added, no mail on `to-hands`,
+no `codex/face-brief.md` on disk. Stopped at the brief's bound: three improvements and one roadmap
+step. Reasoning in docs/DECISIONS.md "2026-10-30 — Morning maintenance".
+
+The working tree already held 39 modified or untracked paths from earlier sessions (the 10/29 runs
+and today's 06:45 secretary and 08:24 away pass). This run touched only: `src/renderer/App.tsx`,
+`src/renderer/ui/AwayScreen.tsx`, `CalendarBlock.tsx`, `FableCores.tsx`, `JarvisDock.tsx` (same
+folder), `docs/06-ROADMAP.md`, `docs/DECISIONS.md`, this file, and one `to-face` note.
+
+**Verify on arrival: GREEN.** 154 files, 2,394 tests.
+
+**Changes, all uncommitted, verify green after each (154 files, 2,394 tests):**
+
+1. **Roadmap step, docs/06 "Known issues" 22: the last hidden-window timers.** `src/renderer/App.tsx`
+   `refreshUsageRoutes` (30 s, a scan of every conversation file), `src/renderer/ui/FableCores.tsx`
+   (15 s), `CalendarBlock.tsx` (the minute tick) and `JarvisDock.tsx` (the quote, 24 s) are on
+   `useVisibleInterval`. The first three catch up when the window is shown again; the quote passes
+   `runOnVisible: false` so the line on screen is kept. `FableCores` keeps its read on mount. No new
+   test: the hook is held by `test/visible-interval.test.ts`; these are renderer files (roadmap 10).
+   **Not seen on screen.**
+2. **The calendar pane retries** (roadmap 23). `CalendarBlock.tsx`: the one-shot read is now `read()`,
+   called on mount and again on the minute tick while the last read failed; the warn box says IT
+   TRIES AGAIN EVERY 60 S. Main's push is still the normal path.
+3. **The away screen reports its failures** (roadmap 23). `AwayScreen.tsx`: the first `away:status`
+   read toasts a failure; `away:wake` rejecting drops the view to the report and toasts, because the
+   away screen swallows every key behind it and a silent rejection locked the board; `AwaySettings`
+   shows COULD NOT READ THE AWAY STATE instead of "Reading…" for ever; Shift+Z and the Sleep now
+   button share one `sleepNow` helper (module-level, beside `awayBridge`).
+4. **The Fable line names a failed poll** (roadmap 23). `FableCores.tsx` `pull`: a rejection keeps
+   the last state and sets the note to the reason with the retry interval. Before the first good read
+   the component still returns null, so that first failure is invisible: roadmap 26.
+
+**Found, left alone**, now in docs/06 "Known issues":
+
+- **25.** Five more `.then` with no `.catch`: `CommandPalette.tsx:166` (sleep now from the palette;
+  export `sleepNow` and use it), `App.tsx:268` (`display:info`), `BoardLook.tsx:91`,
+  `DragBadges.tsx:138`, `Explorer.tsx:316`. One line each.
+- **26.** `FableCores` has nowhere to draw a failure before its first good read.
+
+**For William:** all five files hot-reload in `npm run dev`; nothing to see unless a read fails.
+To see 1: minimise SkynetOS for a minute and restore it; the couriers' usage routes should refresh
+at once. Ctrl+Z has nothing to undo; no board edit. If the desktop was also open at 08:00 Mountain,
+it fired this same task and its handoff block will sit above this one.
+
+## Morning maintenance 2026-10-29
+
+The MORNING MAINTENANCE task, fired on time for the 08:00 slot (first verify at 12:29 by this
+machine's clock). Unattended, per `codex/briefs/morning-maintenance.md`. Nothing committed, nothing
+deleted, no board file touched, no dependency added, no mail on `to-hands`, no `codex/face-brief.md`
+on disk. Stopped at the brief's first bound: verify was not green, so fixing it was the only job.
+
+The working tree already held 18 modified or untracked paths from earlier sessions today (the
+secretary's run and three away passes). This run touched only: `src/main/services/watchers.ts`,
+`test/watch-plan.test.ts`, `docs/06-ROADMAP.md`, `docs/DECISIONS.md`, this file, and one `to-face`
+note.
+
+**Verify on arrival: RED.** 153 files passed, 1 failed, 2,392 of 2,393 tests. The failure:
+`test/watch-plan.test.ts` "survives `gradlew clean`" at line 151, `expected [] to include
+'removed'` after its 8 s deadline. Roadmap "Known issues" 19, open since 2026-09-26.
+
+**Change, uncommitted:**
+
+1. **`watchBoard` resolves once chokidar is ready.** `src/main/services/watchers.ts`: `chokidar.watch()`
+   returns before its stat, readdir and `fs.watch` have run, and a directory deleted in that window
+   is never reported, because chokidar swallows the ENOENT and watches nothing. The re-plan at the
+   end of the first test resolved and sent `appeared`; the second test deleted `build/` at once;
+   nothing was ever seen. A scratch script (`watch-race.ts` in this session's scratchpad, not in the
+   repo) made it deterministic: delete at once, nothing in 3 s, three of three; delete after 300 ms,
+   `removed` in about 150 ms. New `whenReady` waits on chokidar's `ready`, bounded at 2 s because a
+   watcher closed mid-scan never emits it; chokidar 4 counts errored paths toward `ready`, so the
+   wait on a local disk is milliseconds. The four renderer callers of `watch:board` fire-and-forget.
+   `test/watch-plan.test.ts`: the 300 ms "let chokidar finish its initial scan" sleep in the first
+   test is removed, and a third test, "sees a deletion made the instant watchBoard resolves", pins
+   the window; it failed on every run before the change. Verify: green three times in a row, 154
+   files, 2,394 tests; the file alone green three of three.
+
+**Not done, per the brief:** the survey, the up-to-three improvements, and a further roadmap step.
+Roadmap "Known issues" 22 and 23 from 2026-10-03 remain the smallest open items for the next run.
+
+**Still true in the product, named in DECISIONS:** between `stopWatching()` and the new watcher's
+`ready`, a build that lands is missed; the relink poll and the refresh on focus are the net.
+
+**For William:** a service change and tests; nothing to see on screen. Ctrl+Z has nothing to undo;
+no board edit. If this fired on the laptop, the 06:45 block's landmines (clock an hour off in
+Mountain time, every task fires on both machines) apply here too.
 
 ## Morning maintenance 2026-10-26
 

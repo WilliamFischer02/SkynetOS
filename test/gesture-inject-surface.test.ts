@@ -699,7 +699,13 @@ describe('what is gone stays gone', () => {
 
   it('the injector is not an Electron process: no utility entry, nothing unpacked for it', () => {
     expect(read('electron.vite.config.ts')).not.toMatch(/src\/inject/);
-    expect(read('electron-builder.yml')).not.toMatch(/asarUnpack/);
+    // Merged with the console, 2026-11-30 (docs/12): its terminal, node-pty, is kept out of the asar,
+    // and it is the ONLY thing that is. Until then this line read "no asarUnpack at all". What it
+    // holds is the same: nothing of the injector's is among the files the program unpacks.
+    const builder = read('electron-builder.yml').replace(/\r\n/g, '\n');
+    expect(builder.split('\nasarUnpack:').length - 1).toBe(1);
+    const unpacked = /\nasarUnpack:\n((?: +- .*\n)+)/.exec(builder);
+    expect(unpacked?.[1]!.trim().split('\n').map((line) => line.trim())).toEqual(['- node_modules/node-pty/**']);
     for (const file of walk(join(ROOT, 'src', 'inject'))) expect(/from 'electron'|utilityProcess|parentPort/.test(readFileSync(file, 'utf8')), relative(ROOT, file)).toBe(false);
     expect(read('src/main/services/gesture-inject.ts')).not.toMatch(/from 'electron'|utilityProcess/);
   });

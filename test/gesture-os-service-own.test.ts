@@ -27,7 +27,7 @@ import {
   ownWindowRefusal,
   type OwnWindowFacts
 } from '../packages/shared/desktop.js';
-import { desktopAutomationRecent, helperRequest, ownRefusalFor, setOwnWindowFactsForTest } from '../src/main/services/desktop.js';
+import { desktopAutomationRecent, helperRequest, ownFactsFrom, ownRefusalFor, setOwnWindowFactsForTest } from '../src/main/services/desktop.js';
 
 const NEITHER: OwnWindowFacts = { focusIsOwn: false, pointerIsOwn: false };
 const FOCUS: OwnWindowFacts = { focusIsOwn: true, pointerIsOwn: false };
@@ -152,6 +152,56 @@ describe('kept where the operation is SENT (services/desktop.ts `request`)', () 
     const target = readFileSync(resolve(__dirname, '../src/main/services/dictate-target.ts'), 'utf8');
     expect(target).toContain("await typeText('\\n');");
     expect(target).not.toMatch(/SendKeys\]|stdin!?\.write/);
+  });
+});
+
+/*
+ * The console (docs/12; merged 2026-11-30). Every embedded agent's terminal is drawn inside that one
+ * window, which is this process's own. So the rule above is also the one by which the desktop
+ * helper never types into an agent's session and never clicks the strip that answers its prompts.
+ */
+describe('the console window is one of ours: no plan, replay or dictation reaches an embedded agent', () => {
+  type Bounds = { x: number; y: number; width: number; height: number };
+  const win = (bounds: Bounds, over: Partial<Record<'isDestroyed' | 'isVisible' | 'isMinimized', () => boolean>> = {}) =>
+    ({ isDestroyed: () => false, isVisible: () => true, isMinimized: () => false, getBounds: () => bounds, ...over });
+  const theConsole = win({ x: 200, y: 90, width: 1500, height: 900 });
+  const hiddenBoard = win({ x: 0, y: 0, width: 1920, height: 1080 }, { isVisible: () => false });
+  /** Over the answer strip, under an agent's terminal. */
+  const ON_THE_STRIP = { x: 900, y: 900 };
+  const ELSEWHERE = { x: 1800, y: 40 };
+
+  it('focused, as it is at launch: keys and text are refused, so nothing is typed into an agent\'s terminal or its prompt box', async () => {
+    const facts = ownFactsFrom(theConsole, [theConsole, hiddenBoard], ELSEWHERE);
+    expect(facts).toEqual({ focusIsOwn: true, pointerIsOwn: false });
+    setOwnWindowFactsForTest(() => facts);
+    // Enter is what ACCEPT sends; "1" is the first choice of a permission prompt.
+    expect(await helperRequest('keys', { text: '1' })).toMatchObject({ ok: false, own: true, error: OWN_WINDOW_KEYS });
+    expect(await helperRequest('combo', { keys: ['enter'] })).toMatchObject({ ok: false, own: true, error: OWN_WINDOW_KEYS });
+    // Dictation asks the same question by the same function before it types anywhere.
+    expect(ownRefusalFor('keys')).toBe(OWN_WINDOW_KEYS);
+  });
+
+  it('under the pointer: a click is refused, so ACCEPT, STOP and RESTART are not pressed, whoever has the focus', async () => {
+    const facts = ownFactsFrom(null, [theConsole, hiddenBoard], ON_THE_STRIP);
+    expect(facts).toEqual({ focusIsOwn: false, pointerIsOwn: true });
+    setOwnWindowFactsForTest(() => facts);
+    expect(await helperRequest('click', { button: 'left' })).toMatchObject({ ok: false, own: true, error: OWN_WINDOW_CLICK });
+  });
+
+  it('minimised or hidden it is under no pointer, and the board hidden behind it never is', () => {
+    expect(ownFactsFrom(null, [win(theConsole.getBounds(), { isMinimized: () => true }), hiddenBoard], ON_THE_STRIP)).toEqual(NEITHER);
+    expect(ownFactsFrom(null, [hiddenBoard], ON_THE_STRIP)).toEqual(NEITHER);
+    expect(ownFactsFrom(null, [theConsole], ELSEWHERE)).toEqual(NEITHER);
+  });
+
+  it('is asked of Electron\'s own list of this process\'s windows, which the console is on', () => {
+    const service = readFileSync(resolve(__dirname, '../src/main/services/desktop.ts'), 'utf8');
+    expect(service).toContain('return ownFactsFrom(BrowserWindow.getFocusedWindow(), BrowserWindow.getAllWindows(), screen.getCursorScreenPoint());');
+    expect(readFileSync(resolve(__dirname, '../src/main/services/console-window.ts'), 'utf8')).toMatch(/const win = new BrowserWindow\(\{/);
+    // The embedded terminal is a page element of that window, not a window of another process.
+    expect(readFileSync(resolve(__dirname, '../src/renderer/ui/console/panes.tsx'), 'utf8')).toMatch(/from '@xterm\/xterm'/);
+    // Its title is one the planner's courtesy check knows, too.
+    expect(namesOwnWindow('SkynetOS')).toBe(true);
   });
 });
 

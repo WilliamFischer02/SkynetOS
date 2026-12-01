@@ -55,6 +55,9 @@ Read the file, don't guess from the line. Each line: path — one-sentence ident
 
 ## Projects — GoobOS (non-Minecraft Goob Entertainment Co. projects)
 - `projects/bitrunners.md` — ASCII multiplayer web MMO, live prod deploys. ACTIVE, PR unmerged since 2026-07-12.
+- `projects/bitrunners-hub.md` — BitRunners' internal ops dashboard (Cloudflare Workers, Writing/
+  Code/Marketing status + shared to-do board). ACTIVE, scaffold stage. WRITTEN 2026-10-29: a real
+  repo found with zero prior codex/board presence; no root phantom slot open.
 - `projects/stackassembler.md` — Single-player MTG desktop simulator, three-agent studio. RETIRED 2026-10-26 on William's word; repo gone from disk, GitHub repo still up. Do not route sessions to it.
 - `projects/wfp-site-ops.md` — Webflow site ops for goobscott-productions.com. ACTIVE.
 - `projects/story-universe-map.md` — Obsidian plugin: fictional-universe relationship map. ACTIVE.
@@ -86,6 +89,18 @@ Read the file, don't guess from the line. Each line: path — one-sentence ident
   cues still withheld pending accuracy; exe one rebuild behind its own code. WRITTEN 2026-11-12: a
   real repo found with zero prior codex/board presence; root phantom slot contested (see roadmap
   note).
+- `projects/galactic-immersion-mod.md` — Frosty UI-category mod for Battlefront II (2017):
+  in-helmet HUDs, first-person camera, redesigned indicators. ACTIVE, research/planning complete,
+  M0/M1 implementation not yet started. WRITTEN 2026-11-28: a real repo found with zero prior
+  codex/board presence; no root phantom slot open.
+- `projects/xrealmultiview.md` — XREAL 1S glasses as a multi-monitor workspace, Windows C++.
+  ACTIVE, v0.1.0 (2026-11-17): Canvas mode works, World mode built but untested by a person.
+  WRITTEN 2026-11-28: a real repo found with zero prior codex/board presence; no root phantom slot
+  open.
+- `projects/goobentertainmentsite.md` — goobentertainment.com company site, Astro + Cloudflare
+  Workers. ACTIVE, v0.1.0, state otherwise unverified. WRITTEN 2026-11-28: a real repo found with
+  zero prior codex/board presence; no root phantom slot open. Contains a stray nested
+  AE-Phantom_Suite checkout under `_incoming/ae/`, flagged for William, not investigated.
 
 ## Projects — GameOS
 - `projects/truthquest-retro.md` — 3D terraced-hill platformer, custom C++ engine, Steam target. ACTIVE.
@@ -107,9 +122,17 @@ Read the file, don't guess from the line. Each line: path — one-sentence ident
 - `projects/scheduleos.md` — ScheduleOS room: Reclaim MCP, week preview, CC-SECRETARY. ACTIVE — room built, timezone fixed, Reclaim authenticated, real PBS shifts and prep chains live on the calendar (2026-09-30); habits.json rewrite from his real set still open.
 
 ## Projects — Personal tooling
+- `projects/comiccaster.md` — Private comic/manga server (Komga + Tailscale Serve + Yomu) for
+  William's laptop and iPads. ACTIVE, Phases 0–5 done (per README, 2026-11-17), Phases 6–8
+  (iPad pairing, acceptance tests, handoff docs) open. WRITTEN 2026-11-28: a real repo found with
+  zero prior codex/board presence; no open personal-tooling room slot.
 - `projects/wochit.md` — Watch-together app for William + girlfriend (iPhone), host/shared/client
   pnpm monorepo. ACTIVE per standing memory, state unverified this pass. WRITTEN 2026-10-20: real
   repo found with zero prior codex/board presence; no root phantom slot open.
+- `projects/jamcrammer.md` — Screen-only Animal Jam Classic automation (pixels in, OS input out,
+  no memory/packet access). ACTIVE, M0-M11 built, laptop bring-up done 2026-10-29. WRITTEN
+  2026-10-29: a real repo found with zero prior codex/board presence; `ph_jamcrammer` proposed on
+  root (filled the slot StackAssembler's retirement freed, root back to 4/4).
 
 ## Projects — Streaming
 - `projects/streaming.md` — Streamer.bot, OBS, the stream-tools relay; Discord, Twitch bio, VOD pipeline queued. WRITTEN 2026-09-30.

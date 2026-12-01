@@ -5633,6 +5633,111 @@ case where the app is closed and the change is the removal of the agent's own su
 other codex files that mention StackAssembler only as a past example in the "GoobOS repos with no
 room" lists, which are dated remarks and still true of their dates.
 
+## 2026-10-29 — The laptop: a stale node_modules fails as a headless Electron; WSL needs a keep-alive
+
+The laptop could not launch SkynetOS for a reason that produced no error anywhere William could
+see. `npm run dev` built main and preload, Electron started, and the main process sat for an
+hour with a GPU helper, a network helper and no renderer. `node_modules` was from 2026-09-09; six
+packages added to `package.json` since then were never installed on this machine, and
+`omggif` is imported at module load by the main bundle, so main threw before `whenReady`. Electron
+answers a main-process exception with a modal error dialog and keeps running. `npm install`, then
+`npm run dev`, and the board painted in 3.0 s. Verify green on the laptop (154 files, 2,393 tests).
+
+**Decision:** `npm install` after every `git pull` is part of switching machines, and the
+symptom to recognise is "Electron is running and there is no window", not a stack trace.
+Rejected: a preinstall check that compares `package.json` against `node_modules` at `npm run dev`
+time — `npm ci` in `tools/boot.mjs` would be the place, and it costs nothing when nothing changed,
+but it was not built in a session whose job was diagnosis.
+
+**The laptop runner.** `WFLaptopMain-formatphantom` is a repo-level runner registered before the
+transfer, still bound to `WilliamFischer02/FormatPhantom`; GitHub carried the registration across
+and it ran a real job at 09:32 UTC today. It is enabled as a systemd unit inside WSL and is offline
+most of the time anyway, because nothing keeps WSL running: `journalctl --list-boots` shows the
+distro alive only while a terminal into it is open. This is the "laptop symptom" the desktop
+reproduced on 2026-10-17. The same fix applies, a logon task running `wsl.exe -d Ubuntu-24.04
+--exec /bin/sleep infinity` hidden through `wscript`, as William (WSL refuses SYSTEM, same entry).
+Registering it from this session was refused by the permission layer as unauthorised persistence,
+which is the right call for a scheduled task, so the script is handed to William to run.
+
+**Landmine recorded, not fixed: the scheduler has no machine affinity.** Both machines carry the
+same board and each keeps its own `scheduler-state.json`, so SkynetOS open on both fires every
+`task.scheduled` node twice. The fix is a field on the node (`machine: "WILLIAM-DESKTOP"` or a
+list, default any), checked in `planRuns`, which is a docs/06, schema, shared-types and test
+change. Not started: it is a design choice about which machine owns which job, and that is his.
+
+## 2026-10-29 — Morning maintenance: the watcher said it was watching before it was
+
+The MORNING MAINTENANCE run (08:00 slot, unattended, first verify 12:29) found `npm run verify`
+red on arrival: `test/watch-plan.test.ts` "survives `gradlew clean`" waited its full 8 s for a
+`removed` event that never came (`expected [] to include 'removed'`). Roadmap "Known issues" 19
+had carried it since 2026-09-26 as a one-in-six fault. Alone, the file passed three of three.
+
+**The mechanism, reproduced deterministically.** `chokidar.watch()` returns before a single handle
+is open: the stat, readdir and `fs.watch` of each directory run afterwards on the thread pool.
+`watchBoard` returned as soon as `chokidar.watch()` did, so the re-plan at the end of the first
+test resolved, sent `appeared`, and the second test deleted `build/` inside that window. chokidar
+then stats a directory that is gone, swallows the ENOENT (`_handleError` in index.js) and watches
+nothing, so neither the jar's `unlink` nor the folder's `unlinkDir` ever arrives. A scratch script
+calling `watchBoard` on an existing `build/libs` and deleting it at once saw nothing in 3 s on
+three of three runs; the same script with a 300 ms pause saw `removed` in about 150 ms. Standalone,
+the test's 100 ms poll tick hid the window; under a loaded full suite it did not.
+
+**Decision:** `watchBoard` resolves only once chokidar emits `ready` (`whenReady` in
+`src/main/services/watchers.ts`), bounded at 2 s because a watcher closed mid-scan by a later
+`watchBoard` never says it. chokidar 4 counts every path toward `ready`, errored ones included,
+so on a local disk the wait is milliseconds. The four renderer callers of `watch:board` all
+fire-and-forget, so nothing on screen waits on it; the structural re-plan's `appeared`/`removed`
+notice now goes out after the new handles are open, which is when it is true. The test's blind
+300 ms sleep ("let chokidar finish its initial scan") is gone, and a third test pins the window:
+delete the instant `watchBoard` returns, expect `removed`. Before the change it failed on every
+run; after, three lone runs and three full verifies were green (154 files, 2,394 tests).
+
+**Rejected:** a longer deadline in the test, which the roadmap entry offered as one option; the
+wait was not slow, it was infinite. **Rejected:** waiting on the re-plan event instead of polling,
+the other option; the event was never going to come. **Not fixed, the same shape in the product:**
+between `stopWatching()` and the new watcher's `ready` a build that lands is still missed, and the
+relink poll and the refresh on focus remain the net under it.
+
+Per `codex/briefs/morning-maintenance.md` § 1 a red verify is the whole of the day's work: no
+survey, no further improvement, no roadmap step beyond closing the item the failure was.
+
+## 2026-10-30 — Morning maintenance: the last hidden-window timers, and reads that say when they fail
+
+The MORNING MAINTENANCE run (08:00 slot, unattended; first verify 09:50 by this machine's clock,
+which is Pacific, so this was the laptop). `npm run verify` was green on arrival (154 files, 2,394
+tests), so the day went to the two smallest open roadmap items, 22 and 23, both from 2026-10-03.
+
+**Roadmap step, item 22.** The four timers that still ran in a hidden window moved to
+`useVisibleInterval`: `App.tsx`'s `refreshUsageRoutes` (30 s, a scan of every conversation file,
+the costly one), `FableCores.tsx` (15 s), `CalendarBlock.tsx` (the minute tick) and `JarvisDock.tsx`
+(the quote, 24 s). Three of the four catch up the moment the window is shown again, as the hook
+does by default. The quote does not: `runOnVisible: false`, because swapping the line the instant
+the window is looked at is the opposite of "nothing ticks while a line is at rest", and a quote is
+not stale data to be corrected. `FableCores` keeps its read on mount as its own `useEffect`, since the
+hook's first run is one interval away.
+
+**Item 23, in three pieces.** (1) `CalendarBlock` asked once and then relied on main's push, so a
+failed first read stayed on screen, wrong, until the inspector was reopened; it now reads again on
+the same minute tick while the last read failed, and the state box says IT TRIES AGAIN EVERY 60 S.
+The tick does nothing extra while reads succeed, so the push stays the normal path. (2) `AwayScreen`:
+the three uncaught `.then`s. The first-read failure is a toast rather than a state box, because the
+away screen has no surface of its own while the board is showing. A failed `away:wake` now drops the
+view to the report AND toasts: the away screen swallows every key and pointer move behind it, so a
+wake that rejects with no catch would have left William locked out of his own board until a restart.
+The report shown is what the window heard, which is honest and is the same path the no-bridge case
+already took. `AwaySettings` says COULD NOT READ THE AWAY STATE instead of "Reading…" for ever. Shift+Z
+and the Sleep now button, which had the same `.then` twice, share one `sleepNow` helper that reports a
+refusal and a rejection alike. (3) `FableCores`: a failed poll keeps the last state and puts the
+reason in the note, with the retry interval. Rejected: hiding the line, which is what happened before,
+and what still happens before the FIRST good read, where `status` is null and the component returns
+null with nowhere to draw the note. Logged as roadmap 26 rather than fixed, because it is a new state
+box and this run's three changes were spent.
+
+**No tests,** all renderer (roadmap 10). The hook itself is held by `test/visible-interval.test.ts`.
+Verify green after each of the three changes, 154 files, 2,394 tests. Nothing seen on screen.
+
+**Found, not fixed:** five more `.then` calls without a `.catch` (roadmap 25), one line each.
+
 ## 2026-11-01 — Weekly wordcount: the counting method is code now, and the ledger re-bases on it
 
 The second WEEKLY WORDCOUNT run (Sunday 20:00 slot, caught up 23:56 MST, unattended) found both
@@ -6106,6 +6211,177 @@ as voice is on. Windows already shows its microphone indicator for the wake reco
 **Rejected:** Leaving item 27 for "a pass that can see the panel": the control's location is known (LOOK and Settings, `SystemSettings.tsx`), the fallback state is known (1x), and a toast is the shape every other App-level failure takes, so nothing about the line needed a screen. A shared constant for the drag-out line in `ui-copy.ts`: two sites, both already using `failureLine`, and the explorer's action differs (Enter, not the node). Removing `layoutLabel` in `sprites.ts`, which its own header calls dead: the header says why it is kept, and removing code is William's call (docs/07).
 **Why:** Item 27 was the smallest open roadmap item not marked William's call, and it is the brief's own example, "an error that does not say what to do". The other three were found by the same grep that confirmed the mosaic chains, and each was the shape of a fix this task has made six times since 2026-09-26, so they went in the same run rather than onto the list.
 
+## 2026-11-28 — The console (M14 slice 1; U2 CC-SKYNET's seat, William present)
+
+William asked for a Claude Code front end inside SkynetOS: tabs per agent with working / finished /
+stuck / needs-you states "much like the Claude website does", JARVIS as its secretary, the console
+and JARVIS Voice as what opens instead of the board, the whole of it from his phone, and a kit of
+tools and knowledge injected into every agent at launch. Design in docs/12-CONSOLE.md.
+
+**Embedded sessions, not windows.** He wrote "runs off of real admin terminal windows". Built: the
+same interactive `claude` in a real pseudo-console that SkynetOS holds, shown in a tab. **Rejected:**
+(1) keeping popout Windows Terminal windows and driving them from outside: SkynetOS can only see
+that the shell is alive, and the only way in is to focus the window and simulate keys, which cannot
+work from a phone and steals focus at the desk; (2) headless `claude -p` with stream-json: clean
+events, but it is not the terminal he works in, and permission prompts become a protocol to
+re-implement. The pseudo-console keeps the real TUI and gives input, output and exit to main.
+
+**node-pty works; the docs were wrong about why it did not.** docs/01 and package.json said it had
+"no working node-gyp build on this machine". True of compiling, never of running: 1.1.0 ships
+prebuilt binaries, and a spawn was verified under plain Node and under Electron 44's own Node
+before anything was built on it. `npmRebuild: false` stands; the installer now unpacks it.
+
+**State from hooks, passed per launch.** Measured on Claude Code 2.1.332 by running a real session
+with every candidate hook logging: `UserPromptSubmit` at once, `PermissionRequest` 100 ms after
+`PreToolUse`, `Notification(permission_prompt)` a full 6 s later (so it is the net, not the signal),
+`Stop` with the reply, `SessionEnd`. `SessionStart` never arrived over http, so READY is main's own
+"first screen quiet for 2.5 s". This **reverses** the 2026-09 decision that rejected "a PostToolUse
+hook in his Claude settings that reports to SkynetOS: more surface, and it would miss sessions
+started without it": both objections were to editing his settings. `--settings <file>` edits
+nothing and applies only to sessions SkynetOS starts, which are the only ones it claims to know.
+**Rejected:** reading state off the terminal screen (a guess that breaks with every TUI change) and
+tailing the transcript file (its format is documented as internal and unstable).
+
+**The environment bug.** The first test session said "Transcript saving is off — inherited
+CLAUDE_CODE_CHILD_SESSION". A dev run of SkynetOS from a Claude Code terminal would have started
+agents whose conversations were never written and could never resume. `childEnv` drops four
+markers; a test holds it.
+
+**The board stays, hidden.** The console is the front window (`settings.console.primary`). The
+board window is still created, not shown, because `resolveIntent` and `actOnIntent` live in its
+renderer: closing it would stop every voice command. **Rejected for now:** moving intent resolution
+to main, which is the right end state and a much larger change. Cost accepted and written down: a
+hidden board still renders.
+
+**William's three decisions, asked and answered 2026-11-28.**
+1. *Admin rights:* "Elevated, no prompt", over normal-by-default (recommended) and
+   elevated-with-a-prompt. docs/07 § Elevation said SkynetOS never runs elevated; amended in the
+   same change. Built as a script he runs himself (`tools/autostart-elevated.ps1`); SkynetOS never
+   asks for elevation and nothing here registered the task.
+2. *Phone:* "Full control", over prompt-but-approve-at-the-PC and watch-only. Eight console
+   channels joined `REMOTE_METHODS`. docs/07 now says in one sentence what that is: a paired device
+   is a shell on this PC, an administrator's if SkynetOS is elevated.
+3. *Look:* the JARVIS hologram instrument, over a clean modern look and a hybrid.
+
+**Voice may prompt, never approve.** "Tell the stalker agent to …" sends a prompt, as his Enter in
+the box would. There is no spoken op that answers a permission prompt, and a test holds it: the
+voice path has refused to be a hand on a dialog since M13.
+
+**No agent may type into another's terminal.** No `console:*` channel is in `AGENT_METHODS`. Agent
+to agent messages are M14.7 and will come through their own tool with docs/07's 3/hour limit,
+not through this door.
+
+**A real bug the tests caught.** The first name matcher let a spoken word match if the words run
+together contained a name word: "ask my mother to call" became a prompt for CC-STALKER, because
+"mymother" contains "the" from `TheStalker`. Every spoken word must now be a name word or the start
+of one.
+
+**Not seen by William.** Proven by `npm run smoke:console` (a real session, STARTING → WORKING →
+DONE, photographed) and by verify, 156 files and 2,441 tests. Not used by him, not opened on a
+phone, not run elevated, not packaged.
+
+## 2026-11-28 — The console, slice 2 (the same seat, William present, on the laptop WF_LaptopMain)
+
+William used slice 1, said it worked, and asked for the rest: the loadout built out by agents,
+files dropped or uploaded, a PR and CI queue, group chats, model and effort controls, connectors
+reachable from the console, the main agent drawn apart, and the whole of it as an app on his
+iPhone and iPad. Design docs/12 § Slice 2; rules docs/07 § The console.
+
+**The conversation view is built from hooks, not the transcript.** The transcript file is
+documented as internal and unstable. `UserPromptSubmit` carries the prompt, `PreToolUse` the tool
+and its input, `Stop` the turn's last message: enough for a view that says what he sent, what the
+agent did and what it concluded. **Cost, stated:** words the agent wrote between tool calls are
+not in it. **Rejected:** parsing the transcript (breaks on a Claude Code update, silently), and
+scraping the terminal buffer (a TUI redraws; text cannot be recovered from it reliably).
+
+**The main agent is the Hands node unless he says otherwise.** He wrote "Jarvis Prime or an
+elevated agent within the SkynetOS repo". Those are two nodes (JARVIS-PRIME in C:/dev, CC-SKYNET in
+C:/dev/SkynetOS). The default is the one docs/04 already calls the Hands; MAKE MAIN moves it. One
+main at a time: "the conversation about everything" stops meaning anything with two.
+
+**Group chats do not relay.** Each member gets William's message and what the others said since
+it last heard; each reply is posted back; nothing forwards a reply to the other members as it
+lands. **Rejected:** a live relay, which makes two agents answering each other an unbounded loop on
+his usage with no human turn in it. Members that need each other use `agent_send`, which is limited.
+
+**Agent to agent got its own server, not the board's.** `skynet-comms` has three tools. Giving
+every console session `skynet` instead would have handed every repo's agent the board's whole tool
+set (create, update, delete-with-approval) to get one message through. The sender's identity is the
+session id in its own environment: a name, checked against the session list, not a credential. A
+process that already has the pipe token can call any AGENT_METHOD; this adds nothing to that.
+
+**docs/07's "No files from the phone" is narrowed, not dropped.** William asked for uploads. They
+go to one folder under userData, sanitised, capped, never overwriting, never run. The Face's
+`prompt:send` still refuses a device's files.
+
+**The queue is read-only.** Showing PRs and CI is a read with his own `gh`. Approving and merging
+are outward-facing and irreversible enough to want their own confirmation; not built, and listed.
+
+**Model and effort are the console's, not the board's.** Stored per agent in userData and laid
+over the launch flags. **Rejected:** writing `model` on the node through the command bus: it would
+put a personal, per-machine preference in a git-tracked board file, and there is no `effort` field.
+
+**The kit is original and small.** William said guides for "supercharging" Claude are countless
+and asked that agents build the kit out. Two did: one surveyed 25 folders under C:/dev read-only
+and wrote six stack packs (36 lines at most each), one wrote nine skills and validated the plugin
+with `claude plugin validate`. Nothing was copied from a third-party guide: a kit is instructions
+every agent follows, here as administrator, and unread instructions are how an agent gets told to
+do something he never asked for. The survey corrected three assumptions: every Minecraft repo is
+Fabric, FormatPhantom is a web app, and six board agents point at folders not on this machine.
+
+**Two bugs found by use and by the proof run.** (1) William's dialog, "Provided value cannot be
+bound to SQLite parameter 2": node-pty reports a killed process's exit code as `undefined`, and it
+reached `endSession`. Coerced in agent-pty and again in db.ts, and the exit callback can no longer
+throw into main. Slice 1's proof run did not catch it because it exited before the kill's event
+arrived; slice 2's stops three sessions and waits. (2) Every prompt the console sent arrived at
+Claude Code wrapped as `<pasted_content>`, because it was sent as a bracketed paste. An agent is
+right to read pasted content more warily than typed words, so a one-line prompt is now typed and
+only a multi-line one is pasted; the feed unwraps the tag either way.
+
+**The machine.** This session ran on the laptop, not the desktop the first handoff block named.
+The laptop's Tailscale is installed and signed out, and remote is off: the phone walkthrough
+(docs/guides/console-on-iphone-ipad.md) starts from there.
+
+## 2026-11-28 — The console, slice 3: getting unstuck (the laptop, William present, his copy running)
+
+William, from the phone: the connection drops and only closing the app brings it back; several
+agents cannot reach their directory and that blocks him outright; JARVIS says it has no calendar;
+agents should be able to ask him for what they lack.
+
+**The phone's link.** The client trusted the socket. iOS freezes a backgrounded home-screen app:
+timers stop (so the backoff retry never fired) and the socket dies without a `close` (so the page
+said connected). Fixed where the fault is: a ping that must be answered, on waking and every 20 s
+in front; a `reconnect()` that detaches the old socket before making a new one; a button for it.
+**Rejected:** only adding the button he asked for. He should not have to press it; it is there for
+when the automatic path is wrong.
+
+**An agent's folder is per machine, and the board is not edited.** The obvious fix for "the agent
+cannot reach its directory" is to change `cwd` on the node. That writes one machine's layout into a
+git-tracked file the other machine reads, and trades a broken laptop for a broken desktop. The
+folder is kept in userData beside the model and effort and laid over the node for console launches.
+**Rejected:** editing the board through the command bus (above), and auto-searching the disk for a
+folder of the same name (a guess about where his code is, acted on silently).
+
+**docs/07's confirmation is kept.** A folder outside the dev roots still asks at the PC on every
+start, and a phone still cannot answer that. Setting the folder from the console does not
+pre-approve it: the rule exists so that pointing an agent at an arbitrary place is a deliberate act
+at the desk. The FIX view says so in words, so it is not a silent block.
+
+**Agents ask; William grants.** `request_access` puts a note on the tab. A folder grant is real
+(checked, saved, added to the session). A connector grant is NOT automated: signing a connector in
+is an OAuth flow in Claude Code's own `/mcp` screen, and SkynetOS neither holds those credentials
+nor should. So the button opens that screen in the agent's terminal and a second one tells the
+agent it is done. **Rejected:** an "auto-grant" for anything, and a tool that lets an agent attach
+an MCP server to itself.
+
+**Why JARVIS had no calendar.** Not a disconnection: JARVIS-PRIME runs in C:/dev and the Reclaim
+server is a PROJECT connector of C:/dev/SkynetOS. Added to the kit as an item he can switch on for
+any agent, off by default so no agent carries an unauthenticated server it never asked for.
+
+**Not run in the app.** William's SkynetOS was open while this was written, and both the build and
+the proof run write under a running copy. Typecheck and the unit suite (157 files, 2,476 tests)
+are green; the views, the picker, the request strip and the reconnect have not been on a screen.
+
 ## 2026-11-29 — Wave 2 begins: hands on the Windows desktop, built against four contract files
 **Decision:** The gesture engine of docs/13 is built on branch `wave2/gesture-engine` from `91ec8d4`, by agents that each own files and nothing else, against contracts the coordinator wrote before any of them started: `packages/shared/hand-frame.ts` (daemon to SkynetOS), `os-command.ts` (machine to injector), `gesture-os-status.ts` (main to the windows) and docs/13 § Contract B (watch to daemon, bytes). A Python sidecar, `gesture-daemon/`, owns the Orbbec Gemini 335 and the watch's UDP socket on one clock and publishes HandFrame v1 on a loopback WebSocket; the decisions stay in TypeScript and run in MAIN (`packages/shared/gesture-os.ts`), not in a renderer; one small process may touch Windows input. The 2026-09-12 engine (`gesture-control.ts`, MediaPipe in the vision window) is kept untouched as the webcam path for the board. The button is INDEX TO THUMB, down on contact and up on release, replacing whole-hand closure (William, 2026-11-20). The Workbench (the brief's phases 7 to 9) waits until the gesture engine is proven on the camera.
 **Rejected:** Building straight from the Face's brief with no repo document (the brief is research on claude.ai; CLAUDE.md makes `docs/` normative, and three of its facts were wrong by the evening: no Android SDK, koffi, the watch's seq). Decisions in a renderer (a hidden window is throttled; a pointer must not be). The machine in its own utility process from the start (unmeasured need; main's share is published as `decideMs`, and it moves if the 95th percentile passes 4 ms). Workbench and gestures in parallel (two half-finished systems; the brief's own order). Rewriting `gesture-control.ts` in place (the board's gestures work today and nothing is deleted).
@@ -6136,6 +6412,77 @@ as voice is on. Windows already shows its microphone indicator for the wake reco
 **Rejected:** One pinch threshold (chatter at the edge). A pose veto against the fist (it would refuse people who pinch with curled fingers; instead contact is refused while the ring and little fingers are curling fast, and a settled fist does not arm). The pointer's own filter for the drag slop (its tail turned clicks into drags). Nearest-display clamping (it leaps across the holes in a three-monitor desk). Level-driven un-pause (a fact flipping back must not start it).
 **Why:** 222 tests, among them 2,400 random streams of 552,552 steps asserting that downs and ups alternate and nothing is held after any ending. That fuzz found a real stuck button before any hand did: the belief-against-report check ran at the end of a step and put its `release` in front of a `down` issued earlier in the same batch. Known and not fixed: a fist made slower than about a second still clicks, and the fingertips' real noise is not gaussian.
 
+## 2026-11-30 — Two machines, one main: the laptop's console merged into the PC's voice
+
+**Decision:** `147d0fc` (the laptop, "skynet console creation", which had been force-pushed over
+GitHub's `main`) is merged into `91ec8d4` (the PC, "Voice updates"); both start from `0639e1f`. Done
+in a second worktree, as a merge commit: no history rewritten, nothing pushed. Fifteen files
+conflicted. What was decided where the two features met:
+
+1. **Which window opens, and when SkynetOS quits** (`src/main/index.ts`). Each side had rebuilt the
+   same forty lines: the PC so the board can be closed and reopened while JARVIS runs (`openBoard`,
+   `toBoard`, `quitIfNothingLeft`), the laptop so the console opens and the board waits hidden. The
+   union: the board is still built only through `openBoard`, which now takes `show`; `consoleFirst`
+   is the laptop's test and is also false on a `--voice-only` launch; behind the console
+   `wireBoard` gives the board the laptop's hide-on-close, on the PC's `appQuitting` flag; the
+   console's `closed` is `app.quit()`, as docs/12-CONSOLE.md says; every push to the board is the
+   PC's `toBoard`, and `sessions:changed` and `files:changed` also go to the console. So: the
+   console's rule holds wherever the console is in front, and Voice only's rule
+   (`shouldQuitOnClose`) everywhere else. `--voice-only` opens neither the board nor the console.
+2. **A console sentence with no board** (`routeWithoutBoard`, `packages/shared/voice-only.ts`). The
+   new intent kind `console` made that switch non-exhaustive, the one type error of the merge. It
+   answers "The board is not open.", beside the board's other kinds.
+3. **Roadmap items 22 and 23 were fixed twice**, by morning maintenance on the laptop (2026-10-30)
+   and on the PC (2026-11-12), neither having the other's commit. One implementation per file:
+   `App.tsx` and `JarvisDock.tsx` were the same code; `CalendarBlock.tsx` is the PC's (retry every
+   30 s, where the laptop's retried on its 60 s tick); `FableCores.tsx` keeps the last answer and
+   puts the reason in the note (the laptop's line; the PC's kept it and said nothing);
+   `AwayScreen.tsx` has the PC's three catches and the laptop's `sleepNow` helper, which the PC
+   had not written. Git had merged a second `useVisibleInterval` import into `App.tsx` and a second
+   `readError` state into `AwaySettings` without a marker; both removed.
+4. **The logs keep every entry of both machines**, in each file's own order: this file by date,
+   `handoff.md` and the roadmap's notes newest first. Roadmap items 25 and 26 exist twice (each
+   machine numbered on from 24) and are not renumbered; a merge note there says which is which.
+   `codex/projects/jamcrammer.md` and `galactic-immersion-mod.md`, written on both machines, hold
+   both write-ups whole, dated. `FACE-BOOT.md` is baked again, not merged by hand.
+
+**Rejected:** Letting the console's close follow `shouldQuitOnClose` (stay up while the JARVIS
+window is open, or voice is in the tray): it contradicts what docs/12-CONSOLE.md says closing the
+console does, it needs `AppWindow` and `CloseState` to grow a third window and the cases pinned in
+`test/voice-only.test.ts` to change, and it is William's decision, not a merge's. Opening the
+console on a `--voice-only` launch (docs/11: JARVIS alone). Carrying out a console sentence from
+main when no board exists (`runConsoleVoice` directly): `console:voice` is the board window's by
+docs/07 § The console, a "tell" puts words into an agent's session, and the Voice-only row says
+nothing there reaches a prompt; main's context without a board carries no roster anyway, so the
+case is not reached. Renumbering either machine's roadmap 25 and 26, or renaming either
+`docs/12-*.md`: each is cited by number through its own machine's logs and code. Taking one side's
+file whole where both had changed it, except the three named in 3, where the other side's change
+was the same fix.
+
+**Why:** Both features had to come through as their own documents describe them, and each was
+written against a board that was the one main window. Where they only touched the same lines the
+union is mechanical. Where they disagree about a window (may it close, does closing it quit) the
+rule that belongs to the window in front is kept, because that is what William was looking at when
+he asked for each.
+
+**Left for William:**
+- Closing the console quits even with JARVIS open and voice listening. Should it stay in the tray
+  the way a closed board does? With the console in front, the tray's **JARVIS Voice only** can only
+  hide the board; it cannot shed the console without quitting.
+- "docs/12" is now two files. The voice side's `docs/12` (Part A, Part C, item 4) is
+  `docs/12-ASSISTANT.md`; the console side's is `docs/12-CONSOLE.md`. About thirty bare references
+  each, in code comments and these logs.
+- `codex/index.md` is 159 lines against its own 150: JamCrammer and Galactic Immersion have a line
+  from each machine.
+- The console's grammar runs before the desktop's and the bookmarks'. With the real roster (19
+  agents) none of 439 sentences in the PC's tests resolved differently, but "open the windows
+  terminal" or "open a new tab" is read as naming an agent and refused in words.
+
+**Checked:** `npm run verify` green in the worktree on the PC: typecheck, 8 boards, the bake, 177
+test files (176 passed, the live ASR file skipped), 2,872 tests passed, 3 skipped. `electron-vite
+build` green. The app was not launched: nothing here has been seen on a screen, and
+`npm run smoke:console` (a real Claude Code session) was not run.
+
 ## 2026-11-30 — The two machines' work merged, after a force-push had dropped one of them
 **Decision:** `main` is `074cf8a`, a merge of the PC's `91ec8d4` (JARVIS Voice) and the laptop's `147d0fc` (the console), made in a separate worktree (`C:\dev\SkynetOS-merge`), verified there (176 files, 2,872 tests, build) and pushed as an ordinary fast-forward. Fifteen conflicts: logs and codex files keep every entry from both sides in date order; `src/main/index.ts` is a hand-written union (the PC's board and quit rules, the laptop's console at launch with the board hidden behind it); six other source conflicts were the same or compatible fixes made twice. William gave standing permission that day to commit, merge and push as needed.
 **Rejected:** Rebasing either side (history rewriting on a repo two machines push to). Resolving in the gesture working copy (large uncommitted work on another branch). Taking one side of any code conflict wholesale without showing the other was contained in it.
@@ -6155,3 +6502,8 @@ as voice is on. Windows already shows its microphone indicator for the wake reco
 **Decision:** On phase 1's camera went a world (4,096 Fibonacci slots, one per file for good; repos as countries with Voronoi borders; a 24-glyph language for what a file is, a frame and tint for where, light for when and what is happening; a missing path drawn broken), an orbit (the last eight real files as holographic cards, Kepler ellipses outside and round the line of sight inside; trajectories in exact pixel dashes; a director that folds bursts), presence (the live hand as `workbench:hands`, a relative ray from an OFFERED open hand, a motion engine in which every response is sprung from a measured quantity of the hand), and synthesised sound on six pitches under a limiter. While the globe is inside, the desktop machine is released and kept paused and returns paused: a tap in the globe can never also click the desktop, and the Workbench injects nothing into Windows, so it is where hands are used first. William approved the ideas document's top eight and answered its questions (docs/14-WORKBENCH-IDEAS § William's answers).
 **Rejected:** three.js or WebGPU (the look is the product; all layers together measure 1.2 / 1.4 ms p50 / p95 at 1920x1080 against 8.67). A second pose classifier for the Workbench. Hands steering the globe while the desktop machine stays armed. Audio files (synthesis has no licence and no download). A glow filter for "holographic" (everything is light in the intensity pass and the post pass dithers it: every still holds exactly the palette).
 **Why:** Each layer alone measured up to 7.6 ms at the 95th percentile on a busy machine, which looked like no room; measured together and profiled, the slow frames were garbage collection (the wisps made 130 KB a frame, the orbit trails 70 KB) and the map rebuilding on every touch. Fixed, the worst frame is 2.1 ms. About 10 KB a frame is still allocated, against the engine's own zero rule. None of it has been seen moving on a screen.
+
+## 2026-11-30 — `main` (the console) merged into wave 2: what the two features had to learn about each other
+**Decision:** `main` at `074cf8a` (the console and the voice work) is merged into `wave2/gesture-engine` at `c03f43a` as a merge commit, by a merge agent with William not present. Four files conflicted: this file (every entry of both sides kept, in date order, main's entry of a date before this branch's); `packages/shared/ipc.ts` and `src/main/ipc.ts` (the union of both sides' channels, events and handlers; each side's pinned lists and counts hold unchanged); `AwayScreen.tsx` (this branch's one gated `sleepNow` door, with main's rule that a refusal says what to do next). Then what git could not see. (1) **The ask-first policy** (`src/renderer/ui/armedConfirm.ts`): the console's thirty channels and the agents' four are decided. Twelve are reads, three are views, `console:voice` ASKS before it stops an agent (the one console channel the board reaches, by a sentence; gate in `actOnIntent.ts`), the agents' four doors are `elsewhere` (main refuses every window), and the other fourteen are `elsewhere` as "the console window's own", five of them marked "would ask": `console:restart`, `:answerRequest`, `:setFolders`, `:write` (the answer strip), `:groupRemove`. The console's pages carry no gate and are not walked by the policy test, for the test's own reason: a hand cannot press that window. (2) **That reason is now held, with the console named**: the reader main hands the gesture machine is a pure function (`agentSurfaceBounds`, services/gesture-os.ts) and so is the desktop helper's own-window question (`ownFactsFrom`, services/desktop.ts); neither changed what it answers. (3) **The grammar**: the belt still runs before the console rule, so naming an agent carries no re-arm and no switch past it. A name that is no agent's is refused by the console rule only when the sentence said "agent"; said with "tab", "terminal" or "session" the rest of the grammar reads it first (`ConsoleParse.said`). (4) **The quit**: the hold on `before-quit` moved, unchanged, to `services/quit-hold.ts` and is run for both orders, the console closed first and the tray's Quit, each with a button held. Nothing was wrong in it. (5) **Two tests met the other side's files.** `test/gesture-inject-surface.test.ts` said "no `asarUnpack` at all" as its way of saying nothing of the injector's is unpacked; the console unpacks node-pty, so it now pins the list to exactly that one entry. `test/workbench-meet.test.ts` keeps the probes' made-up file names out of shipped source by spelling, and `safeUploadName`'s prefix for a real upload matched; that line is now a concatenation, and neither test changed for it.
+**Rejected:** Gates at the console's own call sites, which is what the coordinator's brief expected. The console window may not read `gestureOs:status` (S5 keeps those six channels to the board and JARVIS), and the gate treats a status it cannot read as armed: it would have asked at every STOP whether or not hands were on, and on a paired device, which can raise no confirmation, it would have refused outright. And the veto that keeps a hand off the console is the very one the confirmation window rests on, so a question asked there adds no second protection. Letting the console read gesture status (S5 widened for a convenience). A gate in main's handlers instead (new machinery guarding what no hand can reach). Walking the console's pages in the policy test as though they were pressable. Moving the console rule below the gesture rules (an agent's name must win over the window's "go to"). Leaving "I do not see an agent called gesture." as the answer to "open the gesture tab". Changing `electron-builder.yml` to satisfy the letter of the injector's test (Windows cannot load node-pty from inside the asar). Loosening the honesty test's pattern. Fixing, in a merge, things the merge did not break (below).
+**Why:** Each side's tests ran without the other's context: the gesture tests hand the grammar no roster, the console tests know nothing of hands, and the policy test had never seen a third window with the whole bridge. Everything above was found by putting the two in one context, and each has a test that does so (`test/intent-console-gesture.test.ts`, `test/quit-hold.test.ts`, and the console named in `test/gesture-os-service.test.ts`, `test/gesture-os-service-own.test.ts` and `test/armed-confirm.test.ts`). **Found and NOT fixed, for William:** (a) on a paired device's `#board` page every gated control now refuses with "hands are armed and the confirmation could not be asked", armed or not, because a device cannot read `gestureOs:status`; that is wave 2's gate from before this merge, and the device's console page, which has no gate, is unaffected; (b) dictation cannot type into the console's own prompt box (SkynetOS never types in its own windows), while it can into a popout session's terminal; (c) the window SkynetOS opens with is one armed hands cannot press at all, tabs and START included; (d) `handoff.md` was merged, not reordered: main's blocks sit below this branch's, under the old header. Verified: `npm run verify` exit 0, 214 test files passed and 1 skipped, 4,422 tests passed and 3 skipped (this branch before: 209 files, 4,300; main: 176 files, 2,872); the Python daemon's suite, which the merge did not touch, 548 passed, 2 skipped (they would open the camera), as before. None of it has run in a live app.

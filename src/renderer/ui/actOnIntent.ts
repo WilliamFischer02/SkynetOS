@@ -6,6 +6,8 @@ import { ARM_BY_HAND, GESTURE_SAY, HAND_WAIT_MS, STOP_ALSO_SAY, carryOutGestureB
 import { useBoardStore } from '../store/useBoardStore.js';
 // 2026-09-27: the board by voice on every board, and its read-back edits.
 import { boardHits, clearPendingEdit, hasPendingEdit, runBoardOp } from './boardVoice.js';
+import type { AgentName } from '@shared/console-voice.js';
+import { confirmIfArmed } from './armedConfirm.js';
 
 /**
  * Words to action, for every producer that speaks them.
@@ -156,9 +158,33 @@ export function intentContext(actor: Actor): IntentContext | null {
     // 2026-09-27 (board-voice.ts): every board, the room depth, and a read-back waiting for "go".
     boards: boardHits(),
     inRoom: state.stack.length > 1,
-    pendingEdit: hasPendingEdit()
+    pendingEdit: hasPendingEdit(),
+    // 2026-11-28 (console-voice.ts): the agents a spoken name can mean.
+    agents: consoleAgents()
   };
 }
+
+/*
+ * The console's roster, for the grammar. Read when this window opens and again whenever a sentence
+ * is resolved more than 15 s after the last read, so the list a sentence is matched against is
+ * never older than the sentence before it. A copy of SkynetOS that predates the console has no
+ * such channel, and then no sentence is a console command.
+ */
+let agentCache: AgentName[] = [];
+let agentsReadAt = 0;
+function consoleAgents(): AgentName[] {
+  const now = Date.now();
+  if (now - agentsReadAt > 15_000 && typeof window.skynet?.['console:roster'] === 'function') {
+    agentsReadAt = now;
+    void window.skynet['console:roster']()
+      .then((roster) => {
+        agentCache = roster.map((a) => ({ boardId: a.boardId, nodeId: a.nodeId, name: a.name, designator: a.designator, cwd: a.cwd, boardName: a.boardName }));
+      })
+      .catch(() => { agentsReadAt = 0; });
+  }
+  return agentCache;
+}
+if (typeof window !== 'undefined') consoleAgents();
 
 /**
  * Do what the intent says, and report what happened in one line.
@@ -360,6 +386,25 @@ export async function actOnIntent(intent: Intent): Promise<string> {
         return result.said || intent.say;
       } catch (err) {
         const why = (err as Error).message || 'THE SPLIT DID NOT ANSWER';
+        store.toast('fault', why);
+        return why;
+      }
+    }
+
+    case 'console': {
+      // 2026-11-28: the console's agents by voice (docs/12 § JARVIS). Main does it and words it.
+      if (typeof window.skynet['console:voice'] !== 'function') return 'RESTART SKYNETOS TO REACH THE CONSOLE BY VOICE — THE RUNNING COPY PREDATES IT';
+      // 2026-11-30 (armedConfirm.ts): STOP ends that agent's session, so while hands are armed it asks
+      // first, as the board's own kill does. Show, status, start and tell are a sentence's and do not.
+      if (intent.op.type === 'stop' && !(await confirmIfArmed('Stop this agent?', 'Its session is ended, and whatever it was in the middle of is lost. Its conversation is kept and resumes at the next start.', store.toast))) {
+        return 'Not stopped. Hands are armed, and that needed a yes.';
+      }
+      try {
+        const result = await window.skynet['console:voice'](intent.op);
+        if (!result.ok) store.toast('warn', result.say);
+        return result.say || intent.say;
+      } catch (err) {
+        const why = (err as Error).message || 'THE CONSOLE DID NOT ANSWER';
         store.toast('fault', why);
         return why;
       }

@@ -225,29 +225,45 @@ function startHelper(): Promise<boolean> {
 
 /* ────────────────────────── SkynetOS never presses its own buttons ────────────────────────── */
 
+/** As much of a window as the question below asks. Electron's `BrowserWindow` is one. */
+export interface OwnWindow {
+  isDestroyed(): boolean;
+  isVisible(): boolean;
+  isMinimized(): boolean;
+  getBounds(): { x: number; y: number; width: number; height: number };
+}
+
 /**
- * The facts `ownWindowRefusal` decides from, read from Electron at the moment of the request. Every
- * top-level window of THIS process is a `BrowserWindow` (the board, JARVIS, a confirmation, a face,
- * a chat), so "one of ours has the focus" and "the pointer is over one of ours" are questions about
- * this process id's windows that need no title and cannot be fooled by one. A window of ours that
- * is minimised or hidden is not under the pointer. A test replaces the probe.
+ * The facts `ownWindowRefusal` decides from. Every top-level window of THIS process is a
+ * `BrowserWindow` (the board, JARVIS, the console, a confirmation, a face, a chat), so "one of ours
+ * has the focus" and "the pointer is over one of ours" are questions about this process id's windows
+ * that need no title and cannot be fooled by one. A window of ours that is minimised or hidden is
+ * not under the pointer.
+ *
+ * The console (docs/12) is why this matters twice over since 2026-11-30: every embedded agent's
+ * terminal is drawn inside that one window of ours, so this is also the rule by which no plan,
+ * replay or dictation types into an agent's session or clicks the strip that answers its prompts.
+ * A POPOUT session is not covered here: its terminal is Windows Terminal, another process.
  */
-function electronOwnFacts(): OwnWindowFacts {
-  let focusIsOwn = false;
-  let pointerIsOwn = false;
-  try {
-    focusIsOwn = BrowserWindow.getFocusedWindow() !== null;
-    const at = screen.getCursorScreenPoint();
-    pointerIsOwn = BrowserWindow.getAllWindows().some((win) => {
+export function ownFactsFrom(focused: unknown, all: readonly OwnWindow[], at: { x: number; y: number }): OwnWindowFacts {
+  return {
+    focusIsOwn: focused !== null,
+    pointerIsOwn: all.some((win) => {
       if (win.isDestroyed() || !win.isVisible() || win.isMinimized()) return false;
       const b = win.getBounds();
       return at.x >= b.x && at.x < b.x + b.width && at.y >= b.y && at.y < b.y + b.height;
-    });
+    })
+  };
+}
+
+/** Read from Electron at the moment of the request. A test replaces the probe. */
+function electronOwnFacts(): OwnWindowFacts {
+  try {
+    return ownFactsFrom(BrowserWindow.getFocusedWindow(), BrowserWindow.getAllWindows(), screen.getCursorScreenPoint());
   } catch {
     // Not knowing is treated as "it is ours": nothing is pressed.
     return { focusIsOwn: true, pointerIsOwn: true };
   }
-  return { focusIsOwn, pointerIsOwn };
 }
 
 let ownFacts: () => OwnWindowFacts = electronOwnFacts;
