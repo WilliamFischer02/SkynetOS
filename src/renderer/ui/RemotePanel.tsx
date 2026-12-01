@@ -1,3 +1,4 @@
+import { confirmIfArmed } from './armedConfirm.js';
 import { failureLine } from '@shared/ui-copy.js';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { RemoteStatusView } from '@shared/remote.js';
@@ -54,6 +55,8 @@ export function RemotePanel(): React.JSX.Element | null {
   };
 
   const toggle = async (on: boolean): Promise<void> => {
+    // Off is the safe way and is never held up. On opens this PC to paired devices.
+    if (on && !(await confirmIfArmed('Allow remote devices?', 'The remote server starts, and paired devices can connect.', toast))) return;
     setBusy(true);
     try {
       const next = await window.skynet['remote:setEnabled'](on);
@@ -68,6 +71,7 @@ export function RemotePanel(): React.JSX.Element | null {
   };
 
   const makeCode = async (): Promise<void> => {
+    if (!(await confirmIfArmed('Make a pairing code?', 'A device that enters it is paired to this PC.', toast))) return;
     try {
       const result = await window.skynet['remote:pairCode']();
       if (!result.ok || !result.code || !result.urls || !result.expiresAt) { toast('warn', failureLine(result.error, 'NO PAIRING CODE', 'switch remote on, then press pair a device again')); return; }
@@ -79,6 +83,7 @@ export function RemotePanel(): React.JSX.Element | null {
   };
 
   const revoke = async (id: string, name: string): Promise<void> => {
+    if (!(await confirmIfArmed(`Revoke ${name}?`, 'The device is forgotten and disconnected. It has to be paired again.', toast))) return;
     try {
       const result = await window.skynet['remote:revoke'](id);
       // `error` means the device is out for this run but the list on disk still names it.

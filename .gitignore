@@ -37,6 +37,17 @@ release/
 # Vision protocol probe scratch (tools/vision-protocol-probe.mjs)
 .vision-probe/
 
+# Gesture daemon (gesture-daemon/, Python): caches only. Its environment and model weights live
+# outside the repo, under gesture.daemon.home (docs/13-GESTURE.md § Where data lives).
+__pycache__/
+.pytest_cache/
+
+# Excerpts of William's real hand recordings, used as LOCAL test data only. Nothing about his hands
+# is committed (docs/13-GESTURE.md § Where data lives): the repo is public. A test that reads these
+# must skip, saying so, when they are absent.
+test/fixtures/gesture/
+gesture-daemon/tests/fixtures/real/
+
 # Private data home — finance ledgers, mail surveys, anything about William that is not code.
 # The repo is public (docs/07); nothing under here may ever be committed.
 private/

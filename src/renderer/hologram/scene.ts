@@ -1,5 +1,6 @@
 import type { HoloFocus, HoloItem, HoloScene } from '@shared/holo-scene.js';
 import { EMPTY_SCENE } from '@shared/holo-scene.js';
+import { projectPoint, type CameraPose } from '@shared/workbench-camera.js';
 import { QUAD, apply3, bindAttrib, createBuffer, createProgram, easeInOutCubic, easeOutCubic, latLonToXyz, mul3, project, rotationX, rotationY, textureFrom, type Buffer, type Mat3, type Program, type Vec3 } from './gl.js';
 import {
   ITEM_TRAIL_I, LightWriter, globeOcclusion, moonSpec, nearness, prefersReducedMotion, pushRibbon, pushTrail, swingPoint, tendrilSpine,
@@ -31,6 +32,10 @@ import { CONTENT_W, PANEL_H, PAPER_H, PAPER_LINES_PER_S, TerminalPlayer, content
  * hides what passes behind it (`globeOcclusion`). The trails, tendrils and pins are light in the
  * intensity pass (written from `frame`, which the globe calls each frame); the icons and the panel
  * are drawn here, from the same positions.
+ *
+ * The Workbench (2026-11-30, docs/14): with a camera in the view the icons are placed through it, and
+ * the whole orbit (icons, trails, tendrils, the panel, the plate) fades out as the eye goes inside
+ * the globe (`fade`). Bringing the orbit inside is a later phase; until then this layer steps aside.
  */
 
 const SPRITE_VERTEX = `#version 300 es
@@ -127,7 +132,14 @@ export interface View {
   width: number;
   height: number;
   now: number;
+  /** The Workbench's camera this frame (docs/14); absent or null is the fixed projection. */
+  cam?: CameraPose | null;
+  /** 1, or less as the camera goes inside: everything this layer draws is multiplied by it. Absent is 1. */
+  fade?: number;
 }
+
+/** Scratch for an icon through the camera: ndc x, ndc y, w. */
+const camIcon = new Float64Array(3);
 
 /** One frame's placement, shared by the intensity pass (`frame`) and the overlay (`draw`). */
 interface Layout {
@@ -166,6 +178,13 @@ export class SceneLayer implements GlobeClient {
   private spread = 1;
   private readonly spine = new Float32Array(37 * 3);
   private readonly scratchLight = new LightWriter(64);
+  /**
+   * [orbit layer, 2026-11-30] True while the Workbench's orbit layer (./orbit-layer.ts) is drawing:
+   * its eight cards, their trajectories and its tendrils stand in for this layer's icons, trails and
+   * tendril and centre panel, which are then not drawn (the queue's plate still is). False (always,
+   * out of Workbench mode) is this layer as it was.
+   */
+  orbitHandover = false;
 
   constructor(private readonly gl: WebGL2RenderingContext, private readonly globe: Globe) {
     this.program = createProgram(gl, SPRITE_VERTEX, SPRITE_FRAGMENT, ['aPos'], ['uCentre', 'uSize', 'uPad', 'uTex', 'uAlpha', 'uDesat', 'uBoost', 'uRim', 'uRimUv']);
@@ -186,6 +205,9 @@ export class SceneLayer implements GlobeClient {
     }
     return s;
   }
+
+  /** What is pinned to the globe now, most recent first: what the Workbench's ray can find. */
+  items(): readonly HoloItem[] { return this.scene.orbit; }
 
   setScene(scene: HoloScene, now: number): void {
     this.scene = scene;
@@ -333,7 +355,12 @@ export class SceneLayer implements GlobeClient {
     if (this.current) this.place(this.current, now, rot, ratio);
     this.leaving = this.leaving.filter((l) => this.place(l, now, rot, ratio));
 
-    const proj: Projection = { scale: rest, aspect: f.aspect, width: f.width, height: f.height };
+    // The Workbench's camera on its way in: the orbit's light fades, and at nothing none is written.
+    const orbit = f.fade ?? 1;
+    if (orbit <= 0.004) return;
+    // [orbit layer] Handed over: the trails and the tendril are the orbit layer's to draw.
+    if (this.orbitHandover) return;
+    const proj: Projection = { scale: rest, aspect: f.aspect, width: f.width, height: f.height, cam: f.cam };
     for (const item of this.scene.orbit) this.trail(item, f, proj, rot, ratio);
     for (const t of [this.current, ...this.leaving]) {
       if (t && t.pos && t.grow > 0.002) this.tendril(t, f, proj, ratio);
@@ -342,9 +369,9 @@ export class SceneLayer implements GlobeClient {
 
   private trail(item: HoloItem, f: GlobeFrame, proj: Projection, rot: Mat3, ratio: number): void {
     const now = f.now;
-    let fade = 1;
+    let fade = f.fade ?? 1;
     const cur = this.current;
-    if (cur && cur.item.id === item.id && cur.reachAt !== undefined) fade = 1 - clamp01((now - cur.reachAt) / (REACH_MS + TRAVEL_IN_MS * 0.5));
+    if (cur && cur.item.id === item.id && cur.reachAt !== undefined) fade *= 1 - clamp01((now - cur.reachAt) / (REACH_MS + TRAVEL_IN_MS * 0.5));
     for (const l of this.leaving) if (l.item.id === item.id && !l.returned) fade = 0;
     if (fade <= 0.01) return;
     let born = this.born.get(item.id);
@@ -373,7 +400,8 @@ export class SceneLayer implements GlobeClient {
       if (now < t.pullAt) pulse = clamp01((now - t.reachAt) / REACH_MS);
       else pulse = 1 - clamp01((now - t.pullAt) / TRAVEL_IN_MS);
     }
-    pushRibbon(f.light, proj, this.spine, t.grow, { i0: 0.95, i1: 0.7, w0: 2.6, w1: 1.3, pulse, globeR: ratio });
+    const orbit = f.fade ?? 1;
+    pushRibbon(f.light, proj, this.spine, t.grow, { i0: 0.95 * orbit, i1: 0.7 * orbit, w0: 2.6, w1: 1.3, pulse, globeR: ratio });
   }
 
   /** When no globe frame has come lately (a renderer that never called `Globe.use`): place things from the view. */
@@ -450,13 +478,20 @@ export class SceneLayer implements GlobeClient {
       rim: (touched ? Math.max(rimNear, 0.75) : rimNear) * occ * (1 - centred) + 0.35 * centred,
       padPx: pxScale
     };
-    const ndc = project(pos, view.scale, view.aspect);
+    let ndc: readonly [number, number, number];
+    if (view.cam) {
+      // Through the Workbench's camera; nearer than its near plane is not drawn.
+      if (!projectPoint(view.cam, pos[0], pos[1], pos[2], camIcon)) return;
+      ndc = [camIcon[0]!, camIcon[1]!, pos[2]];
+    } else {
+      ndc = project(pos, view.scale, view.aspect);
+    }
     // Snap so the quad's edges sit on device pixels.
     const left = Math.round(((ndc[0] + 1) * view.width) / 2 - size / 2);
     const top = Math.round(((ndc[1] + 1) * view.height) / 2 - size / 2);
     const cx = ((left + size / 2) * 2) / view.width - 1;
     const cy = ((top + size / 2) * 2) / view.height - 1;
-    this.drawSprite(tex, cx, cy, size, size, alpha, view, fx);
+    this.drawSprite(tex, cx, cy, size, size, alpha * (view.fade ?? 1), view, fx);
   }
 
   /** Prepare the centre panel's texture for this frame; skipped when the frame budget is spent. */
@@ -520,6 +555,9 @@ export class SceneLayer implements GlobeClient {
     this.spread = spread;
     const L = this.ensureLayout(view);
     const now = L.now;
+    const orbit = view.fade ?? 1;
+    // Inside the globe (docs/14) the orbit is not drawn: this layer steps aside until it comes back out.
+    if (orbit <= 0.004) return;
     gl.enable(gl.BLEND);
     gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
     gl.useProgram(this.program.program);
@@ -538,10 +576,12 @@ export class SceneLayer implements GlobeClient {
       placed.push({ item: t.item, pos: t.pos, centred: t.centred, touched: t === this.current || t.grow > 0.05 });
     }
     placed.sort((a, b) => a.pos[2] - b.pos[2]);
-    for (const p of placed) this.drawIcon(p.item, p.pos, p.centred, p.touched, view, L.ratio);
+    // [orbit layer] Handed over: the icons are the orbit layer's cards.
+    if (!this.orbitHandover) for (const p of placed) this.drawIcon(p.item, p.pos, p.centred, p.touched, view, L.ratio);
 
     const t = this.current;
-    if (!t) { this.drawPlate(view); return; }
+    // [orbit layer] Handed over: what a file holds is on its card (its excerpt), not on a panel at the centre.
+    if (!t || this.orbitHandover) { this.drawPlate(view); return; }
 
     // The panel, once the icon has arrived.
     const openFor = t.phase === 'held' ? now - t.since : 0;
@@ -554,7 +594,7 @@ export class SceneLayer implements GlobeClient {
         if (this.wireBuffer && this.wireCount) {
           const spin = mul3(L.rot, mul3(rotationY(now * 0.0009), rotationX(0.4)));
           this.globe.useModel({ rot: spin, scale: view.scale * 0.45 * open, aspect: view.aspect, bands: [], rms: 0, gridAlpha: 1, pointSize: 2 });
-          this.globe.drawLines(this.wireBuffer, this.wireCount, 0.9 * open, 1, [0.72, 0.96, 1]);
+          this.globe.drawLines(this.wireBuffer, this.wireCount, 0.9 * open * orbit, 1, [0.72, 0.96, 1]);
           gl.useProgram(this.program.program);
           bindAttrib(gl, this.program.attribs['aPos']!, this.quad, 2);
         }
@@ -565,7 +605,7 @@ export class SceneLayer implements GlobeClient {
           const w = panel.w * integer * open;
           const h = panel.h * integer * open;
           // Sit just above the centre so the icon's landing point is not covered by the title bar.
-          this.drawSprite(panel.texture, 0, 0.02, w, h, 0.85 + 0.15 * open, view);
+          this.drawSprite(panel.texture, 0, 0.02, w, h, (0.85 + 0.15 * open) * orbit, view);
         }
       }
     }
@@ -581,7 +621,7 @@ export class SceneLayer implements GlobeClient {
       const texture = textureFrom(this.gl, canvas, this.plate?.texture ?? null);
       this.plate = { text, texture, w: canvas.width, h: canvas.height };
     }
-    this.drawSprite(this.plate.texture, 0, -view.scale * 0.92 - 0.06, this.plate.w, this.plate.h, 0.55, view);
+    this.drawSprite(this.plate.texture, 0, -view.scale * 0.92 - 0.06, this.plate.w, this.plate.h, 0.55 * (view.fade ?? 1), view);
   }
 
   destroy(): void {

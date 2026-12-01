@@ -96,7 +96,7 @@ the globe canvas is the largest whole-pixel square between the nav and the capti
 a ResizeObserver, its backing store in device pixels so the dither stays 1:1. The chrome takes an
 integer `--holo-scale` from the window's shorter side (1 below 640 px, 2 to 1279, 3 above; CSS px
 are device px here), every size a multiple of `--p`. The nav's buttons are at least 24×24 chrome px;
-below 480 chrome px of width they wrap to two rows of four, below 400 they show icons (the word
+below 480 chrome px of width they wrap to two rows (of four until 2026-11-29; five and four since GEST joined, § Gesture control), below 400 they show icons (the word
 stays as the accessible name, the title as the tooltip); the TRAIN, DESK and ACTIONS panels scroll
 inside the stage; the text box and SEND share one row at every width. Pure helpers and tests:
 `packages/shared/hologram.ts`, `test/hologram-size.test.ts`.
@@ -1069,6 +1069,17 @@ no allocation per frame. The globe reads the reaction frame from `GlobeUniforms.
 out (as renderer.ts does today), from `lastReactionFrame()`, the frame the renderer stepped just
 before `use`. HEARD looks like THINKING: the mood folds the two together.
 
+**The Workbench (phase 1 built 2026-11-30; seen so far only in stills from a window that was never
+shown).** The globe is now a place: **GLOBE** beside the text box, **F11**, or "go inside" fills one
+display with this window and takes a real camera in through the surface, to the inside of the
+sphere, where a drag, the arrows or a hand turn it, the wheel resizes it, and a ray picks out a
+pin; "step out" or **Escape** (the stop first, as always) comes back. At rest outside the orb above
+is drawn exactly as it was, byte for byte. The camera, the engine rules, the fullscreen layout and
+its measured frame budget, the control table, what happens when it cannot, and everything in the
+vision that is NOT built yet are in **docs/14-WORKBENCH.md**. Its one channel,
+`hologram:setWorkbench`, is user-only and lays out this window; `btn-workbench` is one more control
+a sentence can press.
+
 ## Reaching into windows, the board, and a terminal (built 2026-09-27; not yet run against the desktop)
 
 William: "Jarvis, hit play on the video in my firefox browser … intelligently use my mouse to
@@ -1184,6 +1195,172 @@ any plan. A failure forgets it (`forgetPlan`).
 **Wired (2026-09-27)** in services/planner.ts `planAndRun`: `recallPlan(heard)` first (the strip
 shows THINKING · REMEMBERED — SAME AS LAST TIME), else `planDesktop(heard)`; after `runPlan`,
 `rememberPlan(heard, plan)` on success, `forgetPlan(heard)` otherwise (a halt included).
+
+## Gesture control (the GESTURE panel and its indicator; built 2026-11-29, not yet seen on a screen)
+
+Gesture control of the Windows desktop is **docs/13-GESTURE.md**, which is normative: the camera,
+the watch, the machine, the injector, the Safety table. This section is only what this window shows
+of it and what a sentence may ask. Main publishes one `GestureOsStatus` on `gestureOs:state`
+(`packages/shared/gesture-os-status.ts`); this window draws it and decides nothing.
+
+**Not seen.** Every word and every state below is held by tests that open no window
+(`test/gesture-os-words.test.ts`, `test/gesture-panel.test.ts`, `test/intent-gesture.test.ts`,
+`test/hologram-controls.test.ts`, `test/hologram-css.test.ts`). How it looks at 480 px, whether the
+amber reads from across the desk, and the panel against a real camera have been seen by nobody. The
+nearest thing to a look: on 2026-11-29 thirteen states were rendered offscreen to PNG from the real
+components and the real stylesheet, as static markup with no app, no bridge and no camera, at 480
+and 320 px (the row is 60 px, the bar 30, nothing overflows, DICT with its light fits by 2 px). That
+found a system-grey scrollbar in the panel, since drawn from the palette. It is not the live window.
+
+- **The words are one pure file**, `packages/shared/gesture-os-words.ts`: every `GestureOsPhase`,
+  every `IndicatorState` with every `IndicatorReason`, and every check line has a label, one line
+  in plain words and a tone; a state added to the contract fails the typecheck and the test until
+  it has them (`confirmation-open` did exactly that the day this was written). `present / keyboard`
+  reads HANDS SEEN, "over the keyboard, typing never clicks". The machine's `asleep` reads ARMED,
+  "nobody at the desk; a hand offered to the camera takes the pointer": the word "asleep" seen from
+  across a desk would say "safe". Every reason fits two rows of 40 letters, the 320 px window. When
+  the status disagrees with itself, the warning wins: a hand that has the pointer is shown as having
+  it whatever the phase says.
+- **The indicator** (`GestureIndicator.tsx`) is one more fixed row, 60 chrome px, directly under the
+  control bar, on screen exactly while the switch is on. It sits there because the panels cover
+  the stage and a long caption rises over its foot, and this row must be covered by neither. The
+  globe is re-measured when the switch moves (a person's act) and never because a hand came or
+  went. It answers one question, can a hand in the air move the mouse right now, three ways at
+  once: the frame and accent are the warn LED's amber while it can (the colour DESK wears while
+  the computer can be moved), blue while it cannot, the fault LED's red while it will not until a
+  person acts; the lamp is a ring when armed, a core while a hand has the pointer, a full block
+  while a button is held, bars, a cross, a bar or dots otherwise (a shape per meaning, so it does
+  not rest on colour); the word is 22 px. Under it, the reason, two lines. L, R and CTRL light
+  white-hot while the injector reports them held. The GEST button in the bar is amber on the same
+  condition.
+- **Nothing on that row is timed.** No transition, no animation, no loop: a colour changes on the
+  frame the status changes; the aperture trace gains one column per reading main sends and stands
+  still when none arrives; the ring fills in eighths by a measured right-click dwell. Its tones are
+  tokens from the raw ramps and the LEDs (`--gt-*`), not the roles, so a fault mood cannot turn
+  PAUSED amber. No new colour.
+- **The panel** (`GesturePanel.tsx`, GEST in the bar, between DESK and TRAIN): the switch; what main
+  last said; what is missing, a state per fault code (below), and what the status shows that no
+  code covers (the daemon, with `npm run
+  gesture:install`; the camera; the injector; SkynetOS running elevated); ARM, PAUSE, CHECK,
+  and RE-ARM while the emergency stop is latched; the ten check lines, always ten, filling in as
+  measured, each with its figure and a failing one with its instruction; the live figures (camera,
+  frames, model and where it runs, main's decide time, the watch or CAMERA ONLY, the injector,
+  the stop key). A pass that arrives with no figure is drawn as a question and counted as not
+  passed. A number that is not a number prints as `?`. A daemon on its synthetic source is shown
+  as NOT YOUR HANDS.
+- **The switch and RE-ARM take a hand** (docs/13 S5, S3), three ways: neither has an id in
+  `HOLOGRAM_CONTROLS`; neither carries a `data-control` attribute (they carry `data-hands-only`); and
+  both act only on a click the browser vouches for (`isTrusted`: a mouse button, or Enter or Space
+  on the focused control), so the scripted click a spoken "press" makes is refused in words.
+  `gestureOs:setEnabled` and `gestureOs:rearm` are spelled in one renderer file and called from one
+  place each. Every other control is a real button: Tab reaches it, Enter or Space presses it, Esc
+  closes the panel.
+- **By voice** (`gestureIntent` in `packages/shared/intent.ts`): "Jarvis, gesture mode", "hands on"
+  ask to ARM; "pause gestures", "hands off" PAUSE; "gesture check" runs the systems check and he
+  says "All ten pass." or reads the failing line. They become `{ op: 'gesture', request }`, carried
+  out by `carryOutGestureVoice` against the status as it is, so the reply is what happened: with
+  the switch off, "Gesture control is switched off. The switch is in the GESTURE panel.", and main
+  is asked nothing. No sentence moves the switch ("turn on gesture control" is a request to arm;
+  one that names the switch is refused: "The gesture switch is yours to press."), and none
+  re-arms: "I can't re-arm that. Use the RE-ARM button." "Turn off gestures" pauses, and he says
+  the camera is still on.
+- **After the security review (2026-11-29), four things changed on this side.**
+  1. **A sentence does not arm.** "Gesture mode" from a loudspeaker armed a paused system. A
+     sentence now only asks: `gestureOs:resume` called with nothing opens main's ten-second wait
+     (`code: 'show-hand'`, the indicator reads OPEN CLOSE OPEN with a palm in its lamp, OPEN TWICE
+     where the window is narrow, the phase stays PAUSED) and he says the motion to make, in main's
+     own words: "Open your hand, close it, open it again." **Since 2026-11-30 the signal is that
+     motion, not a still palm** (a photograph is a still palm, and so is a hand at rest;
+     `packages/shared/gesture-os-show-hand.ts`): one hand opens, closes and opens again, palm to
+     the screen, and it arms. Every string of the state says the motion and none says to hold a
+     hand up or still (`REASON_WORDS`, `SWITCH_WORDS.showHand`, `GESTURE_SAY.showHand`; the tests
+     hold them to it, and hold `GESTURE_SAY.showHand` to main's `SAY_SHOW_HAND`). With no such
+     motion, main's pushed status says "I didn't see your hand." and the window that asked speaks
+     that line (`handWaitLine`). **Asking is rationed: three asks a minute.** The fourth is refused
+     (`code: 'asked-too-often'`, `ArmResult` `capped`): nothing arms, no wait opens, and he says
+     "I've asked three times this minute. Use the ARM button."; if the code is ever missing, main's
+     own sentence is said instead. Main's status carries no progress through the motion, so the
+     lamp's ring stays empty during the wait. Only the literal `'hand'` arms at once, and only two places pass
+     it: the ARM button for a click the browser vouches for (a scripted click on ARM is passed on
+     as a sentence), and the palette's entry, a key press in the board window.
+  2. **The stop key only latches.** Every word that said pressing it again clears the stop was
+     false and is gone, the spoken refusal included (it named "the key"). Only RE-ARM clears it,
+     and main takes a re-arm only within a second of a hand's own movement of the real mouse: the
+     control says "Move the mouse, then press RE-ARM", and so does a refusal.
+  3. **The belt.** The refusals matched whole utterances, so "press the re-arm button on the
+     Jarvis window" matched none, came out not understood, and reached the desktop planner. Now
+     `gestureBelt` runs before every other rule: a sentence that names re-arming, or the gesture
+     switch (by its word, its label or its setting) with a word for operating it, anywhere in it,
+     is refused as understood and not plannable. "Click the ARM button" is read as a sentence
+     asking to arm. Main's desktop helper refusing SkynetOS's own windows is the real lock.
+  4. **While hands are armed, anything that destroys, discards or grants authority asks first;
+     opening and starting things does not.** A pinch is a real click, and gestures control the
+     program as well as the cursor: opening a node is what a click is for. So a pinch opens,
+     launches and starts exactly as a mouse click does, the app's own confirmation included where
+     its rules call for one (outside the dev roots, an executable, elevated), and a hand cannot
+     press that either. What a stray pinch must not do alone asks in the confirmation window, the
+     one surface a gesture cannot press. The policy is three lists in `src/renderer/ui/armedConfirm.ts`,
+     each held to the code by `test/armed-confirm.test.ts`, **and since 2026-11-30 it is total**:
+     every channel the bridge exposes (`CHANNELS`, which is all the preload builds it from) is on
+     exactly one of `ARMED_ASKS`, `ARMED_DOES_NOT_ASK` and `ARMED_EXEMPT`. A control on neither of
+     the first two used to be simply pressed by a stray pinch with no test failing; now a channel
+     on no list fails the typecheck (`EveryChannelIsDecided` names it) and the test, so a channel
+     cannot be added without someone deciding. **Asks:** session KILL, service STOP,
+     recommendation APPROVE and DISMISS, gesture catalogue DELETE and REPAIR, mailbox SEND and
+     ARCHIVE, remote ALLOW, PAIR and REVOKE, RESTART AND UPDATE, the plan, CLEAR on the Fable
+     restart time (a setting, so Ctrl+Z does not bring it back), and, from 2026-11-30: voice ON
+     (it opens a microphone; OFF is the hard mute and never asks), start with Windows (both ways),
+     sleep-now at PLAN or WORK (an unattended agent starts at once; at VISUAL it is a sleep screen
+     and does not ask; Shift+Z, the palette and the button are one function, `sleepNow`), and the
+     away mode toward PLAN (a stricter mode, and the minutes and model he typed, do not ask).
+     **Does not ask:** opening any node, the explorer, files on the MATRIX, a terminal, a summon,
+     session LAUNCH, service START, a prompt to the Face, prompt-to-node, run-now, Play in this
+     window; every board edit, undo and redo (each is on Ctrl+Z, and a destructive command already
+     asks); a drag-out; the old in-app webcam gestures' switch; every stop (STOP, halt, pause,
+     wake); and what only a sentence reaches. So a spoken "open the stalker" while hands are armed
+     opens it. **Exempt**, each with its kind and reason: pure reads, view-only changes (a window's
+     size, place or layout), the page's own housekeeping, RE-ARM (main takes it only from a hand on
+     the real mouse), the confirmation itself, and channels no control in the board or this window
+     calls (the test fails if one gains a caller). This window may not call the confirmation
+     channel (`HOLOGRAM_ALLOWED`), so its six of the first kind do nothing while armed and say to
+     pause first: TRAIN ACTION, DISCARD and DESK ON, and from 2026-11-30 the three that open a
+     microphone, MIC ON, a voice profile's RECORD, and DICTATE when the press would start it
+     (stopping never waits; the dictation hotkey is a key and is main's). That holds for a spoken
+     "press" of those controls too, as it already did for DESK ON. Every other SkynetOS window is
+     already unpressable by a hand (`agent-surface`).
+- **Beside manual control** (the board's cameras, the 2026-09-12 engine): the noun decides.
+  "manual", "hand", "air", "the controls", "let me drive" are the board's, as before; "gesture",
+  "gestures", "hands on", "hands off" are the desktop's. Two sentences moved on 2026-11-29:
+  "gesture mode" and "hands off" were manual control's. So that no stop has stopped working,
+  acting on "hands off" also switches the board's cameras off, and every sentence that means stop
+  ("manual control off", "disengage", "Jarvis, stop") also pauses gesture control when it is armed.
+- **From the board**: the board window carries a sentence out itself and says the result; armed
+  from there, it opens this window so the indicator is on screen. The command palette has the same
+  three and "Open the GESTURE panel"; none for the switch, none for RE-ARM.
+- **With no board open** main hands the control to this window (`hologram:control`), which carries
+  it out and captions the result. It is not spoken there yet: that needs main (docs/13).
+- **Every fault has its own state** (`FAULT_WORDS`, over `GestureOsFault`; the status has carried
+  the code since later on 2026-11-29). Drawn large at the top of the panel: its name, what is
+  missing, and THE ONE THING TO DO, labelled DO THIS and the one text in the window that can be
+  selected and copied. `not-installed`: "Run: npm run gesture:install". `not-shipped`: "Start
+  SkynetOS from the repo instead: npm run dev". `not-starting`: "Run: npm run gesture:install --
+  --check". `daemon-lost` and `injector-failed`: "Switch gesture control off and on".
+  `camera-missing`: "Plug the camera into a rear USB 3 port". `no-stop-key`: "Another program has
+  the chord: choose another stop key in settings (gesture.os.stopKey)". Main's own sentence follows
+  it, because it has the particulars. The indicator carries the same in 80 letters, and PAUSED with
+  a fault says the fault, not "press ARM". A fault main named is not guessed at as well; with no
+  code (an older main) what is missing is still read from the status's structure, never from a
+  sentence.
+- **The stop key** is printed as Windows registered it (`status.stopKey`, in words: CTRL + ALT +
+  BACKSPACE) and never from a default. Null while the switch is off is simply off. Null while it
+  is on is a refusal and reads as the fault NO STOP KEY whether or not main gave it the code: ARM
+  is dead, and "gesture mode" is answered without asking main. It does not name the chord, because
+  the status cannot (null is all it has); main's sentence does.
+- **The trace's two lines** are the pinch thresholds in force (`status.pinch`): contact a solid
+  line, release a broken one cut on whole pixels, under the readings. A calibration moves them.
+  With no thresholds from main no line is drawn; the defaults are never drawn in their place.
+- **The ring** is `OsProgress.dwell`, read in one place (`dwellOf`): absent, which the machine
+  makes it whenever the hand is not dwelling, is an empty ring.
 
 ## Still open
 

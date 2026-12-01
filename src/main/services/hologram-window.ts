@@ -15,8 +15,9 @@ import {
 import type { HologramControl } from '@shared/hologram-control.js';
 import type { HoloScene } from '@shared/holo-scene.js';
 import { restoreWindowState } from '@shared/window-state.js';
-import { getSettings, setHologramDesk as writeHologramDesk, setHologramEnabled as writeHologramEnabled, setHologramSize as writeHologramSize } from './settings.js';
-import { desktopStatus, haltPlan } from './desktop.js';
+import { insideAfter, nextWorkbenchDisplay, pickWorkbenchDisplay, readWorkbenchRequest, readWorkbenchSettings, restoreBounds, savedWorkbenchSound, workbenchHasHands, workbenchRequestLaysOut, type WorkbenchDisplay, type WorkbenchStatus } from '@shared/workbench-layout.js';
+import { getSettings, setHologramDesk as writeHologramDesk, setHologramEnabled as writeHologramEnabled, setHologramSize as writeHologramSize, setHologramWorkbenchDisplay as writeWorkbenchDisplay, setHologramWorkbenchSound as writeWorkbenchSound } from './settings.js';
+import { desktopMonitors, desktopStatus, haltPlan } from './desktop.js';
 import { stopSpeaking } from './speech.js';
 import { setVoiceEnabled } from './voice.js';
 import { prewarmAllClaude } from './headless-claude.js';
@@ -55,6 +56,14 @@ import { prewarmAllClaude } from './headless-claude.js';
  * it here in `before-input-event`. 320-1600 DIPs a side. ONE writer saves `hologram.size`: the
  * `resize` handler below, 300 ms after the last change, never in DESK. A bare number in the file
  * is the old square and is migrated to `{ w, h }` once, with a 240 bumped to the 480 default.
+ *
+ * The WORKBENCH layout (2026-11-30, docs/14-WORKBENCH.md; `hologram:setWorkbench`): the window fills
+ * ONE display, edge to edge, for the inside of the globe. Which display is `hologram.workbench.display`:
+ * 'window' (the default) is whichever one the window is on, or a monitor number. Nothing assumes
+ * the primary. A layout of its own, per app run like SPLIT: it writes neither `hologram.size` nor
+ * `hologram.desk`, and leaving it puts the window back exactly where it was (or into SPLIT or DESK
+ * if one was on). If its display is unplugged while it is on, the window goes back, the page is
+ * told to come out (`hologram:control`, op `workbench` off) and the status carries the reason.
  */
 
 const MARGIN = 16;
@@ -87,13 +96,35 @@ let desk = false;
  * what they held, and leaving it restores DESK or the saved size.
  */
 let split: { x: number; y: number; width: number; height: number } | null = null;
-/** DESK or SPLIT own the bounds: nothing is saved and the grip does not resize. */
-const laidOut = (): boolean => desk || split !== null;
+/**
+ * WORKBENCH layout (2026-11-30, docs/14): the window fills one display. Per app run and per window:
+ * never written to settings. `id` is Electron's display id (numbers shift when one is unplugged);
+ * `before` is where the window was, to go back to.
+ */
+let workbench: { display: number; id: number; before: { x: number; y: number; width: number; height: number }; onTop: boolean } | null = null;
+/** Why the Workbench is not as asked: a display that is gone, a fallback. Kept until the next time it is entered. */
+let workbenchNote: string | undefined;
+/**
+ * WHERE THE GLOBE IS, apart from where the window is (2026-11-30): the page's last word that its
+ * globe has gone inside in the window AS IT IS (`hologram:setWorkbench { inside }`), because no
+ * display could be filled. View state of the page that said it, so it goes when that page does: the
+ * window closing, the page reloading or its process dying, and the Workbench being left. It lays
+ * nothing out and grants nothing. One thing follows it: who has the hands
+ * (`hologramWorkbenchHasHands`; the rule is packages/shared/workbench-layout.ts `workbenchHasHands`).
+ */
+let insideInWindow = false;
+/** The answer `hologramWorkbenchHasHands` last gave its listeners, so they are told of a CHANGE and of nothing else. */
+let handsWere = false;
+const handsListeners = new Set<(has: boolean) => void>();
+let displaysHooked = false;
+/** DESK, SPLIT or the WORKBENCH own the bounds: nothing is saved and the grip does not resize. */
+const laidOut = (): boolean => desk || split !== null || workbench !== null;
 let sceneOff: (() => void) | null = null;
 /** The last scene pushed, replayed to a window that was still loading when it arrived. */
 let lastScene: HoloScene | null = null;
 /** Told when the window has closed for real (not a minimise, not the app quitting): index.ts decides whether to quit. */
 const closedListeners = new Set<() => void>();
+const minimizedListeners = new Set<() => void>();
 
 function stateFile(): string {
   return join(app.getPath('userData'), 'hologram-window.json');
@@ -235,6 +266,11 @@ function create(): BrowserWindow {
     // would otherwise stay empty until the next change, which may be minutes away.
     if (lastScene && !created.isDestroyed()) created.webContents.send('hologram:scene', lastScene);
   });
+  // The page going (a reload, another document, its process dying) takes what it said of its globe
+  // with it: the page that comes up starts outside, and the hands go back (paused) until it says so.
+  const pageGone = (): void => { if (win === created) setInside(false); };
+  created.webContents.on('did-start-navigation', (details) => { if (details.isMainFrame && !details.isSameDocument) pageGone(); });
+  created.webContents.on('render-process-gone', pageGone);
   created.once('ready-to-show', () => { if (!created.isDestroyed()) created.showInactive(); });
 
   // The OS close (Alt+F4, the taskbar) is minimise, unless the app itself is going. The window's
@@ -265,8 +301,17 @@ function create(): BrowserWindow {
     const b = created.getBounds();
     resizeTo(stepHologramSize({ w: b.width, h: b.height }, step));
   });
+  // Gesture control's indicator lives in this window (docs/13): whoever needs to know that it has
+  // left the screen without closing (the OS close above is a minimise) is told here.
+  created.on('minimize', () => {
+    if (quitting) return;
+    for (const listener of minimizedListeners) {
+      try { listener(); } catch (err) { console.warn('[hologram] a minimized listener threw:', (err as Error).message); }
+    }
+  });
   created.on('closed', () => {
-    if (win === created) win = null;
+    // However it went (not only through `close()` below): its page's word about its globe went with it.
+    if (win === created) { win = null; setInside(false); }
     if (quitting) return;
     for (const listener of closedListeners) {
       try { listener(); } catch (err) { console.warn('[hologram] a closed listener threw:', (err as Error).message); }
@@ -293,6 +338,10 @@ function open(): void {
 }
 
 function close(): void {
+  // The Workbench is a layout of THIS window: it does not outlive it. Nor does where its globe was.
+  workbench = null;
+  insideInWindow = false;
+  handsChanged();
   if (!win || win.isDestroyed()) { win = null; return; }
   const target = win;
   win = null;
@@ -312,7 +361,8 @@ function monitorOneWork(): { x: number; y: number; width: number; height: number
 }
 
 function applyDesk(on: boolean): void {
-  if (!win || win.isDestroyed()) return;
+  // The Workbench has the bounds: DESK is remembered and applied when it is left.
+  if (!win || win.isDestroyed() || workbench) return;
   if (sizeTimer) { clearTimeout(sizeTimer); sizeTimer = null; }
   if (on) {
     const b = deskBounds(monitorOneWork());
@@ -326,6 +376,179 @@ function applyDesk(on: boolean): void {
     win.setBounds(cornerOf(work, size), false);
   }
   neutralize(win);
+}
+
+/* ────────────────────────── WORKBENCH layout (2026-11-30, docs/14-WORKBENCH.md) ────────────────────────── */
+
+/** Every display, numbered as desktop control numbers them (one is the primary, then left to right). */
+function workbenchDisplays(): (WorkbenchDisplay & { id: number })[] {
+  try { return desktopMonitors(); } catch { return []; }
+}
+
+function workbenchStatus(): WorkbenchStatus {
+  const settings = readWorkbenchSettings(getSettings().hologram.workbench);
+  return {
+    on: workbench !== null,
+    display: workbench?.display ?? null,
+    setting: settings.display,
+    fraction: settings.fraction,
+    displays: workbenchDisplays().map((d) => ({ index: d.index, width: d.width, height: d.height, primary: d.primary === true })),
+    ...(workbenchNote ? { note: workbenchNote } : {}),
+    // The sound as it is SAVED (`subtle` at the default level when the file says nothing): the page
+    // knows main remembers its choice by reading it back here.
+    ...savedWorkbenchSound(settings)
+  };
+}
+
+/**
+ * Whether the hands are the Workbench's (docs/14 § Presence): the window fills a display as the
+ * Workbench, OR its page has said the globe is inside in the window as it is. What the hand feed
+ * follows, and what it asks again once a second while it is feeding (index.ts).
+ */
+export function hologramWorkbenchHasHands(): boolean {
+  return workbenchHasHands(workbench !== null, insideInWindow);
+}
+
+/**
+ * index.ts: told each time that answer CHANGES, whoever changed it: a request, the page reloading,
+ * a display that went, the window closing. Not while the app is quitting (as `onHologramClosed`).
+ */
+export function onHologramWorkbenchHands(listener: (has: boolean) => void): () => void {
+  handsListeners.add(listener);
+  return () => handsListeners.delete(listener);
+}
+
+/** Called wherever the layout or the page's `inside` word may have changed: the route is worked out again. */
+function handsChanged(): void {
+  const has = hologramWorkbenchHasHands();
+  if (has === handsWere) return;
+  handsWere = has;
+  if (quitting) return;
+  for (const listener of handsListeners) {
+    try { listener(has); } catch (err) { console.warn('[hologram] a workbench-hands listener threw:', (err as Error).message); }
+  }
+}
+
+function setInside(inside: boolean): void {
+  if (insideInWindow !== inside) {
+    insideInWindow = inside;
+    console.log(`[hologram] the globe is ${inside ? 'inside, in the window as it is' : 'no longer inside in the window'}`);
+  }
+  handsChanged();
+}
+
+/** Fill the chosen display with the window. Throws, in words, when there is no window or no display. */
+function enterWorkbench(): void {
+  if (!win || win.isDestroyed()) throw new Error('THE JARVIS WINDOW IS NOT OPEN');
+  if (sizeTimer) { clearTimeout(sizeTimer); sizeTimer = null; }
+  const before = workbench?.before ?? win.getBounds();
+  const all = workbenchDisplays();
+  const choice = pickWorkbenchDisplay(readWorkbenchSettings(getSettings().hologram.workbench).display, all, win.getBounds());
+  const target = choice.display ? all.find((d) => d.index === choice.display?.index) : undefined;
+  if (!target) throw new Error(choice.note ?? 'NO DISPLAY IS CONNECTED');
+  workbenchNote = choice.note;
+  workbench = { display: target.index, id: target.id, before, onTop: workbench?.onTop ?? win.isAlwaysOnTop() };
+  // A window that fills a display must not also float above every other: a confirmation, the board
+  // or a terminal JARVIS opens has to be able to come in front of it. Put back when it leaves.
+  win.setAlwaysOnTop(false);
+  const bounds = { x: target.x, y: target.y, width: target.width, height: target.height };
+  constrain(win, bounds);
+  win.setBounds(bounds, false);
+  neutralize(win);
+  // The keyboard path (arrows, Enter, Escape) needs the keys: a window that fills a display takes the focus.
+  if (win.isMinimized()) win.restore();
+  win.show();
+  win.focus();
+  hookDisplays();
+  console.log(`[hologram] workbench on display ${target.index} (${target.width}x${target.height} at ${target.x},${target.y})${choice.note ? ` — ${choice.note}` : ''}`);
+  handsChanged();
+}
+
+/** Put the window back where it was: SPLIT or DESK if one is on, else its own bounds if they are still on a display. */
+function leaveWorkbench(note?: string): void {
+  const was = workbench;
+  workbench = null;
+  if (note) workbenchNote = note;
+  // A window that WAS the Workbench and has left it (asked to, or its display went) is outside:
+  // the hands go back with it. (One that never filled a display keeps its page's word: `setHologramWorkbench`.)
+  if (was) insideInWindow = false;
+  handsChanged();
+  if (!was || !win || win.isDestroyed()) return;
+  win.setAlwaysOnTop(was.onTop);
+  if (split) { applySplit(split); return; }
+  if (desk) { applyDesk(true); return; }
+  const bounds = restoreBounds(was.before, workbenchDisplays(), screen.getPrimaryDisplay().workArea, MARGIN);
+  constrain(win, null);
+  win.setBounds(bounds, false);
+  neutralize(win);
+}
+
+/**
+ * A display went, or changed. If it was the Workbench's, the window goes back and the page is told
+ * to come out, with the reason in the status; if it only changed size, the window follows it.
+ */
+function hookDisplays(): void {
+  if (displaysHooked) return;
+  displaysHooked = true;
+  const check = (): void => {
+    const held = workbench;
+    if (!held || !win || win.isDestroyed()) return;
+    const mine = workbenchDisplays().find((d) => d.id === held.id);
+    if (!mine) {
+      leaveWorkbench(`DISPLAY ${held.display} WAS DISCONNECTED — THE WORKBENCH CLOSED, BACK IN THE WINDOW`);
+      console.log(`[hologram] workbench display ${held.display} went away: back in the window`);
+      sendToHologram('hologram:control', { op: 'workbench', on: false } satisfies HologramControl);
+      return;
+    }
+    const b = win.getBounds();
+    if (b.x !== mine.x || b.y !== mine.y || b.width !== mine.width || b.height !== mine.height) {
+      held.display = mine.index;
+      const bounds = { x: mine.x, y: mine.y, width: mine.width, height: mine.height };
+      constrain(win, bounds);
+      win.setBounds(bounds, false);
+      neutralize(win);
+    }
+  };
+  screen.on('display-removed', check);
+  screen.on('display-metrics-changed', check);
+}
+
+/**
+ * `hologram:setWorkbench` (user-only; the window itself may call it): fill one display, or go back.
+ * `display` chooses which and is saved as `hologram.workbench.display`; `on` alone writes nothing.
+ * Asked again while on, it re-lays the window out (the D key moves it to the next display).
+ *
+ * Two things ride on it that lay NOTHING out (2026-11-30). `sound` and `soundLevel` are remembered
+ * (`hologram.workbench.sound`, `.soundLevel`) and read back in the status. `inside` is the page's
+ * word that its globe is inside in the window as it is: kept here, and the hands follow it
+ * (`hologramWorkbenchHasHands`). A request that carries only these neither moves the window nor
+ * enters or leaves the layout. Anything it cannot read is refused whole, in words, before a thing is written.
+ */
+export function setHologramWorkbench(req: unknown): HologramStatus {
+  const want = readWorkbenchRequest(req);
+  if (!want) throw new Error('hologram:setWorkbench NEEDS { on }, { display: "window" | "next" | 1..16 }, { sound: "off" | "subtle" | "full" }, { soundLevel: 0..1 } OR { inside }');
+  if (want.display !== undefined) {
+    const all = workbenchDisplays();
+    const current = workbench?.display ?? (win && !win.isDestroyed() ? pickWorkbenchDisplay('window', all, win.getBounds()).display?.index ?? null : null);
+    const display = want.display === 'next' ? nextWorkbenchDisplay(current, all) ?? 'window' : want.display;
+    if (typeof display === 'number' && !all.some((d) => d.index === display)) throw new Error(`DISPLAY ${display} IS NOT CONNECTED — THERE ${all.length === 1 ? 'IS' : 'ARE'} ${all.length}`);
+    const written = smoke ? { ok: true } : writeWorkbenchDisplay(display);
+    if (!written.ok) console.warn('[hologram] could not remember the Workbench display:', (written as { error?: string }).error);
+  }
+  if (want.sound !== undefined || want.soundLevel !== undefined) {
+    // Remembered, and nothing else. Not saved (a smoke capture, a disk that refused): the status below still says what IS saved.
+    const written = smoke ? { ok: true } : writeWorkbenchSound({ ...(want.sound !== undefined ? { sound: want.sound } : {}), ...(want.soundLevel !== undefined ? { soundLevel: want.soundLevel } : {}) });
+    if (!written.ok) console.warn('[hologram] could not remember the Workbench sound:', (written as { error?: string }).error);
+  }
+  // The window is laid out only when the layout was asked for: a sound or an `inside` alone moves nothing.
+  if (workbenchRequestLaysOut(want)) {
+    const on = want.on ?? workbench !== null;
+    if (on) enterWorkbench();
+    else leaveWorkbench();
+  }
+  // Where the page says its globe is. Only a window that is there can have said it.
+  setInside(win !== null && !win.isDestroyed() && insideAfter(insideInWindow, want));
+  return hologramStatus();
 }
 
 /* ────────────────────────── the public surface ────────────────────────── */
@@ -373,7 +596,8 @@ export function hologramStatus(): HologramStatus {
     alwaysOnTop: live ? win!.isAlwaysOnTop() : s.alwaysOnTop !== false,
     desk,
     size: b ? { w: b.width, h: b.height } : readHologramSize(s.size).size,
-    scaleFactor: b ? screen.getDisplayMatching(b).scaleFactor || 1 : 1
+    scaleFactor: b ? screen.getDisplayMatching(b).scaleFactor || 1 : 1,
+    workbench: workbenchStatus()
   };
 }
 
@@ -430,6 +654,16 @@ export function onHologramClosed(listener: () => void): () => void {
   return () => closedListeners.delete(listener);
 }
 
+/**
+ * Called each time the window is minimised: by its own button, by the OS close (which is a
+ * minimise here), by "minimise" said aloud. Added 2026-11-29 for gesture control, whose indicator
+ * is in this window and must be on screen while hands can move the mouse (docs/13).
+ */
+export function onHologramMinimized(listener: () => void): () => void {
+  minimizedListeners.add(listener);
+  return () => minimizedListeners.delete(listener);
+}
+
 export function minimizeHologram(): { ok: boolean } {
   if (!win || win.isDestroyed()) return { ok: false };
   win.minimize();
@@ -481,6 +715,7 @@ export function setHologramDesk(on: boolean): HologramStatus {
  * It only sizes the window; the `resize` handler saves it. Refused in DESK, which owns the bounds.
  */
 export function setHologramSize(size: unknown): HologramStatus {
+  if (workbench) throw new Error('THE WINDOW IS THE WORKBENCH — LEAVE THE GLOBE TO RESIZE IT');
   if (desk) throw new Error('THE WINDOW IS IN DESK LAYOUT — SWITCH DESK OFF TO RESIZE IT');
   if (split) throw new Error('THE WINDOW IS BESIDE A TERMINAL — SAY "LEAVE SPLIT SCREEN" TO RESIZE IT');
   resizeTo(clampHologramSize(size));
@@ -513,7 +748,7 @@ export function closeHologramWindow(): void {
 /* ────────────────────────── SPLIT layout (2026-09-27, window-split.ts) ────────────────────────── */
 
 function applySplit(bounds: { x: number; y: number; width: number; height: number }): void {
-  if (!win || win.isDestroyed()) return;
+  if (!win || win.isDestroyed() || workbench) return;
   if (sizeTimer) { clearTimeout(sizeTimer); sizeTimer = null; }
   constrain(win, bounds);
   win.setBounds(bounds, false);

@@ -1,3 +1,4 @@
+import { confirmIfArmed } from './armedConfirm.js';
 import { failureLine } from '@shared/ui-copy.js';
 import { useCallback, useEffect, useState } from 'react';
 import { formatCountdown, parseResetText, type FableStatus } from '@shared/model-availability.js';
@@ -84,6 +85,9 @@ export function FableCores(): React.JSX.Element | null {
   if (!status) return null;
 
   const save = async (iso: string | null): Promise<void> => {
+    // CLEAR forgets the restart time he typed. It is a setting, not on the command bus, so Ctrl+Z does
+    // not bring it back: while hands are armed it asks first (armedConfirm.ts). Setting one is typed, and is not held up.
+    if (iso === null && !(await confirmIfArmed('Forget the restart time?', 'The time you typed for when Fable comes back is deleted. Ctrl+Z does not restore it.'))) return;
     const result = await window.skynet['models:setFableReset'](iso);
     if (!result.ok) { setNote(failureLine(result.error, 'COULD NOT SAVE THE RESET TIME', 'type it as HH:MM and press enter again')); return; }
     setEditing(false);

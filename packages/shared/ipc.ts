@@ -49,6 +49,9 @@ import type { AwayLogEvent, AwayStatus } from './away.js';
 import type { AwayMode } from './presence.js';
 import type { AvatarMood, AvatarPayload } from './avatar.js';
 import type { HologramSize, HologramStatus } from './hologram.js';
+import type { WorkbenchRequest } from './workbench-layout.js';
+import type { WorkbenchHandSample } from './workbench-hands.js';
+import type { WorldSnapshot } from './workbench-slots.js';
 import type { ProfileRecordRequest, ProfileRecordResult, SpeechBackend, SpeechRequest, SpeechState, SpeechStatus, VoiceProfile, VoiceProfileSummary } from './speech.js';
 import type { AppEntry, DesktopPlan, DesktopResult, DesktopState, DesktopStatus, DesktopWindow } from './desktop.js';
 import type { DictateTargetRequest, DictateTargetResult, HologramSplitRequest, HologramSplitResult } from './desktop.js';
@@ -60,6 +63,8 @@ import type { AudioLevels } from './speech-levels.js';
 import type { HoloScene } from './holo-scene.js';
 import type { HologramControl } from './hologram-control.js';
 import type { UiScaleSetting } from './ui-scale.js';
+// docs/13: gesture control of the desktop. One status, six requests, all user-only.
+import type { GestureOsReply, GestureOsStatus } from './gesture-os-status.js';
 
 /** What a board file's load attempt produced. A failure is data, not an exception. */
 export type BoardLoad =
@@ -763,6 +768,14 @@ export interface SkynetApi {
    * the window only; main's `resize` handler is what saves `hologram.size`. Refused in DESK. User-only.
    */
   'hologram:setSize': (size: HologramSize) => HologramStatus;
+  /**
+   * The Workbench layout (2026-11-30, docs/14): the JARVIS window fills one display (`on`), or goes
+   * back where it was. `display` chooses which and is remembered as `hologram.workbench.display`
+   * ('window', a monitor number, or 'next' for the D key). It lays out this window and writes that
+   * one view preference; it grants nothing and opens nothing. USER ONLY, in neither AGENT_METHODS
+   * nor REMOTE_METHODS; the window itself may call it (HOLOGRAM_ALLOWED).
+   */
+  'hologram:setWorkbench': (req: WorkbenchRequest) => HologramStatus;
   /** Microphone levels while LISTENING, thirty a second, for the globe. CAPTURE WINDOW ONLY. */
   'voice:levels': (levels: AudioLevels) => { ok: boolean };
   /**
@@ -883,6 +896,39 @@ export interface SkynetApi {
    * SPLIT layout, which writes nothing to settings), or back. Needs desktop.enabled. User-only.
    */
   'hologram:split': (req: HologramSplitRequest) => HologramSplitResult;
+
+  /*
+   * ── Gesture control of the desktop (docs/13-GESTURE.md, packages/shared/gesture-os-status.ts) ──
+   *
+   * ALL USER-ONLY: in neither AGENT_METHODS nor REMOTE_METHODS, and held there by
+   * test/gesture-os-contract.test.ts. An agent cannot switch hands on and a phone cannot (S5).
+   * The board and the JARVIS window may call them (HOLOGRAM_ALLOWED), exactly as the DESKTOP switch.
+   * The names are spelled once, in GESTURE_OS_CHANNELS; the service is src/main/services/gesture-os.ts.
+   */
+  /** The whole state in one read. The same shape is pushed as the `gestureOs:state` event. */
+  'gestureOs:status': () => GestureOsStatus;
+  /**
+   * The one switch (`gesture.os.enabled`, default OFF). On: start the daemon and the injector, run
+   * the systems check, and stop at `paused`. ALWAYS paused: switching on never arms (S2). Off:
+   * release everything first, then stop both.
+   */
+  'gestureOs:setEnabled': (on: boolean) => GestureOsReply;
+  /**
+   * Arm, from `paused` only, and only when nothing is halting. Refused with a sentence otherwise.
+   * `'hand'`: a person pressed ARM or chose it in the palette, and it arms at once. Anything else,
+   * nothing included, is a SENTENCE: nothing arms yet, the reply carries `code: 'show-hand'`, and
+   * gestures arm only when one hand is held up to the screen within ten seconds (docs/13 § Voice).
+   */
+  'gestureOs:resume': (by?: 'hand') => GestureOsReply;
+  /** Release everything and stop driving. Always allowed. */
+  'gestureOs:pause': () => GestureOsReply;
+  /**
+   * Clear a latched emergency stop (S3). Leaves it `paused`, never armed. Sent only from a real key
+   * press or a real click on the control: never from a sentence, never from a gesture.
+   */
+  'gestureOs:rearm': () => GestureOsReply;
+  /** Run the ten-line systems check again and answer with it. Drives nothing. */
+  'gestureOs:check': () => GestureOsReply;
 }
 
 export type Channel = keyof SkynetApi;
@@ -1013,6 +1059,7 @@ export const CHANNELS = [
   'hologram:shutdown',
   'hologram:setDesk',
   'hologram:setSize',
+  'hologram:setWorkbench',
   'hologram:setSessionFilter',
   'confirm:answer',
   'converse:ask',
@@ -1050,7 +1097,14 @@ export const CHANNELS = [
   'dictate:status',
   // 2026-09-27: a dictation target window, and the split beside a terminal (user-only).
   'dictate:setTarget',
-  'hologram:split'
+  'hologram:split',
+  // docs/13: gesture control of the desktop. User-only, every one (test/gesture-os-contract.test.ts).
+  'gestureOs:status',
+  'gestureOs:setEnabled',
+  'gestureOs:resume',
+  'gestureOs:pause',
+  'gestureOs:rearm',
+  'gestureOs:check'
 ] as const satisfies readonly Channel[];
 
 /**
@@ -1334,6 +1388,8 @@ export const HOLOGRAM_ALLOWED = [
   'hologram:setDesk',
   // 2026-09-27: the size grip. Sizes this window and nothing else.
   'hologram:setSize',
+  // 2026-11-30: the Workbench layout (docs/14). Fills a display with this window, or puts it back.
+  'hologram:setWorkbench',
   // 2026-09-27: the session picker under the caption.
   'hologram:setSessionFilter',
   'converse:ask',
@@ -1376,7 +1432,14 @@ export const HOLOGRAM_ALLOWED = [
   'dictate:status',
   // 2026-09-27: "transcribe into JARVIS-TQR", "send it", "split screen with JARVIS-TQR".
   'dictate:setTarget',
-  'hologram:split'
+  'hologram:split',
+  // docs/13: the GESTURE panel. The switch, pause, resume, re-arm and the systems check, as DESKTOP is.
+  'gestureOs:status',
+  'gestureOs:setEnabled',
+  'gestureOs:resume',
+  'gestureOs:pause',
+  'gestureOs:rearm',
+  'gestureOs:check'
 ] as const satisfies readonly Channel[];
 
 const HOLOGRAM_ALLOWED_SET: ReadonlySet<string> = new Set(HOLOGRAM_ALLOWED);
@@ -1410,6 +1473,30 @@ const WINDOW_METHOD_SET: ReadonlySet<string> = new Set(WINDOW_METHODS);
 
 export function isWindowMethod(value: string): boolean {
   return WINDOW_METHOD_SET.has(value);
+}
+
+/**
+ * Gesture control of the desktop (docs/13 § Safety, S5; packages/shared/gesture-os-status.ts).
+ *
+ * A denial as well as a grant, like WINDOW_METHODS: only the BOARD window and the JARVIS window may
+ * call these, and `registerIpc` checks the sender, so the face, chat, vision, voice and
+ * confirmation windows cannot switch hands on although they carry the same bridge. Neither list an
+ * agent or a phone is served from names one (test/gesture-os-contract.test.ts). The pushed
+ * `gestureOs:state` is an event, below.
+ */
+export const GESTURE_OS_METHODS = [
+  'gestureOs:status',
+  'gestureOs:setEnabled',
+  'gestureOs:resume',
+  'gestureOs:pause',
+  'gestureOs:rearm',
+  'gestureOs:check'
+] as const satisfies readonly Channel[];
+
+const GESTURE_OS_METHOD_SET: ReadonlySet<string> = new Set(GESTURE_OS_METHODS);
+
+export function isGestureOsMethod(value: string): boolean {
+  return GESTURE_OS_METHOD_SET.has(value);
 }
 
 /**
@@ -1495,11 +1582,32 @@ export interface SkynetEvents {
   'desktop:recordState': RecordStatus;
   /** The board window was maximised, restored or resized; coalesced to one push per 100 ms. Board only. */
   'window:changed': WindowSnapshot;
+  /**
+   * Gesture control of the desktop changed (docs/13): phase, indicator, the live trace, the check.
+   * At most ten a second, plus at once on any phase or indicator change. Board and hologram only.
+   */
+  'gestureOs:state': GestureOsStatus;
+  /**
+   * Live hands for the Workbench (docs/14 § Presence; packages/shared/workbench-hands.ts): one sample
+   * per camera frame, sent to the JARVIS window ALONE, and only while that window has the Workbench
+   * layout (src/main/services/workbench-hands.ts). An event, not a channel: no window, agent or phone
+   * can ask for it, and it carries numbers about a hand, never a picture. Hologram only.
+   */
+  'workbench:hands': WorkbenchHandSample;
+  /**
+   * The Workbench's map (docs/14 § The world; packages/shared/workbench-slots.ts): which file is in
+   * which slot, and what the disk last said of each (a folder; gone). The whole map every time, as
+   * the store gives it (`worldSnapshot()` in src/main/services/globe-atlas-store.ts), sent to the
+   * JARVIS window ALONE while that window has the Workbench layout: on entering, when a slot changes
+   * hands, and when a look at the disk changed an answer (src/main/services/workbench-world.ts).
+   * An event, not a channel: no window, agent or phone can ask for it. Hologram only.
+   */
+  'workbench:world': WorldSnapshot;
 }
 
 export type EventName = keyof SkynetEvents;
 
-export const EVENTS = ['sessions:changed', 'services:changed', 'files:changed', 'mail:dispatched', 'monitor:open', 'schedule:calendar', 'away:state', 'away:log', 'avatar:changed', 'avatar:mood', 'avatar:nodeMood', 'gesture:event', 'gesture:state', 'voice:state', 'voice:wake', 'voice:heard', 'voice:listen', 'voice:record', 'speech:state', 'desktop:state', 'update:state', 'speech:levels', 'voice:levels', 'hologram:scene', 'hologram:control', 'dictate:state', 'desktop:recordState', 'window:changed', 'turn:state'] as const satisfies readonly EventName[];
+export const EVENTS = ['sessions:changed', 'services:changed', 'files:changed', 'mail:dispatched', 'monitor:open', 'schedule:calendar', 'away:state', 'away:log', 'avatar:changed', 'avatar:mood', 'avatar:nodeMood', 'gesture:event', 'gesture:state', 'voice:state', 'voice:wake', 'voice:heard', 'voice:listen', 'voice:record', 'speech:state', 'desktop:state', 'update:state', 'speech:levels', 'voice:levels', 'hologram:scene', 'hologram:control', 'dictate:state', 'desktop:recordState', 'window:changed', 'turn:state', 'gestureOs:state', 'workbench:hands', 'workbench:world'] as const satisfies readonly EventName[];
 
 /** The shape contextBridge exposes on window.skynet. */
 export type SkynetBridge = {

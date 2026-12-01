@@ -1,3 +1,38 @@
+## Session (2026-11-29 evening to 2026-11-30 night, William present): Wave 2. The two machines' work is merged; the gesture engine and the Workbench are built, measured and COMMITTED on `wave2/gesture-engine`; nothing has been armed and nothing has been seen in the live app
+
+**Read first:** `docs/13-GESTURE.md` (contract, safety table, § What has been measured, § What his real hand showed), `docs/14-WORKBENCH.md`, `docs/14-WORKBENCH-IDEAS.md` § William's answers, the `2026-11-29` and `2026-11-30` entries at the end of `docs/DECISIONS.md`.
+
+**Git.** `main` on GitHub is `074cf8a`: the PC's voice work and the laptop's console, merged (the laptop had force-pushed over the PC's commit on 2026-11-29; nothing was lost). The laptop needs only `git pull`. **Never `--force` on this repo.** William gave standing permission to commit, merge and push as needed (not force, not history rewriting). Wave 2 is on `wave2/gesture-engine`. `C:\dev\SkynetOS-merge` is a leftover worktree of `main` with a `node_modules` junction: remove the junction before deleting it.
+
+**Verified at the commit:** `npm run verify` exit 0, 209 files, 4,300 tests (baseline 173 / 2,785); Python daemon 548 passed, 2 skipped (they open the camera); watch protocol 42 and PC-side 127.
+
+**DO NOT ARM THE DESKTOP MACHINE YET.** The first live hands belong INSIDE THE WORKBENCH, which cannot click the desktop. In order:
+1. **Recording C**, new vocabulary, on the fixed daemon: `Z:\SkynetOS\gesture\venv\Scripts\python.exe tools\gesture-live.py 150 mediapipe --record --record-lift` from the repo root, then replay with `npx vite-node --config vitest.config.ts tools/gesture-replay.ts <file>` and `gesture-daemon\tools\relift.py <file>.lift.jsonl`. It needs: open hand between everything; two-finger taps to the thumb (quick, held, double, held-and-moved) with ring and little finger both relaxed and folded; fists held one second, fast and slow, and straight after a tap; the two-finger point aimed at the screen, still and moving; thirty seconds idle. Every threshold in `packages/shared/hand-vocab.ts` is an opening value until then, and so are the daemon's two depth gates (39 % of real joint readings refused for sitting more than 30 mm from the model).
+2. **First live session, Workbench only:** `npm run dev` from an ORDINARY (not administrator) terminal; JARVIS window; GEST; switch on; do NOT arm; GLOBE; offer an open palm. Nobody has started the app on this branch: the GEST panel, the Workbench's fullscreen logic, the hotkey, the tray item and the quit path have never run.
+3. Sound previews: `private\workbench-sound\index.html` (AS PLAYED column, `a-visit` first). Unheard by anyone.
+4. Only after that, the desktop: ARM.
+
+**What his hardware and hand have shown (all in docs/13):** watch SM-L310 at 100 Hz, 0 loss, app 0.2.0 installed, right wrist, buttons toward the body, long buzz felt; Gemini 335 on USB 3.2, firmware 1.4.60 (1.8.10 recommended; his to update, OrbbecViewer zip at `Z:\SkynetOS\orbbec\viewer-2.10.6\`), 60 fps, camera delay about 15 ms; his real hand 100 % detected at 42 to 63 cm, fingertips steady to 1.5 to 3 mm; the injector's every no-hand test from an ordinary terminal, including that the UIPI hazard is REAL here and the owed-up fix releases it. First recordings: the first engine pressed nothing from ten deliberate pinches (confidence, sanitiser, a latched pause: all fixed) and nothing in five minutes of desk life (correct).
+
+**Built today:** the second vocabulary (two fingers to the thumb = left; held fist = right; two fingers pointing = grab in the Workbench; `packages/shared/hand-vocab.ts`); the daemon's confidence and size fixes and a numbers-only lift-input recorder; the Workbench's world (4,096 slots, borders, 24 glyphs), orbit (eight holographic cards, trajectories, director), presence (`workbench:hands`, motion engine) and sound; consolidation (ray resolved once, `workbench:world`, everything on at 1.2 / 1.4 / 2.1 ms). Stills: `private\workbench-stills\{world,orbits,presence,combined}`.
+
+**Next wave, approved by William and not started:** since you left; the lens; age in the fill; bring, the thread and stations; latch on the wake word; session orbs and hallmarks; the waiting mark (needs the Claude Code hook endpoint; shows, never answers); the ring with eight fixed directions; his own edits and board nodes on the map; wrist ticks inside the Workbench. Then: desk calibration (docs/13 phase 4: S10 "typing never clicks" is not kept without it; his elbow rests at his lap or hip, so the box is low and close), the watch's gyro-to-camera delay on real data, SkynetOS starting and stopping the watch stream, the model choice (`mediapipe` default; `litert` on the GPU has still never been checked on a real hand), packaging `gesture-daemon/` (docs/09).
+
+**Landmines:**
+- The Claude Code session that did this ran ELEVATED. Never start SkynetOS or run the click probes from one.
+- The session's network policy refuses the npm registry, Gradle's and Maven's hosts and Orbbec's firmware host. The watch's Gradle project is written and unverified; the APK was built directly (`tools/watch/build-direct.mjs`).
+- Nothing about his hands is committed: raw excerpts are in ignored folders and their tests skip elsewhere.
+- Closing the console quits the app even with JARVIS listening (from the merge). "Desk on" by voice flips `desktop.enabled`. "Open windows terminal" is refused as an unknown agent when a roster exists. His calls.
+- The avatar ("face") window has the full preload bridge with no allowlist (older than this work). `hologram:setWorkbench` is accepted from the board window too.
+- Known small gaps: about 10 KB a frame still allocated in the Workbench; a globe inside in the ordinary window gets hands but no map; the OPEN CLOSE OPEN ring does not fill; a right click withheld over a terminal shows no reason; terminals inside VS Code cannot be told; the hook does not see a hand's click on a higher-integrity window.
+- `test/watch-plan.test.ts` (a file watcher's timing test) fails under load and passes alone.
+- Wireless debugging was left on on the watch.
+- `handoff.md` is prepended to and is past 2,300 lines; CLAUDE.md says overwrite. Ask him.
+
+**Voice engine (he asked for a check-in; nothing changed):** `speech.enabled` and `voice.enabled` are false in this machine's settings. Proposed as its own wave on his word: the 600 ms end-of-speech without VoiceStudio; the voice model warm from voice-on; the speculative acknowledgement; the IndexTTS 2.5 blind listen.
+
+**His open questions:** zoom start (palms or pinch); a scoped recording for the model bake-off; Workbench display, sharpness, idle spin, wrist lean, whether UNSURE blocks select, fist dwell; voice wave alongside or after; allow the Gradle hosts or run that build himself; whether minimising the JARVIS window should pause armed hands (it does); delete the redundant `laptop/console` branch on GitHub.
+
 ## Session (2026-11-12, small hours): the window seen by the smoke run; teach by voice built
 
 - **Seen at last, by a capture.** `npm run smoke:shots` now photographs the JARVIS window in all nine turn states at the saved size and at 640x1080 (`src/main/smoke-hologram.ts`; `openHologramForSmoke` in hologram-window.ts writes nothing). Shots from this run: `%TEMP%\claude\...\scratchpad\smoke-holo\holo-*.png` (session scratchpad; rerun to regenerate). Orb, strip, caption (22 px at 480), control bar and the per-state colours all render as designed. Two bugs found and fixed: fault tint left the canvas as a visible rectangle (`.mood-fault --c-bg`), and `ui/boardVoice.ts` warmed the board index on the hologram page (`board:load` refused in main's log).

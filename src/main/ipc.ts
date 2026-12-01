@@ -1,5 +1,5 @@
 import { app, ipcMain, screen } from 'electron';
-import { CHANNELS, isAgentMethod, isConfirmMethod, isHologramAllowed, isRemoteMethod, isVisionMethod, isVisionShared, isVoiceMethod, isWindowMethod, type Channel, type SkynetApi } from '@shared/ipc.js';
+import { CHANNELS, isAgentMethod, isConfirmMethod, isGestureOsMethod, isHologramAllowed, isRemoteMethod, isVisionMethod, isVisionShared, isVoiceMethod, isWindowMethod, type Channel, type SkynetApi } from '@shared/ipc.js';
 import { prepareRemoteCall } from '@shared/remote.js';
 import type { BoardNode } from '@shared/types.js';
 import { asWilliam, type Actor, type CommandRequest } from '@shared/commands.js';
@@ -72,7 +72,7 @@ import {
 import { isVoiceSender, setVoiceEnabled, voiceCaptured, voiceLevels, voiceMic, voiceStatus } from './services/voice.js';
 import { reportTurn, sentence as turnSentence, stopTurn, turnState } from './services/turn.js';
 import { setBoardContext } from './services/board-context.js';
-import { closeHologram, hologramStatus, isHologramSender, minimizeHologram, openHologram, setHologramDesk, setHologramEnabled, setHologramSize, shutdownHologram } from './services/hologram-window.js';
+import { closeHologram, hologramStatus, hologramWorkbenchHasHands, isHologramSender, minimizeHologram, openHologram, setHologramDesk, setHologramEnabled, setHologramSize, setHologramWorkbench, shutdownHologram } from './services/hologram-window.js';
 import { answerConfirm, confirmThemed, isConfirmSender } from './services/confirm-window.js';
 // fork G, 2026-09-26: spoken controls for the JARVIS window, saved actions by name, dictation.
 import { runNamedAction, sendHologramControl } from './services/hologram-control.js';
@@ -103,6 +103,11 @@ import { claimAwaySubsession, markActivity } from './services/activity.js';
 import { enterAway, getAwayStatus, refreshAwayStatus, wake } from './services/presence.js';
 import { setAwaySettings, setUiScale } from './services/settings.js';
 import { minimizeWindow, toggleMaximize, windowState } from './services/window-controls.js';
+// docs/13: gesture control of the desktop. User-only; the board and the JARVIS window.
+import { checkGestureOs, gestureOsStatus, pauseGestureOs, rearmGestureOs, resumeGestureOs, setGestureOsEnabled } from './services/gesture-os.js';
+// docs/14 § Presence: live hands for the Workbench follow the JARVIS window's Workbench layout. No channel of their own.
+import { workbenchHandsFollow } from './services/workbench-hands.js';
+import { workbenchWorldFollow } from './services/workbench-world.js';
 
 /**
  * Handlers, one per allowlisted channel. The type says every channel in CHANNELS must have one
@@ -683,6 +688,17 @@ const handlers: Handlers = {
   'hologram:shutdown': () => shutdownHologram(),
   'hologram:setDesk': (on) => setHologramDesk(on === true),
   'hologram:setSize': (size) => setHologramSize(size),
+  // 2026-11-30, the Workbench (docs/14): user-only; lays this window out on one display, or back.
+  // docs/14 § Presence: the hands follow the GLOBE: the layout on, or the page's word that it is inside in the
+  // window as it is (`inside`; no display could be filled). Then the desktop machine lets go and is kept paused,
+  // and the window is sent `workbench:hands`. Out: the route goes back, and the machine stays paused.
+  // The map follows the layout (`workbench:world`, services/workbench-world.ts): hands first.
+  'hologram:setWorkbench': (req) => {
+    const status = setHologramWorkbench(req);
+    workbenchHandsFollow(hologramWorkbenchHasHands());
+    workbenchWorldFollow(status.workbench?.on === true);
+    return status;
+  },
   // 2026-09-27: the session picker; the feed refuses an id it has not seen.
   'hologram:setSessionFilter': (id) => setSessionFilter(id),
   // Gated in registerIpc: only the confirm window that owns `id` reaches this handler.
@@ -725,7 +741,19 @@ const handlers: Handlers = {
   'hologram:split': (req) => hologramSplit(req),
   'voice:captured': (capture) => voiceCaptured(capture),
   'voice:levels': (levels) => voiceLevels(levels),
-  'voice:mic': (state) => voiceMic(state)
+  'voice:mic': (state) => voiceMic(state),
+
+  /*
+   * docs/13, gesture control of the desktop. USER-ONLY, every one: in neither AGENT_METHODS nor
+   * REMOTE_METHODS (test/gesture-os-contract.test.ts), so `callAsAgent` and `callAsRemote` refuse
+   * them before they reach here. `on === true` and nothing else switches it on (S5).
+   */
+  'gestureOs:status': () => gestureOsStatus(),
+  'gestureOs:setEnabled': (on) => setGestureOsEnabled(on === true),
+  'gestureOs:resume': (by) => resumeGestureOs(by),
+  'gestureOs:pause': () => pauseGestureOs(),
+  'gestureOs:rearm': () => rearmGestureOs(),
+  'gestureOs:check': () => checkGestureOs()
 };
 
 /**
@@ -871,6 +899,16 @@ export function registerIpc(): void {
         }
         if (isWindowMethod(channel) && event.sender !== boardWindow()?.webContents) {
           throw new Error(`"${channel}" MAY ONLY BE CALLED BY THE BOARD WINDOW`);
+        }
+        // Gesture control of the desktop (docs/13, S5): the board and the JARVIS window, nobody else
+        // with the bridge (a face window, a chat window).
+        // A typed line is acted on as if it had been spoken: the board and the JARVIS window only
+        // (docs/07 § JARVIS Voice), not any window that carries the bridge.
+        if (channel === 'voice:typed' && event.sender !== boardWindow()?.webContents && !isHologramSender(event.sender)) {
+          throw new Error(`"${channel}" MAY ONLY BE CALLED BY THE BOARD WINDOW OR THE JARVIS WINDOW`);
+        }
+        if (isGestureOsMethod(channel) && event.sender !== boardWindow()?.webContents && !isHologramSender(event.sender)) {
+          throw new Error(`"${channel}" MAY ONLY BE CALLED BY THE BOARD WINDOW OR THE JARVIS WINDOW`);
         }
         const fromConfirm = isConfirmSender(event.sender);
         if (fromConfirm && !isConfirmMethod(channel)) {

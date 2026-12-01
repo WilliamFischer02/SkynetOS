@@ -1,3 +1,4 @@
+import { confirmIfArmed } from './armedConfirm.js';
 import { PanelHead } from './PanelHead.js';
 import { failureLine } from '@shared/ui-copy.js';
 import { useEffect, useState } from 'react';
@@ -75,6 +76,7 @@ export function PlanDialog({ peakWindowTokens, windowHours, usedTokens, calibrat
   const suggested = planFromPeak(peakWindowTokens);
 
   const commit = async (plan: PlanId | null, tokenBudget: number | null) => {
+    if (!(await confirmIfArmed('Change the plan and its budget?', 'The plan and token budget in settings.json are overwritten. This is not on Ctrl+Z.', toast))) return;
     setSaving(true);
     const result = await window.skynet['settings:setPlan'](plan, tokenBudget);
     setSaving(false);

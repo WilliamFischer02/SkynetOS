@@ -1,3 +1,4 @@
+import { confirmIfArmed } from './armedConfirm.js';
 import { failureLine } from '@shared/ui-copy.js';
 import { useEffect, useState } from 'react';
 import {
@@ -71,6 +72,7 @@ export function GestureCatalogue(): React.JSX.Element {
 
   const repair = async (): Promise<void> => {
     if (busy || !auditable) return;
+    if (!(await confirmIfArmed('Repair the gesture catalogue?', 'Every example the audit condemned is dropped. This is not on Ctrl+Z.', toast))) return;
     setBusy(true);
     const result = await window.skynet['gesture:repair']();
     setLibrary(result.library);
@@ -94,7 +96,9 @@ export function GestureCatalogue(): React.JSX.Element {
   const remove = async (id: string, label: string): Promise<void> => {
     // His own catalogue and his own click, which is the approval docs/07 asks for. A built-in
     // refuses and says to switch it off instead, because deleting one only lasts until the next
-    // launch.
+    // launch. 2026-11-29: while hands are armed "his own click" may be a pinch, so it asks first
+    // in the one window a gesture cannot press (armedConfirm.ts).
+    if (!(await confirmIfArmed(`Delete the gesture ${label}?`, 'Its definition and every example recorded for it are removed. This is not on Ctrl+Z.', toast))) return;
     const result = await window.skynet['gesture:deleteGesture'](id);
     setLibrary(result.library);
     if (result.ok) toast('ok', `${label} REMOVED`);

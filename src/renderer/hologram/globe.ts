@@ -1,6 +1,7 @@
 import { type MoonId } from '@shared/globe-atlas.js';
 import { lastReactionFrame } from '@shared/holo-reaction.js';
 import { ORB_EYE_Z, ORB_FIELD, Orb, orbDisplacement, type OrbDrive, type OrbInput } from '@shared/orb.js';
+import { projectPoint, type CameraPose } from '@shared/workbench-camera.js';
 import {
   AXIS_X, AXIS_Y, DEPTH, GLSL_SIMPLEX3, QUAD, apply3, bindAttrib, createBuffer, createProgram, cross3, dot3, easeInOutCubic, latLonToXyz, len3,
   mat3FromQuat, mul3, norm3, quatAngle, quatAxisAngle, quatBetween, quatConj, quatFromMat3, quatMul, quatNormalize, quatRotate,
@@ -54,6 +55,18 @@ import {
  * wireframe are not displaced and get no rim. The orb reads the reaction frame from
  * `GlobeUniforms.reaction`, or, left out, from `lastReactionFrame()` (renderer.ts steps the
  * reaction just before `use`). Same draws, three more uniforms, no allocation per frame.
+ *
+ * The camera (2026-11-30; docs/14-WORKBENCH.md, packages/shared/workbench-camera.ts): until now the
+ * eye was a constant in these shaders. `setCamera(pose)` gives the globe a real one: a SECOND
+ * program (`GLOBE_PROGRAMS.globeCam`) that projects through the pose's view and projection matrix,
+ * clips at its near plane, flips longitude once the eye is inside the sphere, scales the sphere by
+ * the chosen radius, and lights what the eye looks at instead of what faces the old viewpoint. The
+ * first program is not edited and is the one in use whenever no camera is set, which is whenever
+ * the Workbench is at rest outside: that picture is the same shader binary as before, by
+ * construction. With a camera the CPU's projections (trails, tendrils, moons' discs, and scene.ts's
+ * icons) go through the same pose, the arcball's turn is applied on top of the globe's own, a focus
+ * turns its pin to the front of whichever side the eye is on, and the Workbench's marks (the ray's
+ * reticle, the cell, the rings) are drawn on the surface with the pins.
  */
 
 export const GRID_STEP_DEG = 15;
@@ -198,6 +211,125 @@ void main() {
   o = vec4(uTint * i, i);
 }`;
 
+/*
+ * ── The camera's program (2026-11-30, docs/14) ─────────────────────────────────────────────────
+ *
+ * The same vertex and fragment shaders with a real eye. What differs from VERTEX / FRAGMENT above:
+ *   - `uViewProj` replaces the fixed perspective, `uScale` and `uAspect`; clip.w is real, so the GPU
+ *     clips at the near plane and what is behind the eye is not drawn (the inside's "other faces");
+ *   - `uCam` = (mirror, sphere, near, pointK): the body's longitude flipped (x, in its own frame,
+ *     BEFORE the displacement, so the surface's shape does not change at the flip, only what is
+ *     pinned to it), every world position scaled by the sphere's radius, and points sized by depth;
+ *   - `uEye`: the orb's limb and Fresnel rim are measured from where the eye really is;
+ *   - `uInside` blends the depth cue from "the far side is dim" to `vHead`, a headlamp down the view
+ *     axis, so inside the wall being looked at is the bright one;
+ *   - light fades over the last stretch before the near plane, so nothing pops as the eye passes
+ *     through the surface.
+ * The sight-line test (`seen`) keeps the old eye: it is used only by the moons, and they have faded
+ * out before the eye has moved far (workbench-camera.ts `orbitFade`).
+ */
+const ORB_EYE_LITERAL = `vec3(0.0, 0.0, ${ORB_EYE_Z.toFixed(7)})`;
+/** `ORB_GLSL` with the eye as a uniform, in the unit sphere's own scale. */
+export const ORB_GLSL_CAM = `
+uniform vec3 uEye;
+uniform vec4 uCam;
+${ORB_GLSL.split(ORB_EYE_LITERAL).join('(uEye / uCam.y)')}`;
+
+const VERTEX_CAM = `#version 300 es
+precision highp float;
+precision highp int;
+in vec3 aPos;
+in float aWeight;
+uniform mat3 uRot;
+uniform mat4 uViewProj;
+uniform float uBands[8];
+uniform float uRms;
+uniform float uDistort;
+uniform float uPointSize;
+uniform float uSpread;
+uniform vec3 uOffset;
+uniform float uZScale;
+uniform float uOcclude;
+uniform float uLit;
+uniform float uGlobeR;
+out float vI;
+out float vZ;
+out float vVis;
+out vec3 vN;
+out float vRim;
+out float vHead;
+${SEEN}
+${GLSL_SIMPLEX3}
+${ORB_GLSL_CAM}
+void main() {
+  vec3 p = aPos;
+  vN = vec3(0.0, 0.0, 1.0);
+  vRim = 0.0;
+  if (uDistort > 0.5) {
+    // The inside's longitude flip, in the body's own frame, before anything else reads the position.
+    p.x *= uCam.x;
+    vec3 q = p;
+    float lat = asin(clamp(q.y, -1.0, 1.0));
+    float bandF = (abs(lat) / 1.5707963) * 8.0;
+    int b0 = int(clamp(floor(bandF), 0.0, 7.0));
+    int b1 = int(clamp(floor(bandF) + 1.0, 0.0, 7.0));
+    float h = mix(uBands[b0], uBands[b1], fract(bandF));
+    vec3 nv = uRot * q;
+    p = q * (1.0 + orbDisplace(q, nv));
+    p.xz *= 1.0 + 0.24 * h;
+    p.y *= 1.0 + 0.16 * uRms;
+    vN = nv;
+    vRim = 1.0;
+  } else {
+    p *= uSpread;
+  }
+  vec3 r = uRot * p;
+  vec3 v = (r + uOffset) * uCam.y;
+  vec4 clip = uViewProj * vec4(v, 1.0);
+  gl_Position = clip;
+  gl_PointSize = min(uPointSize * uCam.w / max(clip.w, uCam.z), uPointSize * 3.0);
+  vI = aWeight * smoothstep(uCam.z, uCam.z * 6.0, clip.w);
+  vZ = r.z * uZScale;
+  vec3 toP = normalize(v - uEye);
+  vHead = 0.45 + 0.55 * smoothstep(0.2, 0.95, -toP.z);
+  float vis = uOcclude > 0.5 ? seen(r + uOffset, uGlobeR) : 1.0;
+  if (uLit > 0.5) vis *= 0.4 + 0.9 * max(dot(normalize(uRot * aPos), KEY), 0.0);
+  vVis = vis;
+}`;
+
+// highp throughout: `uEye` and `uCam` are read by both stages, and a uniform's precision must agree across them.
+const FRAGMENT_CAM = `#version 300 es
+precision highp float;
+in float vI;
+in float vZ;
+in float vVis;
+in vec3 vN;
+in float vRim;
+in float vHead;
+uniform float uGlobal;
+uniform float uIsPoint;
+uniform vec3 uTint;
+uniform vec2 uOrbRim;
+uniform float uInside;
+uniform vec3 uEye;
+uniform vec4 uCam;
+out vec4 o;
+void main() {
+  if (uIsPoint > 0.5) {
+    vec2 d = gl_PointCoord - 0.5;
+    if (dot(d, d) > 0.25) discard;
+  }
+  float depth = mix(0.35 + 0.65 * (vZ * 0.5 + 0.5), vHead, uInside);
+  float i = vI * depth * uGlobal * vVis;
+  if (vRim > 0.5 && uOrbRim.x > 0.0) {
+    vec3 n = normalize(vN);
+    vec3 e = normalize(uEye / uCam.y - n);
+    float limb = clamp(1.0 - abs(dot(n, e)), 0.0, 1.0);
+    i *= 1.0 + uOrbRim.x * pow(limb, uOrbRim.y) * (1.0 - uInside);
+  }
+  o = vec4(uTint * i, i);
+}`;
+
 /** Trails and tendrils: already in clip space, with an intensity and a position across the ribbon (0 on its spine). */
 const LIGHT_VERTEX = `#version 300 es
 precision highp float;
@@ -259,6 +391,11 @@ const GLOBE_UNIFORMS = [
   'uOcclude', 'uLit', 'uGlobeR', 'uOrbA', 'uOrbB', 'uOrbRim'
 ] as const;
 const DISC_UNIFORMS = ['uCentre', 'uHalf', 'uDisc', 'uMoon', 'uR', 'uNear', 'uGlobeR'] as const;
+/** The camera's program: the globe's uniforms without the fixed projection's two, and the camera's five. */
+const GLOBE_CAM_UNIFORMS = [
+  'uRot', 'uBands', 'uRms', 'uDistort', 'uPointSize', 'uSpread', 'uGlobal', 'uIsPoint', 'uTint', 'uOffset', 'uZScale',
+  'uOcclude', 'uLit', 'uGlobeR', 'uOrbA', 'uOrbB', 'uOrbRim', 'uViewProj', 'uEye', 'uCam', 'uInside'
+] as const;
 
 /**
  * Every program this file compiles, with the attributes and uniforms `Globe` looks up: exported so
@@ -266,6 +403,7 @@ const DISC_UNIFORMS = ['uCentre', 'uHalf', 'uDisc', 'uMoon', 'uR', 'uNear', 'uGl
  */
 export const GLOBE_PROGRAMS = {
   globe: { vertex: VERTEX, fragment: FRAGMENT, attribs: ['aPos', 'aWeight'], uniforms: GLOBE_UNIFORMS },
+  globeCam: { vertex: VERTEX_CAM, fragment: FRAGMENT_CAM, attribs: ['aPos', 'aWeight'], uniforms: GLOBE_CAM_UNIFORMS },
   light: { vertex: LIGHT_VERTEX, fragment: LIGHT_FRAGMENT, attribs: ['aV'], uniforms: [] as readonly string[] },
   disc: { vertex: DISC_VERTEX, fragment: DISC_FRAGMENT, attribs: ['aPos'], uniforms: DISC_UNIFORMS }
 } as const;
@@ -355,6 +493,8 @@ const MIN_TURN_RAD = 0.01;
 
 /** Where a focused pin is brought: straight at the viewer. */
 export const FACE_FRONT: Readonly<Vec3> = [0, 0, 1];
+/** The same from inside the globe (docs/14): the middle of the wall the eye is looking at. */
+export const FACE_INSIDE: Readonly<Vec3> = [0, 0, -1];
 /** Where a focused item's moon is brought: in front of the globe's lower left, clear of the centre panel. */
 export const MOON_FRONT: Readonly<Vec3> = norm3([-0.55, -0.36, 0.75]);
 
@@ -573,7 +713,16 @@ export interface Projection {
   /** Device pixels. */
   width: number;
   height: number;
+  /**
+   * The Workbench's camera for this frame (docs/14), or absent for the fixed projection the
+   * hologram has always had. With one, `scale` and DEPTH are not used: the point goes through its
+   * view and projection matrix.
+   */
+  cam?: CameraPose | null;
 }
+
+/** Scratch for a point through the camera: ndc x, ndc y, w. */
+const camPoint = new Float64Array(3);
 
 /** How much of something behind the globe still shows through the glass. */
 export const BEHIND_GHOST = 0.14;
@@ -694,11 +843,19 @@ export function pushTrail(
     const x = m[0]! * lx + m[6]! * lz + offset[0];
     const y = m[1]! * lx + m[7]! * lz + offset[1];
     const z = m[2]! * lx + m[8]! * lz + offset[2];
-    const k = 1 / (1 - z * DEPTH);
     const near = nearness(z);
-    dashEnds[o] = (x * k * proj.scale) / aspect;
-    dashEnds[o + 1] = y * k * proj.scale;
-    dashEnds[o + 2] = i * (0.32 + 0.68 * near) * globeOcclusion(x, y, z, globeR);
+    let seenBy = 1;
+    if (proj.cam) {
+      // Nearer than the camera's near plane: not drawn (its light is 0).
+      seenBy = projectPoint(proj.cam, x, y, z, camPoint) ? 1 : 0;
+      dashEnds[o] = camPoint[0]!;
+      dashEnds[o + 1] = camPoint[1]!;
+    } else {
+      const k = 1 / (1 - z * DEPTH);
+      dashEnds[o] = (x * k * proj.scale) / aspect;
+      dashEnds[o + 1] = y * k * proj.scale;
+    }
+    dashEnds[o + 2] = i * (0.32 + 0.68 * near) * globeOcclusion(x, y, z, globeR) * seenBy;
     dashEnds[o + 3] = (TRAIL_W_FAR + (TRAIL_W_NEAR - TRAIL_W_FAR) * near) * pxScale;
   };
   return trailDashes(aNow, aBorn, step, reduced, (a0, a1, alpha) => {
@@ -799,6 +956,12 @@ export interface RibbonStyle {
   pulse: number;
   /** The globe's radius in these units, for hiding what passes behind it (default 1). */
   globeR?: number;
+  /**
+   * [orbit layer, 2026-11-30] The light of a point of the spine by where it is, in place of the far
+   * side's dimming and the sight-line test from the fixed eye: the Workbench's orbit layer draws its
+   * tendrils through a camera that may be inside the sphere. Left out, the ribbon is as it was.
+   */
+  shade?: (x: number, y: number, z: number) => number;
 }
 
 /**
@@ -831,13 +994,20 @@ export function pushRibbon(out: LightWriter, proj: Projection, spine: Float32Arr
       z = spine[a + 2]! + (spine[b + 2]! - spine[a + 2]!) * f;
       u = last / TENDRIL_SEGMENTS;
     }
-    const k = 1 / (1 - z * DEPTH);
-    const cx = (x * k * proj.scale) / Math.max(proj.aspect, 1e-6);
-    const cy = y * k * proj.scale;
+    let cx: number, cy: number, seenBy = 1;
+    if (proj.cam) {
+      seenBy = projectPoint(proj.cam, x, y, z, camPoint) ? 1 : 0;
+      cx = camPoint[0]!; cy = camPoint[1]!;
+    } else {
+      const k = 1 / (1 - z * DEPTH);
+      cx = (x * k * proj.scale) / Math.max(proj.aspect, 1e-6);
+      cy = y * k * proj.scale;
+    }
     px[j * 2] = cx * halfW; px[j * 2 + 1] = cy * halfH;
     const along = u / Math.max(g, 1e-3);
     const bump = style.pulse >= 0 ? 0.45 * Math.exp(-Math.pow((u - style.pulse) / 0.09, 2)) : 0;
-    inten[j] = ((style.i0 + (style.i1 - style.i0) * along) + bump) * depthOf(z) * globeOcclusion(x, y, z, style.globeR ?? 1);
+    // [orbit layer] `shade`, when given, stands in for the two depth terms; without it this is the line it always was.
+    inten[j] = ((style.i0 + (style.i1 - style.i0) * along) + bump) * (style.shade ? style.shade(x, y, z) : depthOf(z) * globeOcclusion(x, y, z, style.globeR ?? 1)) * seenBy;
     // Taper to a point at whatever the tendril has reached.
     const taper = Math.min(1, (1 - along) * 6 + 0.25);
     hw[j] = (style.w0 + (style.w1 - style.w0) * u) * pxScale * taper;
@@ -879,6 +1049,12 @@ export interface GlobeUniforms {
    * is the idle orb at rest. `useModel` ignores it.
    */
   reaction?: Readonly<OrbInput> | null;
+  /**
+   * The size of the target being drawn into, device pixels, when it is not the canvas (the
+   * Workbench renders at an integer fraction, docs/14). Left out: the drawing buffer's.
+   */
+  width?: number;
+  height?: number;
 }
 
 /** One frame of the world, handed to the scene layer so its trails, tendrils and icons agree with the globe. */
@@ -890,6 +1066,8 @@ export interface GlobeFrame extends Projection {
   reduced: boolean;
   /** TRIANGLES for the intensity pass: trails and tendrils. Reset every frame; only what is written is drawn. */
   light: LightWriter;
+  /** How much of the orbit is drawn: 1, and less as the Workbench's camera goes inside (docs/14). Absent is 1. */
+  fade?: number;
 }
 
 export interface GlobeClient {
@@ -915,7 +1093,27 @@ export function prefersReducedMotion(): boolean {
 const ZERO: Readonly<Vec3> = [0, 0, 0];
 
 export class Globe {
-  private readonly program: Program;
+  /**
+   * The program every globe draw uses THIS frame: `fixed` (the eye the hologram has always had) or,
+   * while the Workbench's camera is set, `camera`. `use` chooses; nothing else writes it.
+   */
+  private program: Program;
+  private readonly fixed: Program;
+  /** Null when it did not compile: `cameraError` says why, and there is no inside. */
+  private readonly camera: Program | null;
+  readonly cameraError: string | null;
+  private cam: CameraPose | null = null;
+  /** The arcball's turn (docs/14), applied on top of the globe's own. `userOn` false is none at all. */
+  private readonly userQuat: Quat = [0, 0, 0, 1];
+  private userOn = false;
+  /** The two multiplied, written in place each frame. */
+  private readonly turned: Quat = [0, 0, 0, 1];
+  /** The eye is inside the sphere: longitude is flipped and a focus faces the far wall. */
+  private inside = false;
+  private lastFocus: { lat: number; lon: number; moon?: string } | null = null;
+  /** The Workbench's marks: GL_LINES on the surface, in the body's frame, drawn with the pins. */
+  private readonly marks: Buffer;
+  private markCount = 0;
   private readonly light: Program;
   private readonly disc: Program;
   private readonly quad: Buffer;
@@ -930,6 +1128,11 @@ export class Globe {
   private moonPinRanges = new Map<MoonId, [number, number]>();
   private readonly lightBuffer: Buffer;
   private pinCount = 0;
+  /**
+   * WORLD LAYER (docs/14 § The world, ./world-layer.ts): how much of the old pin dots is drawn. 1, always,
+   * unless the Workbench's world is on the sphere in their place; then it falls to 0 as the world arrives.
+   */
+  pinGain = 1;
   private readonly lineCount: number;
   private readonly pointCount: number;
 
@@ -952,10 +1155,29 @@ export class Globe {
   private lastNow = 0;
   private frameInfo: GlobeFrame | null = null;
   private readonly lightWriter = new LightWriter(8192);
+  /**
+   * [orbit layer, 2026-11-30] True while the Workbench's orbit layer (./orbit-layer.ts) is drawing:
+   * it draws the moons' laps in its own hand, so `use` leaves their trails out. False (always, out of
+   * Workbench mode) is the globe as it was.
+   */
+  orbitHandover = false;
 
   constructor(private readonly gl: WebGL2RenderingContext) {
     const P = GLOBE_PROGRAMS;
-    this.program = createProgram(gl, P.globe.vertex, P.globe.fragment, [...P.globe.attribs], [...P.globe.uniforms]);
+    this.fixed = createProgram(gl, P.globe.vertex, P.globe.fragment, [...P.globe.attribs], [...P.globe.uniforms]);
+    this.program = this.fixed;
+    // The camera's program is the Workbench's alone: if it will not compile the orb is untouched,
+    // and whoever asks to go inside is told why not.
+    let camera: Program | null = null;
+    let cameraError: string | null = null;
+    try {
+      camera = createProgram(gl, P.globeCam.vertex, P.globeCam.fragment, [...P.globeCam.attribs], [...P.globeCam.uniforms]);
+    } catch (err) {
+      cameraError = (err as Error).message;
+    }
+    this.camera = camera;
+    this.cameraError = cameraError;
+    this.marks = createBuffer(gl, new Float32Array(4 * 64), gl.DYNAMIC_DRAW);
     this.light = createProgram(gl, P.light.vertex, P.light.fragment, [...P.light.attribs], [...P.light.uniforms]);
     this.disc = createProgram(gl, P.disc.vertex, P.disc.fragment, [...P.disc.attribs], [...P.disc.uniforms]);
     this.quad = createBuffer(gl, QUAD);
@@ -989,6 +1211,7 @@ export class Globe {
    * viewer), or (null) go back to the idle spin. The moon that held the last focus resumes its orbit.
    */
   focus(target: { lat: number; lon: number; moon?: string } | null, now: number): void {
+    this.lastFocus = target;
     const spec = target ? moonSpec(target.moon) : undefined;
     const moonId = spec?.id ?? null;
     if (this.focusMoon && this.focusMoon !== moonId) this.moonBody(this.focusMoon)?.facing.request(null, now);
@@ -999,9 +1222,44 @@ export class Globe {
     if (moon) {
       moon.facing.request({ dir: pin, front: FACE_FRONT }, now);
       this.facing.request({ dir: norm3(moon.bodyCentre()), front: MOON_FRONT }, now);
+    } else if (this.cam) {
+      // The Workbench's camera: the pin as drawn (longitude flipped inside) to the front of whichever
+      // side the eye is on, as it will be once the arcball's turn is applied on top.
+      if (this.inside) pin[0] = -pin[0];
+      const front = this.inside ? FACE_INSIDE : FACE_FRONT;
+      this.facing.request({ dir: pin, front: this.userOn ? quatRotate(quatConj(this.userQuat), front) : front }, now);
     } else {
       this.facing.request({ dir: pin, front: FACE_FRONT }, now);
     }
+  }
+
+  /**
+   * The Workbench's camera for the frames that follow (docs/14), with the arcball's turn (x, y, z, w
+   * at `offset` of `user`), or null for the fixed eye the hologram has always had. Call before `use`.
+   */
+  setCamera(pose: CameraPose | null, user?: ArrayLike<number>, offset = 0): void {
+    this.cam = pose && this.camera ? pose : null;
+    const on = this.cam !== null && user !== undefined && !(user[offset] === 0 && user[offset + 1] === 0 && user[offset + 2] === 0 && user[offset + 3] === 1);
+    this.userOn = on;
+    if (on) { this.userQuat[0] = user![offset]!; this.userQuat[1] = user![offset + 1]!; this.userQuat[2] = user![offset + 2]!; this.userQuat[3] = user![offset + 3]!; }
+  }
+
+  /** The globe's whole orientation this frame, body to world: its own turn and the arcball's. */
+  get orientation(): Readonly<Quat> { return this.quat; }
+
+  /**
+   * The Workbench's marks for this frame: GL_LINES, four floats a vertex, in the body's frame. Uploaded
+   * here; drawn by `drawMarks`, a range at a time, because where a mark is drawn decides what may cover
+   * it (workbench-marks.ts: under the tiles, over them, over everything).
+   */
+  setMarks(data: Float32Array, floats: number): void {
+    this.markCount = Math.floor(floats / 8) * 2;
+    if (this.markCount <= 0) return;
+    const gl = this.gl;
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.marks.buffer);
+    // Sized once to the whole array, then refilled in place: no view is made per frame.
+    if (data.length > this.marks.count) { gl.bufferData(gl.ARRAY_BUFFER, data, gl.DYNAMIC_DRAW); this.marks.count = data.length; }
+    else gl.bufferSubData(gl.ARRAY_BUFFER, 0, data, 0, this.markCount * 4);
   }
 
   /** When the globe (and the focused moon) will have finished turning, ms. */
@@ -1019,6 +1277,8 @@ export class Globe {
       const p = quatRotate(moon.orient, dir);
       return { point: [moon.centre[0] + p[0] * r, moon.centre[1] + p[1] * r, moon.centre[2] + p[2] * r], centre: moon.centre, radius: r };
     }
+    // Inside the Workbench the surface is drawn with its longitude flipped: so is the pin's root.
+    if (this.inside) dir[0] = -dir[0];
     return { point: apply3(this.rot, distortSurface(dir, this.bands, this.rms, this.orbSurface)), centre: [0, 0, 0], radius: 1 };
   }
 
@@ -1056,7 +1316,26 @@ export class Globe {
     const dt = this.lastNow ? Math.min(100, Math.max(0, now - this.lastNow)) : 0;
     this.lastNow = now;
     const reduced = prefersReducedMotion();
+    const cam = this.cam;
+    this.program = cam && this.camera ? this.camera : this.fixed;
+    const nowInside = cam !== null && cam.inside;
+    if (nowInside !== this.inside) {
+      // The eye crossed the surface: a focused pin is brought to the front of the side it is now on.
+      this.inside = nowInside;
+      if (this.lastFocus && !moonSpec(this.lastFocus.moon)) this.focus(this.lastFocus, now);
+    }
     this.quat = this.facing.update(quatFromMat3(u.rot), now, reduced);
+    // The arcball's turn, in world space, on top of the globe's own (so a hand can steer during a focus).
+    if (this.userOn) {
+      const a = this.userQuat, b = this.quat, o = this.turned;
+      const x = a[3] * b[0] + a[0] * b[3] + a[1] * b[2] - a[2] * b[1];
+      const y = a[3] * b[1] - a[0] * b[2] + a[1] * b[3] + a[2] * b[0];
+      const z = a[3] * b[2] + a[0] * b[1] - a[1] * b[0] + a[2] * b[3];
+      const w = a[3] * b[3] - a[0] * b[0] - a[1] * b[1] - a[2] * b[2];
+      const l = Math.hypot(x, y, z, w) || 1;
+      o[0] = x / l; o[1] = y / l; o[2] = z / l; o[3] = w / l;
+      this.quat = o;
+    }
     mat3FromQuat(this.quat, this.rot);
     for (let b = 0; b < 8; b++) this.bands[b] = u.bands[b] ?? 0;
     this.rms = u.rms;
@@ -1067,14 +1346,16 @@ export class Globe {
     for (const m of this.moons) m.update(this.quat, now, dt, reduced, m.spec.id === this.focusMoon);
 
     this.lightWriter.reset();
+    const fade = cam ? cam.orbitFade : 1;
     const frame: GlobeFrame = {
       now, quat: this.quat, rot: this.rot, scale: u.scale, aspect: u.aspect,
-      width: gl.drawingBufferWidth, height: gl.drawingBufferHeight, reduced,
-      light: this.lightWriter
+      width: u.width ?? gl.drawingBufferWidth, height: u.height ?? gl.drawingBufferHeight, reduced,
+      light: this.lightWriter, cam, fade
     };
     this.frameInfo = frame;
-    for (const m of this.moons) {
-      pushTrail(this.lightWriter, frame, mul3(this.rot, m.plane), ZERO, m.spec.distance, 1, m.phase, m.bornPhase, reduced, MOON_TRAIL_I);
+    // [orbit layer] In Workbench mode the moons' laps are the orbit layer's to draw; otherwise, as ever.
+    if (!this.orbitHandover) for (const m of this.moons) {
+      pushTrail(this.lightWriter, frame, mul3(this.rot, m.plane), ZERO, m.spec.distance, 1, m.phase, m.bornPhase, reduced, MOON_TRAIL_I, 1, fade);
     }
     this.client?.frame(frame);
 
@@ -1083,6 +1364,9 @@ export class Globe {
 
   /** Bind the program for something drawn at its own rotation (the centre's wireframe): no turning, no moons. */
   useModel(u: GlobeUniforms): void {
+    // A model at the centre is placed on the canvas, not in the world: always the fixed projection,
+    // whatever the Workbench's camera is doing (`use` chooses again next frame).
+    this.program = this.fixed;
     this.upload(u, u.rot);
   }
 
@@ -1110,6 +1394,19 @@ export class Globe {
     gl.uniform1f(p.uniforms['uOcclude']!, 0);
     gl.uniform1f(p.uniforms['uLit']!, 0);
     gl.uniform1f(p.uniforms['uGlobeR']!, 1);
+    this.uploadCamera();
+  }
+
+  /** The camera's own uniforms, on its own program. Nothing when the fixed eye is in use. */
+  private uploadCamera(): void {
+    const cam = this.cam;
+    const c = this.camera;
+    if (!cam || !c || this.program !== c) return;
+    const gl = this.gl;
+    gl.uniformMatrix4fv(c.uniforms['uViewProj']!, false, cam.viewProj);
+    gl.uniform3f(c.uniforms['uEye']!, cam.eye[0]!, cam.eye[1]!, cam.eye[2]!);
+    gl.uniform4f(c.uniforms['uCam']!, cam.mirror, cam.sphere, cam.near, cam.pointK);
+    gl.uniform1f(c.uniforms['uInside']!, cam.insideMix);
   }
 
   drawGrid(): void {
@@ -1165,16 +1462,26 @@ export class Globe {
     if (!f) return;
     const gl = this.gl;
     const p = this.program;
-    const fade = Math.max(this.gridAlpha, 0.6);
+    const orbit = f.fade ?? 1;
+    // Gone with the rest of the orbit once the Workbench's camera is well on its way in.
+    if (orbit <= 0.004) return;
+    const fade = Math.max(this.gridAlpha, 0.6) * orbit;
     for (const m of this.moons) {
       const dim = this.moonDim(m);
       const c = m.centre;
-      const k = 1 / (1 - c[2] * DEPTH);
-      const ry = m.spec.radius * k * f.scale;
       gl.useProgram(this.disc.program);
-      gl.uniform2f(this.disc.uniforms['uCentre']!, (c[0] * k * f.scale) / Math.max(f.aspect, 1e-6), c[1] * k * f.scale);
-      gl.uniform2f(this.disc.uniforms['uHalf']!, ry / Math.max(f.aspect, 1e-6), ry);
-      gl.uniform1f(this.disc.uniforms['uDisc']!, 0.22 * dim * (0.85 + 0.35 * m.lit));
+      if (f.cam) {
+        // Through the camera: the disc at the moon's projected centre, its radius by the same depth.
+        if (!projectPoint(f.cam, c[0], c[1], c[2], camPoint)) { gl.useProgram(p.program); continue; }
+        gl.uniform2f(this.disc.uniforms['uCentre']!, camPoint[0]!, camPoint[1]!);
+        gl.uniform2f(this.disc.uniforms['uHalf']!, (m.spec.radius * f.cam.fx) / camPoint[2]!, (m.spec.radius * f.cam.fy) / camPoint[2]!);
+      } else {
+        const k = 1 / (1 - c[2] * DEPTH);
+        const ry = m.spec.radius * k * f.scale;
+        gl.uniform2f(this.disc.uniforms['uCentre']!, (c[0] * k * f.scale) / Math.max(f.aspect, 1e-6), c[1] * k * f.scale);
+        gl.uniform2f(this.disc.uniforms['uHalf']!, ry / Math.max(f.aspect, 1e-6), ry);
+      }
+      gl.uniform1f(this.disc.uniforms['uDisc']!, 0.22 * dim * (0.85 + 0.35 * m.lit) * orbit);
       gl.uniform3f(this.disc.uniforms['uMoon']!, c[0], c[1], c[2]);
       gl.uniform1f(this.disc.uniforms['uR']!, m.spec.radius);
       gl.uniform1f(this.disc.uniforms['uNear']!, nearness(c[2], m.spec.distance));
@@ -1205,15 +1512,19 @@ export class Globe {
     gl.uniform1f(p.uniforms['uGlobal']!, alpha);
     gl.uniform1f(p.uniforms['uPointSize']!, size);
     if (this.pinCount) {
+      // WORLD LAYER: the world's tiles stand where these dots were. At 1 (always, outside the Workbench) nothing here runs.
+      if (this.pinGain !== 1) gl.uniform1f(p.uniforms['uGlobal']!, alpha * this.pinGain);
       bindAttrib(gl, p.attribs['aPos']!, this.pins, 3, 4, 0);
       bindAttrib(gl, p.attribs['aWeight']!, this.pins, 1, 4, 3);
       gl.drawArrays(gl.POINTS, 0, this.pinCount);
+      if (this.pinGain !== 1) gl.uniform1f(p.uniforms['uGlobal']!, alpha);
     }
-    if (this.moonPinRanges.size) {
+    const orbit = this.frameInfo?.fade ?? 1;
+    if (this.moonPinRanges.size && orbit > 0.004) {
       for (const m of this.moons) {
         const range = this.moonPinRanges.get(m.spec.id);
         if (!range) continue;
-        this.bindMoon(m, alpha * this.moonDim(m), false);
+        this.bindMoon(m, alpha * this.moonDim(m) * orbit, false);
         gl.uniform1f(p.uniforms['uIsPoint']!, 1);
         gl.uniform1f(p.uniforms['uPointSize']!, size * 0.8);
         bindAttrib(gl, p.attribs['aPos']!, this.moonPins, 3, 4, 0);
@@ -1259,10 +1570,49 @@ export class Globe {
     gl.drawArrays(gl.LINES, 0, count);
   }
 
+  /**
+   * The Workbench's marks from float `from` up to float `to` of what `setMarks` uploaded: on the surface,
+   * with the same displacement, flip and turn as the grid. Binds the globe's program itself, so it can be
+   * called after another layer has drawn (the tiles, the cards). Additive, as the intensity pass is.
+   */
+  drawMarks(from: number, to: number): void {
+    if (!this.cam) return;
+    const first = Math.floor(from / 8) * 2;
+    const count = Math.min(this.markCount, Math.floor(to / 8) * 2) - first;
+    if (count <= 0) return;
+    const gl = this.gl;
+    const p = this.program;
+    gl.useProgram(p.program);
+    gl.uniform1f(p.uniforms['uDistort']!, 1);
+    gl.uniform1f(p.uniforms['uIsPoint']!, 0);
+    gl.uniform1f(p.uniforms['uGlobal']!, 1);
+    bindAttrib(gl, p.attribs['aPos']!, this.marks, 3, 4, 0);
+    bindAttrib(gl, p.attribs['aWeight']!, this.marks, 1, 4, 3);
+    gl.drawArrays(gl.LINES, first, count);
+  }
+
+  /**
+   * WORLD LAYER (docs/14 § The world, ./world-layer.ts): lines or triangles ON the surface, in the body's
+   * own frame (unit x, y, z and a weight a vertex), through whichever program this frame uses, so
+   * they turn, flip, displace and dither exactly as the grid does. Call between `use` and `drawPins`.
+   */
+  drawSurface(buffer: Buffer, mode: number, count: number, alpha: number): void {
+    const gl = this.gl;
+    const p = this.program;
+    gl.useProgram(p.program);
+    gl.uniform1f(p.uniforms['uDistort']!, 1);
+    gl.uniform1f(p.uniforms['uIsPoint']!, 0);
+    gl.uniform1f(p.uniforms['uGlobal']!, alpha);
+    bindAttrib(gl, p.attribs['aPos']!, buffer, 3, 4, 0);
+    bindAttrib(gl, p.attribs['aWeight']!, buffer, 1, 4, 3);
+    gl.drawArrays(mode, 0, count);
+  }
+
   destroy(): void {
     const gl = this.gl;
-    for (const b of [this.lines, this.points, this.pins, this.moonLines, this.moonPoints, this.moonPins, this.lightBuffer, this.quad]) gl.deleteBuffer(b.buffer);
-    gl.deleteProgram(this.program.program);
+    for (const b of [this.lines, this.points, this.pins, this.moonLines, this.moonPoints, this.moonPins, this.lightBuffer, this.quad, this.marks]) gl.deleteBuffer(b.buffer);
+    gl.deleteProgram(this.fixed.program);
+    if (this.camera) gl.deleteProgram(this.camera.program);
     gl.deleteProgram(this.light.program);
     gl.deleteProgram(this.disc.program);
   }

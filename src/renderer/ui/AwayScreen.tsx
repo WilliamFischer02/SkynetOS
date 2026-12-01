@@ -2,9 +2,10 @@ import { failureLine } from '@shared/ui-copy.js';
 import { useEffect, useRef, useState } from 'react';
 import { create } from 'zustand';
 import type { AwayLogEvent, AwayLogItem, AwayStatus } from '@shared/away.js';
-import { AWAY_MAX_LINES } from '@shared/away.js';
+import { AWAY_MAX_LINES, levelOf } from '@shared/away.js';
 import { AWAY_MODES, MAX_AWAY_MINUTES, MIN_AWAY_MINUTES, type AwayMode } from '@shared/presence.js';
 import { useBoardStore } from '../store/useBoardStore.js';
+import { confirmIfArmed } from './armedConfirm.js';
 import './away.css';
 
 /**
@@ -73,6 +74,36 @@ if (typeof window !== 'undefined') (window as unknown as { __skynetAway?: typeof
 /** The bridge is built when the window opens; an app started before away mode has none of this. */
 function awayBridge(): boolean {
   return typeof (window.skynet as unknown as Record<string, unknown>)['away:status'] === 'function';
+}
+
+type Toast = (level: 'ok' | 'warn' | 'fault', text: string) => void;
+
+/**
+ * Sleep now: Shift+Z, the palette's entry and the AWAY section's button all come here, so there is
+ * one place that puts SkynetOS away by hand.
+ *
+ * 2026-11-30: at PLAN or WORK going away starts an unattended JARVIS Prime at once, which is a grant
+ * of authority, so while hands are armed it asks first in the confirmation window (armedConfirm.ts):
+ * the button and the palette's entry can be pressed by a pinch. At VISUAL it is a sleep screen that
+ * any movement ends, and nothing is asked. The level is read from main at that moment, not from what
+ * this window last heard; a level that cannot be read is treated as one that starts an agent.
+ */
+export async function sleepNow(toast: Toast): Promise<void> {
+  if (!awayBridge()) { toast('warn', 'RESTART SKYNETOS: AWAY MODE ARRIVED AFTER THIS WINDOW OPENED'); return; }
+  let mode: AwayMode | null = null;
+  try { mode = (await window.skynet['away:status']()).mode; } catch { /* not knowable: ask */ }
+  const startsAgent = mode === null || levelOf(mode) !== null;
+  if (startsAgent && !(await confirmIfArmed(
+    'Go away and let JARVIS work unattended?',
+    `Away mode is at ${mode ? mode.toUpperCase() : 'a level that could not be read'}: a headless JARVIS Prime starts now and works until the keyboard or the mouse is touched.`,
+    toast
+  ))) return;
+  try {
+    const result = await window.skynet['away:sleepNow']();
+    if (!result.ok) toast('warn', result.error ?? 'COULD NOT SLEEP');
+  } catch (err) {
+    toast('warn', failureLine((err as Error).message, 'COULD NOT SLEEP', 'TRY AGAIN, OR WAIT FOR THE IDLE TIMER'));
+  }
 }
 
 /* ────────────────────────── the sleeping chip ────────────────────────── */
@@ -218,8 +249,7 @@ export function AwayScreen(): React.JSX.Element | null {
       if (el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT')) return;
       if (!event.shiftKey || event.ctrlKey || event.altKey || event.code !== 'KeyZ' || useAway.getState().view !== 'hidden') return;
       event.preventDefault();
-      if (!awayBridge()) { toast('warn', 'RESTART SKYNETOS: AWAY MODE ARRIVED AFTER THIS WINDOW OPENED'); return; }
-      void window.skynet['away:sleepNow']().then((r) => { if (!r.ok) toast('warn', r.error ?? 'COULD NOT SLEEP'); });
+      void sleepNow(toast);
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
@@ -341,6 +371,17 @@ export function AwaySettings(): React.JSX.Element {
   if (!status) return <div className="look-note">Reading…</div>;
 
   const save = async (patch: { mode?: AwayMode; afterMinutes?: number; model?: string }): Promise<void> => {
+    // 2026-11-30: a mode button can be pressed by a pinch while hands are armed (armedConfirm.ts).
+    // Toward a level that runs an agent (PLAN; WORK is settings.json only) the idle timer then starts
+    // one unattended, so that asks first. A stricter mode never does, and the minutes and the model
+    // are typed with the keyboard.
+    const to = patch.mode;
+    const loosens = to !== undefined && levelOf(to) !== null && AWAY_MODES.indexOf(to) > AWAY_MODES.indexOf(status.mode);
+    if (loosens && !(await confirmIfArmed(
+      'Let JARVIS work while you are away?',
+      `Away mode goes from ${status.mode.toUpperCase()} to ${to.toUpperCase()}: after ${status.afterMinutes} minutes without input a headless JARVIS Prime starts by itself.`,
+      toast
+    ))) return;
     const result = await window.skynet['away:setMode'](patch);
     if (!result.ok) {
       // docs/06 item 13: a failed save used to leave the typed value on screen, which looks saved.
@@ -395,7 +436,7 @@ export function AwaySettings(): React.JSX.Element {
         />
       </label>
       <div className="look-row">
-        <button type="button" className="btn tiny" title="Put SkynetOS into away mode now instead of waiting for the idle timer (Shift+Z)" onClick={() => void window.skynet['away:sleepNow']().then((r) => { if (!r.ok) toast('warn', r.error ?? 'COULD NOT SLEEP'); })}>
+        <button type="button" className="btn tiny" title="Put SkynetOS into away mode now instead of waiting for the idle timer (Shift+Z)" onClick={() => void sleepNow(toast)}>
           Sleep now (Shift+Z)
         </button>
       </div>

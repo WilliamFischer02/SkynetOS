@@ -11,7 +11,10 @@
  * and the grammar MUST only name ids from this list. Add here first, then on both sides.
  */
 
-export const HOLOGRAM_PANELS = ['main', 'train', 'desk', 'actions', 'say'] as const;
+import type { GestureVoiceRequest } from './gesture-os-words.js';
+
+/** `gesture` (2026-11-29, docs/13): gesture control of the desktop, its systems check and its switch. */
+export const HOLOGRAM_PANELS = ['main', 'train', 'desk', 'actions', 'say', 'gesture'] as const;
 export type HologramPanel = (typeof HOLOGRAM_PANELS)[number];
 
 /** `sessions` (2026-09-27): the session picker under the caption, shown when more than one Claude Code session is live. */
@@ -40,9 +43,33 @@ export const HOLOGRAM_CONTROLS = [
   'dropdown-profiles',
   'dropdown-voices',
   'dropdown-monitors',
-  'dropdown-sessions'
+  'dropdown-sessions',
+  // 2026-11-29, the GESTURE panel (docs/13): its nav button, ARM, PAUSE and the systems check.
+  'btn-gesture',
+  'btn-gesture-arm',
+  'btn-gesture-pause',
+  'btn-gesture-check',
+  // 2026-11-30, the Workbench (docs/14): the button that goes inside the globe and comes back out.
+  'btn-workbench'
 ] as const;
 export type HologramControlId = (typeof HOLOGRAM_CONTROLS)[number];
+
+/**
+ * THE TWO CONTROLS THAT ARE NOT IN THE LIST, ON PURPOSE (docs/13 § Safety, S3 and S5).
+ *
+ * The GESTURE panel has a switch (`gesture.os.enabled`) and, after an emergency stop, RE-ARM. Neither
+ * has an id here, so no `press` can name one; neither carries a `data-control` attribute, so nothing
+ * that looks a control up by id can find one; and both act only on a click or key press the browser
+ * itself vouches for (`isTrusted`), so a click made by script does nothing. A sentence cannot switch
+ * hands on and cannot clear a stop. These are the names they carry instead (`data-hands-only`), so a
+ * test can find them and prove they are outside every list a voice can reach
+ * (test/hologram-controls.test.ts, test/gesture-panel.test.ts).
+ */
+export const HANDS_ONLY_CONTROLS = ['gesture-switch', 'gesture-rearm'] as const;
+export type HandsOnlyControl = (typeof HANDS_ONLY_CONTROLS)[number];
+
+/** What a sentence may ask of gesture control. Arm, pause, check: no switch, no re-arm (gesture-os-words.ts). */
+export type GestureControlRequest = GestureVoiceRequest;
 
 export type HologramControl =
   | { op: 'panel'; panel: HologramPanel }
@@ -58,6 +85,21 @@ export type HologramControl =
    * reads it back and asks whether to do it back (services/teach.ts). Without a name, the window's button.
    */
   | { op: 'train-action'; on: boolean; name?: string }
+  /**
+   * Gesture control of the desktop (2026-11-29, docs/13): what ARM, PAUSE and CHECK do, asked for by
+   * a sentence. `request` is the whole vocabulary: there is no op that flips the switch and none that
+   * re-arms. Whoever performs it reads the status first and says what really happened
+   * (`carryOutGestureVoice`): with the switch off it says so and does nothing.
+   *
+   * `switchWords`: the sentence used the switch's own words ("turn off gestures", "disable gesture
+   * control"). It still only pauses or arms; the answer then says plainly that the switch did not move.
+   */
+  | { op: 'gesture'; request: GestureControlRequest; switchWords?: true }
+  /**
+   * The Workbench (2026-11-30, docs/14): go inside the globe, fullscreen (`on`), or come back out.
+   * It changes this window's VIEW and nothing else: no file, no program, no setting but the layout.
+   */
+  | { op: 'workbench'; on: boolean }
   | { op: 'minimise' }
   | { op: 'close' }
   /** Close the window AND stop the microphone and speech. Never the computer. */
@@ -78,6 +120,9 @@ export function describeControl(control: HologramControl): string {
     case 'press': return control.id.replace(/^btn-/, '').replace(/-/g, ' ').toUpperCase();
     case 'dictate': return control.on ? 'DICTATING' : 'DICTATION OFF';
     case 'train-action': return control.on ? (control.name ? `LEARNING ${control.name.toUpperCase()}` : 'RECORDING YOUR ACTIONS') : 'RECORDING STOPPED';
+    // What was ASKED, never what happened: the outcome replaces it once main has answered.
+    case 'gesture': return control.request === 'arm' ? 'GESTURE MODE ASKED' : control.request === 'pause' ? 'PAUSE GESTURES ASKED' : 'GESTURE CHECK ASKED';
+    case 'workbench': return control.on ? 'GOING INSIDE' : 'COMING BACK OUT';
     case 'minimise': return 'MINIMISED';
     case 'close': return 'CLOSING';
     case 'shutdown': return 'SHUTTING DOWN JARVIS VOICE';

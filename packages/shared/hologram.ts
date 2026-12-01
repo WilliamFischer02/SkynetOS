@@ -2,6 +2,7 @@ import type { VoicePhase } from './voice.js';
 import type { SpeechState } from './speech.js';
 import type { DesktopState } from './desktop.js';
 import { micLit, streamLabel, type TurnState } from './turn.js';
+import type { WorkbenchSettings, WorkbenchStatus } from './workbench-layout.js';
 
 /**
  * JARVIS Voice: the small square window with the hologram in it (docs/11-JARVIS-VOICE.md).
@@ -30,6 +31,15 @@ export interface HologramSettings {
    * back that way at the next start (2026-09-27). Written only by the user-only `hologram:setDesk`.
    */
   desk?: boolean;
+  /**
+   * The Workbench (2026-11-30, docs/14): which display the window fills when the globe is entered
+   * (`display`: 'window', the default, is the one it is on; or a monitor number) and at what integer
+   * fraction of it the picture is rendered (`fraction`). Read through `readWorkbenchSettings`.
+   * `display` is written by the user-only `hologram:setWorkbench`; `fraction` is file-only.
+   * `sound` (off, subtle, full) and `soundLevel` (0..1) are the Workbench's sound, written by the
+   * same channel; absent they are `subtle` at the default level (`savedWorkbenchSound`).
+   */
+  workbench?: Partial<WorkbenchSettings>;
 }
 
 /** The window's size in DIPs. */
@@ -124,7 +134,7 @@ export function holoScaleFor(width: number, height: number): 1 | 2 | 3 {
 }
 
 export interface HoloNavLayout {
-  /** The eight buttons in one row, or two rows of four. */
+  /** The buttons in one row, or two (nine since GEST joined on 2026-11-29: five, then four; hologram.css). */
   rows: 1 | 2;
   /** Icons with tooltips instead of words. */
   icons: boolean;
@@ -132,7 +142,7 @@ export interface HoloNavLayout {
 
 /**
  * How the nav fits: judged on the width in chrome pixels (CSS width / scale), so a window at
- * scale 2 lays out as one half its width at scale 1. Below 480 two rows of four; below 400, icons.
+ * scale 2 lays out as one half its width at scale 1. Below 480 two rows; below 400, icons.
  */
 export function holoNavLayout(width: number, scale: number): HoloNavLayout {
   const logical = width / Math.max(1, Math.floor(scale) || 1);
@@ -192,6 +202,8 @@ export interface HologramStatus {
   /** The window's size now, in DIPs, and its display's scale factor: the size grip's arithmetic. */
   size?: HologramSize;
   scaleFactor?: number;
+  /** The Workbench layout (docs/14): whether the window fills a display, which, and the render fraction. Absent from an older main. */
+  workbench?: WorkbenchStatus;
 }
 
 /**

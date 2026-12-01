@@ -3,6 +3,7 @@ import { app, Menu, nativeImage, screen, Tray, type BrowserWindow, type MenuItem
 import { TRAY_ICONS, TRAY_TOOLTIP, trayIconFor, trayIconPath, trayMenuTemplate, type TrayAction, type TrayState } from '@shared/tray.js';
 import { autostartState, setAutostart } from './autostart.js';
 import { desktopHandlersInUse, desktopStatus, setDesktopEnabled } from './desktop.js';
+import { gestureOsStatus, setGestureOsEnabled } from './gesture-os.js';
 import { openHologram } from './hologram-window.js';
 import { programRoot } from './home.js';
 import { boardWindow } from './main-window.js';
@@ -142,8 +143,31 @@ function act(action: TrayAction, checked: boolean): void {
   }
 }
 
+/**
+ * Gesture control of the desktop (docs/13 § Safety, S5): the one switch, `gesture.os.enabled`.
+ * MAIN-SIDE, like Desk control: it opens no channel and calls the same function the user-only
+ * `gestureOs:setEnabled` reaches. Switching it on starts the daemon and the injector and ends
+ * PAUSED, always (S2); the tray has no item that arms, and none that re-arms an emergency stop.
+ */
+function gestureItem(): MenuItemConstructorOptions {
+  let checked = false;
+  try { checked = gestureOsStatus().enabled; } catch (err) { console.warn(`[tray] could not read gesture control: ${(err as Error).message}`); }
+  return {
+    type: 'checkbox',
+    label: 'Gesture control',
+    checked,
+    click: (menuItem) => {
+      void setGestureOsEnabled(menuItem.checked).then(
+        (reply) => { if (!reply.ok) console.warn(`[tray] Gesture control: ${reply.say ?? 'failed'}`); },
+        (err: unknown) => console.warn(`[tray] Gesture control failed: ${(err as Error).message}`)
+      );
+    }
+  };
+}
+
 function buildMenu(): Menu {
-  const items: MenuItemConstructorOptions[] = trayMenuTemplate(state()).map((item) => {
+  const template = trayMenuTemplate(state());
+  const items: MenuItemConstructorOptions[] = template.map((item) => {
     if (item.type === 'separator') return { type: 'separator' };
     const id = item.id;
     if (item.type === 'checkbox') {
@@ -151,6 +175,9 @@ function buildMenu(): Menu {
     }
     return { type: 'normal', label: item.label, enabled: item.enabled !== false, click: () => act(id, false) };
   });
+  // Straight after Desk control, the other switch that can move the mouse.
+  const desk = template.findIndex((item) => item.type !== 'separator' && item.id === 'toggleDesktop');
+  items.splice(desk === -1 ? items.length : desk + 1, 0, gestureItem());
   return Menu.buildFromTemplate(items);
 }
 

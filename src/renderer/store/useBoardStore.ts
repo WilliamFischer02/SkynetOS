@@ -1,3 +1,4 @@
+import { confirmIfArmed } from '../ui/armedConfirm.js';
 import { failureLine } from '@shared/ui-copy.js';
 import { create } from 'zustand';
 import type { Board, BoardNode, NodeKind } from '@shared/types.js';
@@ -449,6 +450,8 @@ export const useBoardStore = create<BoardState>((set, get) => ({
   voiceStatus: VOICE_OFF,
   setVoiceStatus: (status) => set({ voiceStatus: status }),
   setVoiceEnabled: async (on) => {
+    // 2026-11-30: ON opens a microphone, so while hands are armed it asks first (ui/armedConfirm.ts). OFF is the hard mute and is never held up.
+    if (on && !(await confirmIfArmed('Switch voice on?', 'The microphone opens: JARVIS listens for the wake phrase, and then for one sentence at a time.', get().toast))) return;
     const status = await window.skynet['voice:setEnabled'](on);
     set({ voiceStatus: status });
     if (status.phase === 'unavailable' && status.error) get().toast('warn', status.error);
@@ -482,6 +485,8 @@ export const useBoardStore = create<BoardState>((set, get) => ({
   },
   approvePhantom: async (phantomId) => {
     const { boardId } = get();
+    // 2026-11-29: while hands are armed a pinch is a click, and this tick writes the board (ui/armedConfirm.ts).
+    if (!(await confirmIfArmed('Add this recommended node to the board?', 'The recommendation is approved: its node and wires are created, and it leaves the list.', get().toast))) return;
     /*
      * The bridge is built from CHANNELS once, when the window opens. A SkynetOS started before
      * recommendations existed has no `phantom:approve` at all, and calling it threw a TypeError
@@ -514,6 +519,7 @@ export const useBoardStore = create<BoardState>((set, get) => ({
   },
   dismissPhantom: async (phantomId) => {
     const { boardId } = get();
+    if (!(await confirmIfArmed('Dismiss this recommendation?', 'It is deleted from the board file.', get().toast))) return;
     // Closed on screen whatever happens next, so the X always responds.
     const close = (): void => set({ closedPhantoms: [...new Set([...get().closedPhantoms, phantomId])] });
     if (typeof window.skynet['phantom:dismiss'] !== 'function') {
@@ -917,6 +923,7 @@ export const useBoardStore = create<BoardState>((set, get) => ({
   },
 
   stopSession: async (sessionId) => {
+    if (!(await confirmIfArmed('Kill this session?', 'Its process tree is ended. Whatever it was in the middle of is lost.', get().toast))) return;
     const result = await window.skynet['session:stop'](sessionId);
     if (!result.ok) get().toast('warn', failureLine(result.error, 'COULD NOT STOP THE SESSION', 'close its terminal window by hand'));
     else get().toast('ok', 'session stopped');
@@ -930,6 +937,7 @@ export const useBoardStore = create<BoardState>((set, get) => ({
   },
 
   stopService: async (boardId, nodeId) => {
+    if (!(await confirmIfArmed('Stop this service?', 'Its process is ended.', get().toast))) return;
     const result = await window.skynet['service:stop'](boardId, nodeId);
     if (!result.ok) get().toast('warn', failureLine(result.error, 'COULD NOT STOP THE SERVICE', 'check its window, or end the process in task manager'));
     else get().toast('ok', 'service stopped');

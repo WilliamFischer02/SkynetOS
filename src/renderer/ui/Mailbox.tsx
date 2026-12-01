@@ -1,3 +1,4 @@
+import { confirmIfArmed } from './armedConfirm.js';
 import { StateBox } from './StateBox.js';
 import { PanelHead } from './PanelHead.js';
 import { useCallback, useEffect, useState } from 'react';
@@ -63,6 +64,7 @@ export function Mailbox(): React.JSX.Element | null {
 
   const send = async () => {
     if (!body.trim()) { toast('warn', 'NOTHING TO SEND'); return; }
+    if (!(await confirmIfArmed('Leave this in the mailbox?', "It is written as mail. Mail to the hands is read into the next JARVIS session's briefing.", toast))) return;
     const result = await window.skynet['mailbox:send'](side, {
       // The Face has no way to write here itself, so a message put in by hand is FROM the Face
       // as far as the Hands are concerned — that is exactly what carrying it across means.
@@ -88,6 +90,7 @@ export function Mailbox(): React.JSX.Element | null {
   };
 
   const archive = async (message: MailboxMessage) => {
+    if (!(await confirmIfArmed('Archive this message?', 'It is moved out of the inbox to the archive folder.', toast))) return;
     const result = await window.skynet['mailbox:archive'](side, message.file);
     if (!result.ok) { toast('fault', result.error ?? 'COULD NOT ARCHIVE'); return; }
     await refresh();

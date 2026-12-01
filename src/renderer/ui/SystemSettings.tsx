@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import type { AutostartState } from '@shared/boot.js';
 import { useBoardStore } from '../store/useBoardStore.js';
 import { UI_SCALE_CHOICES, resolveUiScale, uiScaleLabel } from '@shared/ui-scale.js';
+import { confirmIfArmed } from './armedConfirm.js';
 
 /**
  * The machine-level switches: start with Windows, the JARVIS face windows, and a face preview.
@@ -72,6 +73,14 @@ export function SystemSettings(): React.JSX.Element {
     }
   };
   const toggleAutostart = async (on: boolean): Promise<void> => {
+    // 2026-11-30: while hands are armed this tick may be a pinch (armedConfirm.ts). ON makes SkynetOS
+    // build and start itself at every sign-in; OFF removes the Run value, which may name another copy.
+    // Neither is on Ctrl+Z, so both ask first. A no leaves the box as Windows has it.
+    const what = on ? 'Start SkynetOS with Windows?' : 'Stop starting SkynetOS with Windows?';
+    const detail = on
+      ? 'At every sign-in it builds the latest code and starts it, with no console window.'
+      : 'The entry Windows runs at sign-in is removed. Ticking the box again points it at this copy.';
+    if (!(await confirmIfArmed(what, detail, toast))) return;
     const result = await window.skynet['app:setAutostart'](on);
     setAutostartState(result);
     if (!result.ok) toast('fault', result.error ?? 'COULD NOT CHANGE IT');

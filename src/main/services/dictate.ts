@@ -34,15 +34,48 @@ import { getSettings } from './settings.js';
 import { recordOnce, voiceStatus } from './voice.js';
 // 2026-09-27: a dictation TARGET window (dictate-target.ts), aimed before each take is typed.
 import { aimDictation, dictateTarget } from './dictate-target.js';
+import { ownRefusalFor } from './desktop.js';
 
 let status: DictateStatus = idleStatus(false);
 let stopRequested = false;
 let running: Promise<void> | null = null;
 
 function publish(patch: Partial<DictateStatus>): void {
+  // Every change of state while a dictation runs is stamped, so the END of every take is, typed or
+  // not, and so is the end of the dictation itself whichever way it ended (silence, a failure, the
+  // cap, his second press, an exception): the two seconds are counted from there.
+  if (status.phase !== 'idle') lastTypedAt = Date.now();
   status = { ...status, ...patch };
   for (const w of BrowserWindow.getAllWindows()) {
     if (!w.isDestroyed()) w.webContents.send('dictate:state', status);
+  }
+}
+
+/**
+ * THE AUTOMATION LOCK, dictation's share (docs/07 § Gesture control: "The switch and RE-ARM are not
+ * pressed by automation"). Gesture control is not switched on or re-armed while dictation is doing
+ * anything, or within `withinMs` of the last thing it did. Three things say so:
+ *
+ *   - the phase: a dictation is running, from his press to its last take;
+ *   - `acting`: keys are being typed, or "send it" is aiming a window and pressing Enter in it,
+ *     which happens OUTSIDE a take, with the phase idle, and can take longer than the two seconds;
+ *   - `lastTypedAt`: when any of that last began, ended, or changed state.
+ */
+let lastTypedAt = Number.NEGATIVE_INFINITY;
+let acting = 0;
+export function dictationRecent(withinMs: number): boolean {
+  return dictateStatus().phase !== 'idle' || acting > 0 || Date.now() - lastTypedAt < withinMs;
+}
+
+/** Around anything dictation does to another window outside a take ("send it"): locked from before it begins until `withinMs` after it ends. */
+export async function whileDictationActs<T>(work: () => Promise<T> | T): Promise<T> {
+  acting += 1;
+  lastTypedAt = Date.now();
+  try {
+    return await work();
+  } finally {
+    acting -= 1;
+    lastTypedAt = Date.now();
   }
 }
 
@@ -150,6 +183,15 @@ async function whisper(wav: Uint8Array, port: number): Promise<string> {
 export function typeText(text: string): Promise<void> {
   const pieces = chunkText(text).map(escapeSendKeys);
   if (!pieces.length) return Promise.resolve();
+  // Dictation never types into one of SkynetOS's own windows (docs/07; the same run-time rule as a
+  // plan step, services/desktop.ts `ownRefusalFor`): Space or Enter on a focused control of ours is a
+  // press, and those controls take a hand. The take is dropped and the reason logged.
+  lastTypedAt = Date.now();
+  const refusal = ownRefusalFor('keys');
+  if (refusal) {
+    console.log(`[dictate] not typed: ${refusal}`);
+    return Promise.resolve();
+  }
   const payload = Buffer.from(JSON.stringify(pieces), 'utf8').toString('base64');
   const script =
     'Add-Type -AssemblyName System.Windows.Forms; ' +
@@ -157,8 +199,13 @@ export function typeText(text: string): Promise<void> {
     'foreach ($p in $pieces) { [System.Windows.Forms.SendKeys]::SendWait($p); Start-Sleep -Milliseconds 20 }';
   return new Promise((resolve) => {
     let done = false;
-    const finish = (): void => { if (!done) { done = true; clearTimeout(timer); resolve(); } };
+    // Stamped again when the typing ENDS (a take, or the Enter of "send it"): the two-second lock on
+    // the gesture switch and RE-ARM is counted from the last key, not the first. And while the keys
+    // are still going out it is held by `acting`, however long PowerShell takes over them.
+    const finish = (): void => { if (!done) { done = true; lastTypedAt = Date.now(); acting -= 1; clearTimeout(timer); resolve(); } };
     const child = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', script], { windowsHide: true, stdio: ['ignore', 'ignore', 'pipe'] });
+    // Counted only once there is a process to end it: `finish` is the one place it is given back.
+    acting += 1;
     child.stderr?.on('data', (chunk: Buffer) => console.log(`[dictate] sendkeys: ${chunk.toString().trim().slice(0, 200)}`));
     child.on('exit', finish);
     child.on('error', (err) => { console.log(`[dictate] could not start powershell — ${err.message}`); finish(); });

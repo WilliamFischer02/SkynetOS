@@ -183,6 +183,7 @@ export class Post {
   private readonly program: Program;
   private readonly quad: Buffer;
   private paletteKey = '';
+  private paletteOf: readonly string[] | null = null;
   private readonly paletteData = new Float32Array(21);
   private readonly bandData = new Float32Array(8);
 
@@ -201,7 +202,10 @@ export class Post {
     gl.activeTexture(gl.TEXTURE0);
     gl.bindTexture(gl.TEXTURE_2D, scene);
     gl.uniform1i(p.uniforms['uScene']!, 0);
-    const key = u.palette.join(',');
+    // The palette is one of a few frozen lists (hologram.ts `paletteFor`): the same list is the same colours, so its
+    // string is made only when the list is another one, not on every frame. What is uploaded is what always was.
+    const key = u.palette === this.paletteOf ? this.paletteKey : u.palette.join(',');
+    this.paletteOf = u.palette;
     if (key !== this.paletteKey) {
       this.paletteKey = key;
       for (let i = 0; i < 7; i++) {
@@ -227,6 +231,59 @@ export class Post {
     gl.uniform1f(p.uniforms['uDither']!, num(u.dither, 1));
     for (let b = 0; b < 8; b++) this.bandData[b] = num(u.bands?.[b], 0);
     gl.uniform1fv(p.uniforms['uBands']!, this.bandData);
+    bindAttrib(gl, p.attribs['aPos']!, this.quad, 2);
+    gl.drawArrays(gl.TRIANGLES, 0, 6);
+  }
+
+  destroy(): void {
+    this.gl.deleteBuffer(this.quad.buffer);
+    this.gl.deleteProgram(this.program.program);
+  }
+}
+
+/*
+ * ── At a fraction (2026-11-30, docs/14-WORKBENCH.md § Fullscreen) ────────────────────────────────
+ *
+ * In the Workbench layout the intensity pass and the post pass above are rendered at 1/N of the
+ * canvas each way, and this pass draws the result to the canvas: device pixel (x, y) takes rendered
+ * pixel (x / N, y / N) by integer division, with `texelFetch`, so there is no sampler, no filter
+ * and no fractional coordinate anywhere. Every rendered pixel is an N x N block of whole device
+ * pixels, anchored at the canvas's bottom-left; where the canvas is not a multiple of N the last row
+ * or column of blocks is cropped. The dither's 4 x 4 cell and the odd-row scanline are whole blocks
+ * too, which is the point: it is the same picture as a smaller window's, drawn larger.
+ */
+const UPSCALE_FRAGMENT = `#version 300 es
+precision highp float;
+precision highp int;
+uniform sampler2D uTex;
+uniform int uN;
+out vec4 o;
+void main() {
+  o = texelFetch(uTex, ivec2(gl_FragCoord.xy) / uN, 0);
+}`;
+
+/** The sources, for the test that holds them to the rule (no WebGL in a test). */
+export const UPSCALE_PROGRAM = { vertex: VERTEX, fragment: UPSCALE_FRAGMENT } as const;
+
+export class Upscale {
+  private readonly program: Program;
+  private readonly quad: Buffer;
+
+  constructor(private readonly gl: WebGL2RenderingContext) {
+    this.program = createProgram(gl, VERTEX, UPSCALE_FRAGMENT, ['aPos'], ['uTex', 'uN']);
+    this.quad = createBuffer(gl, QUAD);
+  }
+
+  /** Draw `texture` to whatever is bound, each of its pixels `n` device pixels a side. */
+  draw(texture: WebGLTexture, n: number): void {
+    const gl = this.gl;
+    const p = this.program;
+    gl.useProgram(p.program);
+    gl.disable(gl.BLEND);
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D, texture);
+    gl.uniform1i(p.uniforms['uTex']!, 0);
+    gl.uniform1i(p.uniforms['uN']!, Math.max(1, Math.round(n)));
     bindAttrib(gl, p.attribs['aPos']!, this.quad, 2);
     gl.drawArrays(gl.TRIANGLES, 0, 6);
   }

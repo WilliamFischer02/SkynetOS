@@ -28,12 +28,21 @@ import type { EventName } from '@shared/ipc.js';
 import { onAwayLog, onAwayState, startPresence, stopPresence } from './services/presence.js';
 import { ensureAvatarFolder, stopAvatarWatchers } from './services/avatar-frames.js';
 import { closeAllFaces, initAvatarWindows } from './services/avatar-window.js';
-import { attachHologramScene, closeHologramWindow, hologramWindow, initHologramWindow, onHologramClosed, sendToHologram, showHologram } from './services/hologram-window.js';
+import { attachHologramScene, closeHologramWindow, hologramWindow, initHologramWindow, onHologramClosed, onHologramMinimized, sendToHologram, showHologram } from './services/hologram-window.js';
 import { say, setSpeechHandlers, startSpeechAtBoot, stopSpeaking, whenSpeechIdle } from './services/speech.js';
 import { setTurnEffects, setTurnHandlers } from './services/turn.js';
 import { setTurnTimingFile } from './services/turn-timing.js';
 import { onScene, startActivityFeed, stopActivityFeed } from './services/activity-feed.js';
-import { haltPlan, setDesktopHandlers } from './services/desktop.js';
+import { desktopAutomationRecent, haltPlan, setDesktopHandlers } from './services/desktop.js';
+import { dictationRecent } from './services/dictate.js';
+import { gestureOsActive, gestureOsIndicatorHidden, gestureVoiceApi, restoreGestureOs, setGestureOsHandlers, shutdownGestureOs, watchGestureOsDisplays } from './services/gesture-os.js';
+// docs/14 § Presence: live hands for the Workbench. The feed, the frame tap it rides on, and who has the hands.
+import { setGestureOsFrameTap, setGestureOsRoute } from './services/gesture-os.js';
+import { hologramStatus as workbenchLayoutStatus, hologramWorkbenchHasHands, onHologramWorkbenchHands } from './services/hologram-window.js';
+import { initWorkbenchHands } from './services/workbench-hands.js';
+import { initWorkbenchWorld } from './services/workbench-world.js';
+import { refreshWorldFlags, worldRev, worldSnapshot } from './services/globe-atlas-store.js';
+import { pauseIfArmed } from '@shared/gesture-os-words.js';
 import { remoteBroadcast, setRemoteDispatch, startRemoteIfEnabled, stopRemote } from './services/remote.js';
 import { callAsRemote } from './ipc.js';
 import { stopNodeMoods } from './services/avatar-mood.js';
@@ -1717,6 +1726,32 @@ async function runSmokeCapture(win: BrowserWindow, outDir: string): Promise<void
 let appQuitting = false;
 app.on('before-quit', () => { appQuitting = true; });
 
+/*
+ * Gesture control of the desktop (docs/13 § Safety, S1): the quit WAITS for the injector. While a
+ * daemon or an injector exists the first quit is held, a `release` is written, the injector's
+ * dispose is awaited (its stdin closes, the helper lets go of anything it holds and leaves) and the
+ * daemon is stopped; then the quit is asked for again and goes through. With gesture control off
+ * this does nothing at all. The wait is bounded: a helper that will not leave is killed by its
+ * owner after 3 s, and nothing here holds the quit past 5. If main dies instead of quitting, the
+ * helper's stdin closes all the same and it releases by itself.
+ */
+let gestureQuit: 'idle' | 'waiting' | 'done' = 'idle';
+app.on('before-quit', (event) => {
+  if (gestureQuit === 'done' || !gestureOsActive()) return;
+  event.preventDefault();
+  if (gestureQuit === 'waiting') return;
+  gestureQuit = 'waiting';
+  const finish = (): void => {
+    if (gestureQuit === 'done') return;
+    gestureQuit = 'done';
+    app.quit();
+  };
+  const backstop = setTimeout(finish, 5000);
+  void shutdownGestureOs()
+    .catch((err: unknown) => console.warn('[gesture-os] shutdown failed:', (err as Error).message))
+    .finally(() => { clearTimeout(backstop); finish(); });
+});
+
 function closeState(closing: AppWindow | null): CloseState {
   // Voice that cannot be read counts as off: the safe answer is to quit, never to run on unseen.
   let voiceOn = false;
@@ -1968,6 +2003,94 @@ app.whenReady().then(async () => {
   if (!process.env['SKYNET_SMOKE_DIR']) deferred.push({ name: 'activity-feed', run: () => startActivityFeed() });
   setDesktopHandlers({ onState: (state) => toBoardAndHologram('desktop:state', state) });
   /*
+   * Gesture control of the desktop (docs/13; services/gesture-os.ts). Its status goes to the board
+   * and the JARVIS window and nowhere else: never to a remote device. A change to the displays lets
+   * go and pauses. If the switch was on when the app closed, the daemon and the injector come back
+   * after the first paint, and it ends PAUSED whatever the file says (S2). Never in a smoke capture.
+   */
+  setGestureOsHandlers({
+    onState: (status) => toBoardAndHologram('gestureOs:state', status),
+    /*
+     * The indicator's only home is the JARVIS window, and hands never move the mouse with it off
+     * screen. Opened without writing `hologram.enabled` and without taking focus (as `--voice-only`
+     * opens it); restored if it was minimised. True when it exists and is not minimised.
+     */
+    showIndicator: () => {
+      showHologram(false);
+      const holo = hologramWindow();
+      if (!holo) return false;
+      if (holo.isMinimized()) holo.restore();
+      return !holo.isMinimized();
+    },
+    /*
+     * S6: every visible SkynetOS window that is neither the board nor the JARVIS window. Those are
+     * the ones that can show an agent's prompt or an embedded claude.ai page (a chat window, a face
+     * window); a gesture presses nothing on them. Named by exclusion, so a window added later is
+     * covered until someone decides otherwise.
+     */
+    agentSurfaces: () => {
+      const board = boardWindow();
+      const holo = hologramWindow();
+      return BrowserWindow.getAllWindows()
+        .filter((win) => !win.isDestroyed() && win !== board && win !== holo && win.isVisible() && !win.isMinimized())
+        .map((win) => win.getBounds());
+    },
+    // A plan, a taught action's replay or dictation, running or within the last two seconds.
+    automationRecent: (withinMs) => desktopAutomationRecent(withinMs) || dictationRecent(withinMs)
+  });
+  // Closed for real, or minimised (the OS close is a minimise here): armed, that pauses, released first.
+  onHologramClosed(() => gestureOsIndicatorHidden());
+  onHologramMinimized(() => gestureOsIndicatorHidden());
+  watchGestureOsDisplays();
+  /*
+   * Live hands for the Workbench (docs/14 § Presence; services/workbench-hands.ts). While the JARVIS
+   * window's globe is INSIDE (the window laid out as the Workbench, or its page's word that it went
+   * inside in the window as it is: `hologramWorkbenchHasHands`), each camera frame the gesture service
+   * receives is also sent to THAT window as `workbench:hands`: to its webContents and nowhere else
+   * (never the board, never a remote device), and nothing can ask for it. The route follows that one
+   * answer (`hologram:setWorkbench` in ipc.ts; here the window closing, and every other change to it:
+   * the page reloading, a display that went): inside, the desktop machine is let go of and kept paused.
+   */
+  const workbenchFeed = initWorkbenchHands({
+    send: (sample) => {
+      const holo = hologramWindow();
+      if (!holo || holo.webContents.isLoading()) return false;
+      holo.webContents.send('workbench:hands' satisfies EventName, sample);
+      return true;
+    },
+    setRoute: (route) => setGestureOsRoute(route),
+    windowHasWorkbench: () => hologramWorkbenchHasHands(),
+    log: (line) => console.warn(`[workbench-hands] ${line}`)
+  });
+  setGestureOsFrameTap((frame, atMs) => workbenchFeed.frame(frame, atMs));
+  onHologramClosed(() => workbenchFeed.follow(false));
+  onHologramWorkbenchHands((has) => workbenchFeed.follow(has));
+  /*
+   * The Workbench's map (docs/14 § The world; services/workbench-world.ts). While the JARVIS window
+   * is laid out as the Workbench it is sent the store's whole map: on entering, when a slot changes
+   * hands, and when a look at the disk changed an answer. To THAT window's webContents and nowhere
+   * else (never the board, never a remote device), and nothing can ask for it.
+   */
+  const workbenchMap = initWorkbenchWorld({
+    send: (snapshot) => {
+      const holo = hologramWindow();
+      if (!holo || holo.webContents.isLoading()) return false;
+      holo.webContents.send('workbench:world' satisfies EventName, snapshot);
+      return true;
+    },
+    snapshot: () => worldSnapshot(),
+    rev: () => worldRev(),
+    refreshFlags: () => refreshWorldFlags(),
+    windowHasWorkbench: () => workbenchLayoutStatus().workbench?.on === true,
+    setTicker: (fn, ms) => setInterval(fn, ms),
+    clearTicker: (handle) => clearInterval(handle as NodeJS.Timeout),
+    log: (line) => console.warn(`[workbench-world] ${line}`)
+  });
+  onHologramClosed(() => workbenchMap.follow(false));
+  if (!process.env['SKYNET_SMOKE_DIR']) {
+    deferred.push({ name: 'gesture-os', run: () => { void restoreGestureOs().catch((err: unknown) => console.warn('[gesture-os] could not start:', (err as Error).message)); } });
+  }
+  /*
    * One turn at a time (services/turn.ts, docs/11): the turn's state goes to both windows; a
    * sentence that starts a turn goes to the board to be acted on (and to the hologram to be shown)
    * as `voice:heard`, carrying its turn id. What the engine may do itself: say a line ("One moment.",
@@ -1986,7 +2109,13 @@ app.whenReady().then(async () => {
   setTurnEffects({
     say: (text) => say({ text, interrupt: false }),
     whenSpeechIdle: (timeoutMs) => whenSpeechIdle(timeoutMs),
-    halt: () => { haltPlan(); },
+    halt: () => {
+      haltPlan();
+      // Every stop the turn engine makes (`turn:stop` from Esc or STOP, "Jarvis, stop" said while a
+      // turn is busy, its own watchdog) also pauses gesture control of the desktop when it is armed,
+      // with or without a board open (docs/13 § Voice). Handed the three-request API: no switch, no re-arm.
+      void pauseIfArmed(gestureVoiceApi).then((also) => { if (also === 'failed') console.warn('[gesture-os] a stop could not pause the gestures'); });
+    },
     stopSpeaking: () => { stopSpeaking(); }
   });
   // The scene (what Claude Code is touching) reaches the JARVIS window as `hologram:scene` (F1).

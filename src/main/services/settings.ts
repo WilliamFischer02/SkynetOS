@@ -7,7 +7,9 @@ import { DEFAULT_AWAY_MINUTES, clampAwayMinutes, isAwayMode, type AwayMode } fro
 import { AWAY_DEFAULT_MODEL } from '@shared/away.js';
 import { DEFAULT_VOICE, type VoiceSettings } from '@shared/voice.js';
 import { DEFAULT_VISION, type VisionSettings } from '@shared/vision.js';
+import type { GestureSettings } from '@shared/gesture-os-status.js';
 import { DEFAULT_HOLOGRAM, clampHologramSize, type HologramSettings, type HologramSize } from '@shared/hologram.js';
+import { checkWorkbenchSound, type WorkbenchSoundChange } from '@shared/workbench-layout.js';
 import { DEFAULT_SPEECH, type SpeechSettings } from '@shared/speech.js';
 import { DEFAULT_CONVERSE, type ConverseSettings } from '@shared/converse.js';
 import { DEFAULT_DESKTOP, type DesktopSettings } from '@shared/desktop.js';
@@ -157,7 +159,15 @@ export interface Settings {
    * repo is public), so they are per-machine like `boot.vbs` and are never committed.
    */
   voice: VoiceSettings;
-  gesture: VisionSettings;
+  /**
+   * The same block holds two things. `VisionSettings` is the 2026-09-12 webcam engine that drives
+   * the board. `GestureSettings` (`gesture.os`, `gesture.daemon`, `gesture.watch`; docs/13) is the
+   * depth camera driving the Windows desktop: `gesture.os.enabled` is its ONE switch, off by
+   * default, written only by `setGestureOsEnabled` below (the user-only `gestureOs:setEnabled` and
+   * the tray), or by hand in the file. Nothing in it has a default here: it is read through
+   * `gestureOsConfig` (packages/shared/gesture-os-settings.ts), which checks every field.
+   */
+  gesture: VisionSettings & GestureSettings;
 
   /**
    * JARVIS Voice (docs/11-JARVIS-VOICE.md): the hologram window, speech playback and desktop
@@ -556,6 +566,30 @@ export function setHologramDesk(on: boolean): { ok: boolean; error?: string } {
   return writeSwitch({ ...s, hologram: { ...s.hologram, desk: on === true } });
 }
 
+/**
+ * Which display the Workbench fills (`hologram.workbench.display`, docs/14): 'window' or a monitor
+ * number. Written only by `hologram:setWorkbench`. A view preference; grants nothing. The render
+ * fraction beside it stays file-only.
+ */
+export function setHologramWorkbenchDisplay(display: 'window' | number): { ok: boolean; error?: string } {
+  const s = getSettings();
+  return writeSwitch({ ...s, hologram: { ...s.hologram, workbench: { ...(s.hologram.workbench ?? {}), display } } });
+}
+
+/**
+ * The Workbench's sound (`hologram.workbench.sound`: off, subtle or full; `.soundLevel`: 0 to 1;
+ * docs/14). Written only by `hologram:setWorkbench`. A view preference; grants nothing. Either key
+ * or both; the other, and `display` and `fraction` beside them, are left as they are. CHECKED here
+ * too (`checkWorkbenchSound`): a word that is not one of the three or a level outside 0..1 is
+ * refused in words and nothing is written. Never clamped, never guessed.
+ */
+export function setHologramWorkbenchSound(change: WorkbenchSoundChange): { ok: boolean; error?: string } {
+  const checked = checkWorkbenchSound(change);
+  if (!checked.ok) return { ok: false, error: checked.error };
+  const s = getSettings();
+  return writeSwitch({ ...s, hologram: { ...s.hologram, workbench: { ...(s.hologram.workbench ?? {}), ...checked.change } } });
+}
+
 /** Which Windows voice speaks (`speech.voice`). Written only by `speech:setVoice`, from the installed list. */
 export function setSpeechVoice(voice: string): { ok: boolean; error?: string } {
   const s = getSettings();
@@ -571,6 +605,19 @@ export function setSpeechBackend(backend: SpeechSettings['backend'], profile: st
 export function setDesktopEnabled(on: boolean): { ok: boolean; error?: string } {
   const s = getSettings();
   return writeSwitch({ ...s, desktop: { ...s.desktop, enabled: on === true } });
+}
+
+/**
+ * Gesture control of the desktop on or off, and ONLY that: `gesture.os.enabled` (docs/13 § Safety,
+ * S5). The one writer besides a hand in the file. Reached only from services/gesture-os.ts
+ * `setEnabled`, which only the user-only `gestureOs:setEnabled` and the tray call: in neither
+ * AGENT_METHODS nor REMOTE_METHODS (test/gesture-os-contract.test.ts). It opens a camera and can
+ * press the mouse, so it is nobody's to switch but William's. The stop key, the daemon's home and
+ * everything else under `gesture.os`, `gesture.daemon` and `gesture.watch` stay file-only.
+ */
+export function setGestureOsEnabled(on: boolean): { ok: boolean; error?: string } {
+  const s = getSettings();
+  return writeSwitch({ ...s, gesture: { ...s.gesture, os: { ...(s.gesture.os ?? {}), enabled: on === true } } });
 }
 
 /**

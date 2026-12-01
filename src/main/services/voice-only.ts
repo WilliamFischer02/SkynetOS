@@ -5,11 +5,13 @@ import { replyFor } from '@shared/desktop.js';
 import type { BoardHit } from '@shared/board-voice.js';
 import type { VoiceHeard } from '@shared/voice.js';
 import { routeWithoutBoard } from '@shared/voice-only.js';
+import { STOP_ALSO_SAY, carryOutGestureVoice, pauseIfArmed } from '@shared/gesture-os-words.js';
 import { loadBoard } from './board-store.js';
 import { converse } from './converse.js';
 import { desktopStatus, haltPlan, listApps, runPlan } from './desktop.js';
 import { catalogue } from './bookmarks.js';
 import { dictateSetTarget } from './dictate-target.js';
+import { gestureVoiceApi } from './gesture-os.js';
 import { runNamedAction, sendHologramControl } from './hologram-control.js';
 import { planAndRun } from './planner.js';
 import { say, speechStatus, stopSpeaking } from './speech.js';
@@ -71,6 +73,18 @@ async function sayAndFinish(turnId: number | undefined, line: string): Promise<v
   if (turnId !== undefined) await finishTurn(turnId, line || undefined);
 }
 
+/**
+ * "Stop", "hands off" and "manual control off" all mean stop: whatever else they do, gesture control
+ * of the desktop is paused when it is armed, and the line says what really happened (docs/13 § Voice;
+ * `pauseIfArmed`, packages/shared/gesture-os-words.ts, the same function the board window calls).
+ * Not armed, nothing is asked of it and nothing is added. It is handed `gestureVoiceApi`, which has
+ * no switch and no re-arm in it.
+ */
+async function alsoPauseGestures(line: string): Promise<string> {
+  const also = STOP_ALSO_SAY[await pauseIfArmed(gestureVoiceApi)];
+  return [line, also].filter(Boolean).join(' ');
+}
+
 /** What the result of a main-side call says, in one line, as actOnIntent words it for the board. */
 async function carryOut(route: ReturnType<typeof routeWithoutBoard>, intent: ReturnType<typeof resolveIntent>): Promise<string> {
   switch (route.via) {
@@ -81,6 +95,14 @@ async function carryOut(route: ReturnType<typeof routeWithoutBoard>, intent: Ret
     }
     case 'hologram': {
       if (intent.kind !== 'hologram') return intent.say;
+      if (intent.control.op === 'gesture') {
+        // "Gesture mode", "pause gestures", "check gestures" (2026-11-29, docs/13 § Voice). Carried out
+        // HERE, in main, not forwarded to a window: the reply is what gesture control really answered
+        // (armed, refused and why, the check's own lines). A sentence reaches arm, pause and check and
+        // nothing else: the switch and the re-arm are not in `gestureVoiceApi` (S3, S5).
+        const result = await carryOutGestureVoice(intent.control.request, gestureVoiceApi, { switchWords: intent.control.switchWords === true });
+        return result.say;
+      }
       const result = await sendHologramControl(intent.control);
       return result.ok ? (result.said || intent.say) : (result.error ?? 'THE JARVIS WINDOW DID NOT ANSWER');
     }
@@ -102,11 +124,15 @@ async function carryOut(route: ReturnType<typeof routeWithoutBoard>, intent: Ret
     case 'stop':
       try { haltPlan(); } catch { /* no plan */ }
       try { stopSpeaking(); } catch { /* no sidecar */ }
-      return route.line;
+      // "Jarvis, stop" stops the hands too.
+      return alsoPauseGestures(route.line);
     case 'voice':
       setVoiceEnabled(route.on);
       return route.line;
     case 'say':
+      // "Hands off", "manual control off": the board's part needs the board, and is said as such; the
+      // hands on the DESKTOP are paused all the same.
+      if (intent.kind === 'view' && intent.action.type === 'gestureControl' && !intent.action.on) return alsoPauseGestures(route.line);
       return route.line;
     case 'plan':
       // Handled by the caller: the planner and conversation own their turns.

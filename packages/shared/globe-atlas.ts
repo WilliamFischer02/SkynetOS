@@ -106,6 +106,119 @@ export function isSecretPath(path: string): boolean {
   return SECRET_NAME.test(name);
 }
 
+/** A secret by its own NAME (a key, an env file, a credential store), wherever it lies. */
+export function isSecretName(path: string): boolean {
+  return SECRET_NAME.test(normalisePath(path).split('/').pop() ?? '');
+}
+
+/*
+ * ── The glyph: HoloKind, one level finer (2026-11-30, docs/14-WORKBENCH.md § The world) ─────────────
+ *
+ * `HoloKind` says what a file is to the CENTRE of the globe: which panel draws it (a document is
+ * paper, code is a terminal, a model is a wireframe). Eight values, and the hologram's switches are
+ * exhaustive over them. On the Workbench's wall four thousand files are side by side, and "code" is
+ * most of them, so each kind is divided once more into the GLYPH a file is drawn with: source code by
+ * language family, a typeset page apart from plain prose, data apart from settings, and the kinds
+ * `kindOf` has always called `other` (sound, an archive, a font, a notebook, a log, a secret).
+ *
+ * It is the same taxonomy, not a second one: every glyph names the HoloKind it divides
+ * (`GLYPH_KIND`), and for every path `kindOf` has an opinion about, the glyph's kind IS that opinion
+ * (test/workbench-icons.test.ts holds the two tables to it). `kindOf` itself is unchanged, so the
+ * centre panel draws what it always drew.
+ */
+export type HoloGlyph =
+  | 'drive' | 'repo' | 'folder'
+  | 'code-web' | 'code-script' | 'code-systems' | 'code-managed' | 'code-shell'
+  | 'markup' | 'doc' | 'paper'
+  | 'data' | 'config'
+  | 'image' | 'audio' | 'video' | 'model'
+  | 'archive' | 'exe' | 'font' | 'notebook' | 'log' | 'secret' | 'other';
+
+/** Every glyph, in the order the icon atlas holds them (workbench-icons.ts). Append; never reorder. */
+export const HOLO_GLYPHS: readonly HoloGlyph[] = [
+  'drive', 'repo', 'folder',
+  'code-web', 'code-script', 'code-systems', 'code-managed', 'code-shell',
+  'markup', 'doc', 'paper',
+  'data', 'config',
+  'image', 'audio', 'video', 'model',
+  'archive', 'exe', 'font', 'notebook', 'log', 'secret', 'other'
+];
+
+/** The HoloKind each glyph divides. */
+export const GLYPH_KIND: Record<HoloGlyph, HoloKind> = {
+  drive: 'folder', repo: 'folder', folder: 'folder',
+  'code-web': 'code', 'code-script': 'code', 'code-systems': 'code', 'code-managed': 'code', 'code-shell': 'code',
+  markup: 'code', doc: 'doc', paper: 'doc',
+  data: 'code', config: 'code',
+  image: 'image', audio: 'other', video: 'video', model: 'model',
+  archive: 'other', exe: 'exe', font: 'other', notebook: 'other', log: 'other', secret: 'other', other: 'other'
+};
+
+/** What each glyph is called on the wall and on the contact sheet. */
+export const GLYPH_NAME: Record<HoloGlyph, string> = {
+  drive: 'DRIVE', repo: 'REPO', folder: 'FOLDER',
+  'code-web': 'JS/TS', 'code-script': 'SCRIPT', 'code-systems': 'SYSTEMS', 'code-managed': 'MANAGED', 'code-shell': 'SHELL',
+  markup: 'MARKUP', doc: 'TEXT', paper: 'PAPER',
+  data: 'DATA', config: 'CONFIG',
+  image: 'IMAGE', audio: 'AUDIO', video: 'VIDEO', model: 'MODEL',
+  archive: 'ARCHIVE', exe: 'PROGRAM', font: 'FONT', notebook: 'NOTEBOOK', log: 'LOG', secret: 'SECRET', other: 'OTHER'
+};
+
+const glyphTable = (rows: Partial<Record<HoloGlyph, string>>): Record<string, HoloGlyph> => {
+  const out: Record<string, HoloGlyph> = {};
+  for (const [glyph, list] of Object.entries(rows) as [HoloGlyph, string][]) for (const ext of list.split(' ')) if (ext) out[ext] = glyph;
+  return out;
+};
+
+/** By extension. Source code is divided by language family: what runs it, not what it is for. */
+export const GLYPH_BY_EXT: Readonly<Record<string, HoloGlyph>> = glyphTable({
+  'code-web': 'ts tsx js jsx mjs cjs mts cts vue svelte astro coffee',
+  'code-script': 'py pyw pyi rb lua pl pm php r jl tcl ex exs clj gd',
+  'code-systems': 'c h cpp hpp cc cxx hh hxx rs go zig asm s ino glsl hlsl wgsl vert frag comp m mm',
+  'code-managed': 'java kt kts cs fs vb scala groovy gradle swift dart',
+  'code-shell': 'ps1 psm1 psd1 sh bash zsh fish awk nu',
+  markup: 'html htm xhtml xml css scss sass less xsl xaml',
+  doc: 'md markdown txt rst adoc org tex',
+  paper: 'pdf docx doc odt rtf epub pptx ppt odp',
+  data: 'json jsonl json5 ndjson geojson csv tsv xlsx xls ods sql db sqlite sqlite3 parquet avro npy npz h5 hdf5 pkl proto graphql gql',
+  config: 'yaml yml toml ini cfg conf config properties lock plist reg inf manifest editorconfig',
+  image: 'png jpg jpeg gif webp bmp svg ico tif tiff psd xcf kra ase aseprite heic avif dds tga exr hdr',
+  audio: 'mp3 wav flac ogg oga m4a aac wma opus aiff aif mid midi',
+  video: 'mp4 m4v mov mkv webm avi wmv flv mpg mpeg 3gp ogv',
+  model: 'obj stl gltf glb fbx blend dae 3ds ply step stp iges igs 3mf usd usdz usda abc',
+  archive: 'zip 7z rar tar gz tgz bz2 xz zst cab iso img dmg jar war apk nupkg whl gem deb rpm pak',
+  exe: 'exe bat cmd lnk msi com scr dll appx msix',
+  font: 'ttf otf woff woff2 eot ttc fon',
+  notebook: 'ipynb rmd qmd',
+  log: 'log trace etl evtx'
+});
+
+/** Files known by their whole name, lower case: they have no extension to go by. */
+const GLYPH_BY_NAME: Readonly<Record<string, HoloGlyph>> = {
+  makefile: 'code-shell', dockerfile: 'config', jenkinsfile: 'config', procfile: 'config', gemfile: 'config', rakefile: 'code-script',
+  license: 'doc', licence: 'doc', readme: 'doc', changelog: 'doc', notice: 'doc', authors: 'doc', copying: 'doc', todo: 'doc'
+};
+
+/**
+ * The glyph for a path. A bare drive (`C:/`) is a drive; a folder the caller knows to be a repo's
+ * root is a repo; a folder is a folder; a secret by name is a secret whatever its extension; then
+ * the extension, then the whole name; a dotfile (`.gitignore`) is configuration. Like `kindOf`, a
+ * bare name without an extension is not assumed to be a folder: `LICENSE` is a file.
+ */
+export function glyphOf(path: string, opts: { directory?: boolean; repo?: boolean } = {}): HoloGlyph {
+  const p = normalisePath(path);
+  if (/^[a-z]:$/.test(p) || /^\/\/[^/]+\/[^/]+$/.test(p)) return 'drive';
+  if (opts.repo) return 'repo';
+  if (opts.directory || /[\\/]$/.test(path)) return 'folder';
+  if (isSecretName(p)) return 'secret';
+  const byExt = GLYPH_BY_EXT[extensionOf(p)];
+  if (byExt) return byExt;
+  const name = p.split('/').pop() ?? '';
+  const byName = GLYPH_BY_NAME[name];
+  if (byName) return byName;
+  return name.startsWith('.') && name.length > 1 ? 'config' : 'other';
+}
+
 /**
  * The moons (William, 2026-11-11): small spheres orbiting the globe that hold the files that do
  * not belong on the main terrain, so a render, a dependency tree or a download never crowds the

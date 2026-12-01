@@ -1,5 +1,14 @@
-import { describe, expect, it } from 'vitest';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { LAT_BANDS, LON_CELLS, MAX_LAT, MOON_IDS, cellOf, coordFor, extensionOf, hash32, isMoonId, kindOf, moonOf, parentOf } from '../packages/shared/globe-atlas.js';
+import { slotAt, slotGraph } from '../packages/shared/workbench-slots.js';
+
+// For the store's tests at the foot of this file: Electron and the settings are stand-ins, the disk a temporary folder.
+const disk = vi.hoisted(() => ({ userData: '' }));
+vi.mock('electron', () => ({ app: { getPath: () => disk.userData } }));
+vi.mock('../src/main/services/settings.js', () => ({ getSettings: () => ({ devRoots: ['C:/dev'] }) }));
 
 /**
  * Pins are permanent. The whole point of the globe is that William learns where things live, so
@@ -131,5 +140,127 @@ describe('moonOf: the files that live on a moon, not the terrain', () => {
     for (const id of MOON_IDS) expect(isMoonId(id)).toBe(true);
     expect(isMoonId('globe')).toBe(false);
     expect(isMoonId(undefined)).toBe(false);
+  });
+});
+
+/*
+ * ── The store on disk (src/main/services/globe-atlas-store.ts), 2026-11-30 ──────────────────────────
+ *
+ * The slot table's rules are held in test/workbench-slots.test.ts. Here it is the file under it: the
+ * old atlas brought over once and kept, a moon's pins left exactly as they were, the map written and
+ * read back the same, an unreadable file never written over, and what the disk says of each path.
+ * Electron and the settings are stand-ins; the disk is a real temporary folder.
+ */
+describe('the atlas store: one slot a file, on disk', () => {
+  type Store = typeof import('../src/main/services/globe-atlas-store.js');
+  const fresh = async (): Promise<Store> => { vi.resetModules(); return import('../src/main/services/globe-atlas-store.js'); };
+  const atlasFile = (): string => join(disk.userData, 'globe-atlas.json');
+  const arc = (a: { lat: number; lon: number }, b: { lat: number; lon: number }): number => {
+    const r = Math.PI / 180;
+    const c = Math.sin(a.lat * r) * Math.sin(b.lat * r) + Math.cos(a.lat * r) * Math.cos(b.lat * r) * Math.cos((a.lon - b.lon) * r);
+    return Math.acos(Math.max(-1, Math.min(1, c))) / r;
+  };
+  const norm = (p: string): string => p.replace(/\\/g, '/').toLowerCase();
+
+  beforeEach(() => { disk.userData = mkdtempSync(join(tmpdir(), 'skynetos-atlas-')); });
+  afterEach(() => { rmSync(disk.userData, { recursive: true, force: true }); });
+
+  it('gives a path the coordinate of a slot of its own, the same every time, and writes the table', async () => {
+    const store = await fresh();
+    const g = slotGraph();
+    const a = store.pinFor('C:\\dev\\SkynetOS\\handoff.md', 1000);
+    expect(store.pinFor('c:/dev/skynetos/handoff.md/', 2000)).toEqual(a);
+    const slot = slotAt(g, a.lat, a.lon);
+    expect(a.lat).toBeCloseTo(g.lat[slot]!, 3);
+    expect(a.lon).toBeCloseTo(g.lon[slot]!, 3);
+    // Siblings no longer share a cell: each has its own slot, side by side.
+    const b = store.pinFor('C:/dev/SkynetOS/README.md', 3000);
+    expect(slotAt(g, b.lat, b.lon)).not.toBe(slot);
+    expect(arc(a, b)).toBeLessThan(5);
+    expect(store.atlasSize()).toBe(2);
+    store.flushAtlas();
+    const file = JSON.parse(readFileSync(atlasFile(), 'utf8'));
+    expect(file).toMatchObject({ v: 2, n: 4096 });
+    expect(file.slots).toContainEqual(['c:/dev/skynetos/handoff.md', slot, 1000, 2000, 2]);
+    // A new run reads the same map.
+    const again = await fresh();
+    expect(again.pinFor('C:/dev/SkynetOS/handoff.md', 4000)).toEqual(a);
+    expect(again.pinFor('C:/dev/SkynetOS/README.md', 4000)).toEqual(b);
+    expect(again.atlasSize()).toBe(2);
+  });
+
+  it('brings the old atlas over once: each pin to a slot near where it was, the old file kept, moons untouched', async () => {
+    const old: Record<string, { lat: number; lon: number; firstSeen: number }> = {};
+    for (let i = 0; i < 60; i++) { const p = `c:/dev/project-${i % 6}/src/file-${i}.ts`; old[p] = { ...coordFor(p), firstSeen: 1_700_000_000_000 + i }; }
+    // A moon's pin is kept exactly, even one that `coordFor` would not give today.
+    old['c:/dev/skynetos/node_modules/react/index.js'] = { lat: 12.345, lon: -67.891, firstSeen: 5 };
+    const text = `${JSON.stringify(old)}\n`;
+    writeFileSync(atlasFile(), text, 'utf8');
+    const log = vi.spyOn(console, 'log').mockImplementation(() => undefined);
+    const store = await fresh();
+    const seen = new Set<number>();
+    for (const [path, pin] of Object.entries(old)) {
+      const now = store.pinFor(path, 1_800_000_000_000);
+      if (moonOf(path)) { expect(now).toEqual({ lat: 12.345, lon: -67.891 }); continue; }
+      // Ten siblings shared each old cell: each is now within a few slots of it.
+      expect(arc(now, pin), path).toBeLessThan(12);
+      seen.add(slotAt(slotGraph(), now.lat, now.lon));
+    }
+    expect(seen.size).toBe(60);
+    expect(log.mock.calls.some((c) => /the old atlas was brought over: 60 pins/.test(String(c[0])))).toBe(true);
+    expect(readFileSync(join(disk.userData, 'globe-atlas.v1.json'), 'utf8')).toBe(text);
+    store.flushAtlas();
+    const file = JSON.parse(readFileSync(atlasFile(), 'utf8'));
+    expect(file.v).toBe(2);
+    expect(file.slots.length).toBe(60);
+    expect(file.moons['c:/dev/skynetos/node_modules/react/index.js']).toMatchObject({ lat: 12.345, lon: -67.891 });
+    // Once: the next run reads the new file and moves nothing.
+    const again = await fresh();
+    for (const path of Object.keys(old)) expect(again.pinFor(path, 1_800_000_000_001)).toEqual(store.pinFor(path, 1_800_000_000_001));
+    expect(readFileSync(join(disk.userData, 'globe-atlas.v1.json'), 'utf8')).toBe(text);
+    log.mockRestore();
+  });
+
+  it('never writes over a file it could not read', async () => {
+    writeFileSync(atlasFile(), '{ this is not json', 'utf8');
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const store = await fresh();
+    const pin = store.pinFor('C:/dev/a/b.ts', 1);
+    expect(store.pinFor('C:/dev/a/b.ts', 2)).toEqual(pin);
+    store.flushAtlas();
+    expect(readFileSync(atlasFile(), 'utf8')).toBe('{ this is not json');
+    expect(errors).toHaveBeenCalledTimes(1);
+    errors.mockRestore();
+  });
+
+  it('keeps a file of a moon off the terrain, finds a repo by its .git, and asks the disk what is still there', async () => {
+    const repo = join(disk.userData, 'Repo');
+    mkdirSync(join(repo, '.git'), { recursive: true });
+    mkdirSync(join(repo, 'src'));
+    writeFileSync(join(repo, 'src', 'main.ts'), 'x');
+    const store = await fresh();
+    store.pinFor(join(repo, 'src', 'main.ts'), 10);
+    store.pinFor(join(repo, 'src', 'gone.ts'), 11);
+    store.pinFor(join(repo, 'src'), 12);
+    // A dependency goes to its moon with the old grid's coordinate, and takes no slot.
+    const dep = join(repo, 'node_modules', 'x', 'index.js');
+    expect(store.pinFor(dep, 13)).toEqual(coordFor(dep));
+    const snap = store.worldSnapshot(20);
+    expect(snap.entries.map((e) => e.path).sort()).toEqual([join(repo, 'src'), join(repo, 'src', 'gone.ts'), join(repo, 'src', 'main.ts')].map(norm).sort());
+    expect(snap.roots).toEqual([norm(repo)]);
+    expect(snap.containers).toEqual(['c:/dev']);
+    expect(snap.n).toBe(4096);
+    // What the disk says: a folder, a file that is there, a file that is not. Never removed.
+    const rev = store.worldRev();
+    expect(await store.refreshWorldFlags(256, 1_000_000)).toBe(3);
+    expect(store.worldRev()).not.toBe(rev);
+    const after = store.worldSnapshot(21);
+    const of = (name: string) => after.entries.find((e) => e.path.endsWith(name))!;
+    expect(of('/src')).toMatchObject({ dir: true });
+    expect(of('main.ts')).not.toHaveProperty('missing');
+    expect(of('gone.ts')).toMatchObject({ missing: true });
+    expect(after.entries.length).toBe(3);
+    // Asked again within the minute: nothing is asked, nothing changes.
+    expect(await store.refreshWorldFlags(256, 1_000_500)).toBe(0);
   });
 });

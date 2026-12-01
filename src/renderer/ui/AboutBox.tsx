@@ -1,3 +1,4 @@
+import { confirmIfArmed } from './armedConfirm.js';
 import { PanelHead } from './PanelHead.js';
 import { useEffect, useState } from 'react';
 import { useBoardStore } from '../store/useBoardStore.js';
@@ -41,6 +42,7 @@ function AboutBody(): React.JSX.Element {
     try { setUpdate(await window.skynet['update:check']()); } catch (err) { toast('fault', `COULD NOT CHECK — ${(err as Error).message}`); }
   };
   const install = async (): Promise<void> => {
+    if (!(await confirmIfArmed('Restart and update?', 'SkynetOS quits now and the installer runs.', toast))) return;
     try {
       const result = await window.skynet['update:install']();
       if (!result.ok) toast('warn', result.error ?? 'NO UPDATE TO INSTALL');

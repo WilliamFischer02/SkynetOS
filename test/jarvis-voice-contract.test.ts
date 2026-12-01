@@ -16,8 +16,9 @@ describe('JARVIS Voice contract', () => {
     // + hologram:setSize, hologram:setSessionFilter, speech:setVoice (2026-09-27, parallel work)
     // + dictate:setTarget, hologram:split (2026-09-27, reaching into windows)
     // + turn:state, turn:report, turn:stop (2026-09-27, one turn at a time; test/turn.test.ts)
-    // + board:context (2026-09-27, what the conversation can see; test/board-context.test.ts).
-    expect(VOICE_CHANNELS.length).toBe(46);
+    // + board:context (2026-09-27, what the conversation can see; test/board-context.test.ts)
+    // + hologram:setWorkbench (2026-11-30, the Workbench layout, docs/14; test/workbench-render.test.ts).
+    expect(VOICE_CHANNELS.length).toBe(47);
     for (const c of HOLOGRAM_ALLOWED) expect(CHANNELS).toContain(c);
   });
 

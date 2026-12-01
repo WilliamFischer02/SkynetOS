@@ -6,6 +6,8 @@ import { useBoardStore } from '../store/useBoardStore.js';
 import { nextUiScale, resolveUiScale, uiScaleLabel } from '@shared/ui-scale.js';
 import { Icon, type IconName } from './Icon.js';
 import { pushRecent, rankCommands, type CommandItem } from './command-search.js';
+import { gestureRequest } from './actOnIntent.js';
+import { sleepNow } from './AwayScreen.js';
 
 /**
  * The command palette (Ctrl+K): type to find any node in any room, or anything the chrome can do.
@@ -161,10 +163,8 @@ function buildActions(): Entry[] {
     }),
     action({
       id: 'act.sleep', label: 'Sleep now (away mode)', detail: 'Shift+Z', icon: 'moon', keywords: ['away', 'idle', 'night', 'rest'],
-      run: () => {
-        if (typeof window.skynet['away:sleepNow'] !== 'function') { s.toast('warn', 'RESTART SKYNETOS: AWAY MODE ARRIVED AFTER THIS WINDOW OPENED'); return; }
-        void window.skynet['away:sleepNow']().then((r) => { if (!r.ok) s.toast('warn', r.error ?? 'COULD NOT SLEEP'); });
-      }
+      // The same function Shift+Z and the AWAY section's button call: at PLAN or WORK it asks first while hands are armed.
+      run: () => void sleepNow(s.toast)
     }),
     action({
       id: 'act.face', label: 'Preview the JARVIS face', icon: 'face', keywords: ['avatar', 'frames', 'talk'],
@@ -173,6 +173,54 @@ function buildActions(): Entry[] {
         void window.skynet['avatar:preview']();
       }
     }),
+    /*
+     * 2026-11-29, gesture control of the desktop (docs/13 § Voice): the three things a sentence may
+     * ask, and the way to its panel. Each runs the SAME function the sentence does (`gestureRequest`),
+     * so with the switch off it says so and does nothing. There is no entry for the switch and none
+     * for RE-ARM, on purpose: those two take a hand on the control itself, in the GESTURE panel.
+     */
+    action({
+      id: 'act.gesture.arm', label: 'Gesture mode: give my hands the pointer', detail: '"hands on"', icon: 'camera',
+      keywords: ['gesture', 'gestures', 'hands on', 'arm', 'pointer', 'camera', 'desktop', 'resume'],
+      // A key press in this window is a person's hand: it arms at once, as the ARM button does. (A sentence only asks.)
+      run: async () => { const done = await gestureRequest('arm', { byHand: true }); s.toast(done.ok ? 'ok' : 'warn', done.say); }
+    }),
+    action({
+      id: 'act.gesture.pause', label: 'Pause gestures', detail: '"hands off"', icon: 'stop',
+      keywords: ['gesture', 'gestures', 'hands off', 'pause', 'disarm', 'stop', 'pointer'],
+      run: async () => { const done = await gestureRequest('pause', { byHand: true }); s.toast(done.ok ? 'ok' : 'warn', done.say); }
+    }),
+    action({
+      id: 'act.gesture.check', label: 'Gesture systems check', detail: '"gesture check"', icon: 'calibrate',
+      keywords: ['gesture', 'gestures', 'check', 'systems', 'camera', 'watch', 'depth', 'test', 'diagnostics'],
+      run: async () => { const done = await gestureRequest('check', { byHand: true }); s.toast(done.ok ? 'ok' : 'warn', done.say); }
+    }),
+    action({
+      id: 'act.gesture.panel', label: 'Open the GESTURE panel', detail: 'JARVIS', icon: 'hand',
+      keywords: ['gesture', 'gestures', 'hands', 'switch', 're-arm', 'rearm', 'emergency stop', 'panel', 'jarvis'],
+      run: () => {
+        if (typeof window.skynet['hologram:control'] !== 'function') { s.toast('warn', 'RESTART SKYNETOS TO OPEN THE GESTURE PANEL FROM HERE'); return; }
+        void window.skynet['hologram:control']({ op: 'panel', panel: 'gesture' })
+          .then((r) => { if (!r.ok) s.toast('warn', r.error ?? 'THE JARVIS WINDOW DID NOT ANSWER'); })
+          .catch((err: unknown) => s.toast('fault', `THE GESTURE PANEL DID NOT OPEN: ${(err as Error).message}`));
+      }
+    }),
+    /*
+     * 2026-11-30, the Workbench (docs/14): inside JARVIS's globe, fullscreen, and back out. The same
+     * control a sentence sends ("go inside", "step out"): it changes that window's view and nothing else.
+     */
+    ...([true, false] as const).map((on) => action({
+      id: on ? 'act.workbench.enter' : 'act.workbench.leave',
+      label: on ? 'Workbench: go inside the globe' : 'Workbench: come back out of the globe',
+      detail: on ? '"go inside"' : '"step out"', icon: 'globe',
+      keywords: on ? ['workbench', 'globe', 'inside', 'enter', 'fullscreen', 'full screen', 'jarvis', 'sphere', '3d'] : ['workbench', 'globe', 'outside', 'leave', 'exit', 'step out', 'jarvis', 'window'],
+      run: () => {
+        if (typeof window.skynet['hologram:control'] !== 'function') { s.toast('warn', 'RESTART SKYNETOS TO REACH THE WORKBENCH FROM HERE'); return; }
+        void window.skynet['hologram:control']({ op: 'workbench', on })
+          .then((r) => { if (!r.ok) s.toast('warn', r.error ?? 'THE JARVIS WINDOW DID NOT ANSWER'); })
+          .catch((err: unknown) => s.toast('fault', `THE WORKBENCH DID NOT ANSWER: ${(err as Error).message}`));
+      }
+    })),
     action({ id: 'act.focus', label: s.focus ? 'Focus off' : 'Focus on the selection', detail: 'F', icon: 'target', keywords: ['dim', 'highlight'], run: () => s.toggleFocus() }),
     action({ id: 'act.phantoms', label: s.hidePhantoms ? 'Show recommended nodes' : 'Hide recommended nodes', detail: 'Shift+H', icon: 'eye', keywords: ['phantoms', 'suggestions', 'jarvis'], run: () => s.setHidePhantoms(!s.hidePhantoms) }),
     action({ id: 'act.refresh', label: 'Refresh files and builds', detail: 'F5', icon: 'refresh', keywords: ['recheck', 'rebuild', 'jar', 'artifact', 'latest', 'update', 'stale'], run: () => void s.refreshFiles({ announce: true }) }),

@@ -94,6 +94,23 @@ body.hologram-mode #root { height: 100vh; }
   --st-failed: var(--amber-4);
 
   /*
+   * The gesture indicator's tones (2026-11-29, docs/13; the words that pick one are in
+   * packages/shared/gesture-os-words.ts). From the raw ramps and the LEDs, like the strip's, and NOT
+   * from the roles: a fault mood must not turn PAUSED amber, because amber on that row means one
+   * thing, a hand in the air can move the mouse (the colour DESK wears while the computer can be
+   * moved). Its field and hairline are mood-proof for the same reason. No new colour.
+   */
+  --gt-quiet: var(--holo-3);
+  --gt-ink: var(--holo-4);
+  --gt-bright: var(--holo-5);
+  --gt-hot: var(--holo-6);
+  --gt-warn: var(--led-warn);
+  --gt-ok: var(--led-ok);
+  --gt-fault: var(--led-fault);
+  --gt-field: var(--holo-0);
+  --gt-line: var(--holo-2);
+
+  /*
    * Type. Departure Mono is the only face (docs/02 rule 8: text is bitmap, and it is the face this
    * window loads; nothing is fetched). It is pixel-exact only at whole multiples of 11 px, so the
    * roles differ in size, tracking and weight, never in fractional sizes:
@@ -131,6 +148,7 @@ body.hologram-mode #root { height: 100vh; }
   --ctl-h: calc(24 * var(--p));       /* a control: docs/02, at least 24 x 24 chrome px */
   --ctl-h-sm: calc(20 * var(--p));    /* a control inside the strip or a readout */
   --strip-h: calc(30 * var(--p));     /* the status strip, always */
+  --gest-h: calc(60 * var(--p));      /* the gesture indicator, while the switch is on: 22 word, 2 x 13 reason */
   --lane: calc(5 * var(--p));         /* the strip's step lane: a 3 px bar, 1 px either side */
   --accent: calc(2 * var(--p));       /* an accent bar: the strip's edge, a switch that is on */
   --ring: calc(2 * var(--p));         /* the keyboard focus ring */
@@ -212,12 +230,16 @@ body.hologram-mode #root { height: 100vh; }
 /* ══════════════════════════════════ the control bar ══════════════════════════════════ */
 
 /*
- * One bar: MIC, SAY, DESK, TRAIN, ACTS, DICT, minimise, close, on a raised strip with a hairline.
- * Six share the width equally and clip rather than push past the edge (William, 2026-09-24: TRAIN
- * ran off the right); minimise and close are fixed and small. Every one at least 24 x 24 chrome px
- * (2026-09-27). The page decides the layout from the width in chrome px (`holoNavLayout`): one row
- * at 480 and up, two rows of four below 480, icons with tooltips below 400. The bar's gaps drag the
+ * One bar: MIC, SAY, DESK, GEST, TRAIN, ACTS, DICT, minimise, close, on a raised strip with a
+ * hairline. Seven share the width equally and clip rather than push past the edge (William,
+ * 2026-09-24: TRAIN ran off the right); minimise and close are fixed and small. Every one at least
+ * 24 x 24 chrome px (2026-09-27). The page decides the layout from the width in chrome px
+ * (`holoNavLayout`): one row at 480 and up, two rows below 480 (five, then two, a gap, and the
+ * window's own two at the right edge), icons with tooltips below 400. The bar's gaps drag the
  * window; every control in it is no-drag.
+ *
+ * GEST joined on 2026-11-29 (docs/13). At 480 the seven have 55 px each, and the longest label,
+ * DICT with its light, needs 48 of text: the side padding went from 4 to 2 so it is not clipped.
  *
  * States, the same on every button in the window: at rest a word on the bar; hover lifts it onto a
  * raised fill; pressed drops it one pixel onto a lit fill; ON (a switch that is on, a panel that is
@@ -241,14 +263,17 @@ body.hologram-mode #root { height: 100vh; }
   flex: 1 1 0;
   min-width: var(--ctl-h);
   min-height: var(--ctl-h);
-  padding: var(--s-3);
+  padding: var(--s-3) var(--s-2);
   overflow: hidden;
   text-overflow: clip;
   text-align: center;
   -webkit-app-region: no-drag;
 }
 .holo-nav .holo-btn.holo-small { flex: 0 0 auto; }
-.holo-nav.rows-2 { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.holo-nav.rows-2 { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); }
+/* Nine buttons on five columns: minimise and close keep the right edge, as they do in one row. */
+.holo-nav.rows-2 > :nth-last-child(2) { grid-column: 4; }
+.holo-nav.rows-2 > :last-child { grid-column: 5; }
 .holo-nav.icons .holo-btn { display: inline-flex; align-items: center; justify-content: center; }
 .holo-nav.icons .holo-btn .ui-icon { margin-right: 0; }
 /* A word kept for the accessible name when only the icon shows. Hidden, never blurred. */
@@ -326,6 +351,147 @@ body.hologram-mode #root { height: 100vh; }
   animation: holo-rec var(--dur-blink) var(--ease-step) infinite;
 }
 @keyframes holo-rec { 0% { border-color: var(--led-fault); } 50% { border-color: var(--c-line); } 100% { border-color: var(--led-fault); } }
+
+/* ══════════════════════════════════ the gesture indicator ══════════════════════════════════ */
+
+/*
+ * The gesture indicator (GestureIndicator.tsx; 2026-11-29, docs/13): one row under the control bar,
+ * laid out exactly while gesture control is switched on, at a FIXED height whatever it says. So the
+ * globe is measured again when the switch moves, which is a person's act, and never because a hand
+ * came or went.
+ *
+ * It answers one question from across the desk: can a hand in the air move the mouse right now?
+ *   the frame and the accent  amber while it can, blue while it cannot, red while it will not until
+ *                             a person does something (stopped, a fault)
+ *   the lamp                  a ring when armed; a core while a hand has the pointer; a full block
+ *                             while a button is held; bars, a cross, a bar, dots for the rest
+ *   the word                  22 px, in the state's tone
+ *   L  R  CTRL                white-hot while the injector reports them held
+ *
+ * NOTHING ON THIS ROW IS TIMED, on purpose. A colour changes on the frame the status changes; the
+ * trace gains a column when main sends a reading; the ring fills by a measured dwell. Anything that
+ * moved by itself would say something is happening when nothing is.
+ */
+.holo-gest {
+  --gt: var(--gt-quiet);
+  --gest-frame: var(--gt-line);
+  position: relative;
+  flex: 0 0 auto;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-2);
+  height: var(--gest-h);
+  padding: var(--s-3) var(--s-3) var(--s-3) calc(var(--accent) + var(--s-4));
+  border: var(--p) solid var(--gest-frame);
+  border-radius: var(--radius-panel);
+  background: var(--gt-field);
+  color: var(--gt-ink);
+  overflow: hidden;
+  -webkit-app-region: no-drag;
+}
+.holo-gest::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  width: var(--accent);
+  background: var(--gest-frame);
+}
+.holo-gest.tone-quiet { --gt: var(--gt-quiet); }
+.holo-gest.tone-ink { --gt: var(--gt-ink); }
+.holo-gest.tone-bright { --gt: var(--gt-bright); }
+.holo-gest.tone-hot { --gt: var(--gt-hot); }
+.holo-gest.tone-warn { --gt: var(--gt-warn); }
+.holo-gest.tone-ok { --gt: var(--gt-ok); }
+.holo-gest.tone-fault { --gt: var(--gt-fault); --gest-frame: var(--gt-fault); }
+/* After the tones, so it wins: whatever else is true, a hand that can take the pointer frames the row in amber. */
+.holo-gest.drive-ready,
+.holo-gest.drive-driving { --gest-frame: var(--gt-warn); }
+
+.holo-gest-top {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: var(--s-5);
+  height: calc(22 * var(--p));
+  min-width: 0;
+}
+/* The lamp: an 11 x 11 bitmap at two chrome pixels a cell. The ring is the frame's colour, the core the tone's. */
+.holo-gest-lamp {
+  flex: 0 0 auto;
+  display: block;
+  width: calc(22 * var(--p));
+  height: calc(22 * var(--p));
+  fill: var(--gt);
+}
+.holo-gest-lamp .ring { fill: var(--gest-frame); }
+.holo-gest-lamp .dwell { fill: var(--gt-hot); }
+.holo-gest-label {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  font-family: var(--font-display);
+  font-size: var(--f2);
+  line-height: calc(22 * var(--p));
+  letter-spacing: var(--track-display);
+  color: var(--gt);
+  /* The face has one weight: one pixel of the same colour to the right, zero blur. */
+  text-shadow: var(--p) 0 0 currentColor;
+}
+.holo-gest-fill { flex: 1 1 0; min-width: 0; }
+/* The aperture, as a number and as its last readings. One column per reading; a gap where there was none. */
+.holo-gest-trace {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: var(--s-3);
+}
+.holo-gest-aperture {
+  min-width: 4ch;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  color: var(--gt-ink);
+}
+.holo-gest-trace svg {
+  display: block;
+  box-sizing: content-box;
+  width: calc(96 * var(--p));
+  height: calc(18 * var(--p));
+  border: var(--p) solid var(--gt-line);
+  fill: var(--gt-bright);
+}
+/* The pinch thresholds in force (status.pinch), under the readings: contact a solid line, release a broken one. */
+.holo-gest-trace .th-on { fill: var(--gt-ink); }
+.holo-gest-trace .th-off { fill: var(--gt-quiet); }
+.holo-gest-held { flex: 0 0 auto; display: flex; gap: var(--s-2); }
+.holo-gest-chip {
+  box-sizing: border-box;
+  min-width: calc(15 * var(--p));
+  height: calc(15 * var(--p));
+  padding: 0 var(--s-2);
+  border: var(--p) solid var(--gt-line);
+  line-height: calc(13 * var(--p));
+  text-align: center;
+  letter-spacing: var(--track-label);
+  color: var(--gt-quiet);
+}
+.holo-gest-chip.held { border-color: var(--gt-hot); background: var(--gt-hot); color: var(--gt-field); }
+.holo-gest-chip.unknown { border-style: dashed; }
+/* Why, and what to do: two lines at most, in a box that is always two lines tall. */
+.holo-gest-detail {
+  flex: 0 0 auto;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  height: calc(2 * var(--line-label));
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  line-height: var(--line-label);
+  color: var(--gt-bright);
+}
 
 /* ══════════════════════════════════ the stage ══════════════════════════════════ */
 
@@ -817,6 +983,116 @@ body.hologram-mode #root { height: 100vh; }
 }
 .holo-voice-now[data-backend="sapi"] { color: var(--c-ink); }
 
+/* ══════════════════════════════════ the GESTURE panel ══════════════════════════════════ */
+
+/*
+ * The GESTURE panel (GesturePanel.tsx; 2026-11-29, docs/13 § Systems check): the switch, what main
+ * said, what is plainly wrong, ARM / PAUSE / CHECK (RE-ARM while stopped), the ten check lines, the
+ * live figures. It scrolls inside the stage like its siblings. The tone classes take the mood-proof
+ * tones, so a pass is green and a failed line red whatever colour the rest of the window has gone.
+ */
+.holo-root .gt-quiet { color: var(--gt-quiet); }
+.holo-root .gt-ink { color: var(--gt-ink); }
+.holo-root .gt-bright { color: var(--gt-bright); }
+.holo-root .gt-hot { color: var(--gt-hot); }
+.holo-root .gt-warn { color: var(--gt-warn); }
+.holo-root .gt-ok { color: var(--gt-ok); }
+.holo-root .gt-fault { color: var(--gt-fault); }
+
+/* Ten lines and the figures are taller than the stage at 480, so it scrolls: on a bar from the palette, square. */
+.holo-gest-panel::-webkit-scrollbar { width: calc(6 * var(--p)); height: calc(6 * var(--p)); }
+.holo-gest-panel::-webkit-scrollbar-track,
+.holo-gest-panel::-webkit-scrollbar-corner { background: var(--c-bg); }
+.holo-gest-panel::-webkit-scrollbar-thumb { background: var(--c-line); }
+.holo-gest-panel::-webkit-scrollbar-thumb:hover { background: var(--c-mid); }
+
+.holo-gest-note { color: var(--c-mid); overflow-wrap: anywhere; }
+.holo-gest-msg {
+  padding: var(--s-2) var(--s-3);
+  border: var(--p) solid currentColor;
+  overflow-wrap: anywhere;
+}
+/* A state said large: the switch is off, main has not answered, this copy has no gesture control. */
+.holo-gest-state { padding: var(--s-3); border: var(--p) solid var(--c-line); }
+.holo-gest-state-label {
+  font-size: var(--f2);
+  line-height: calc(26 * var(--p));
+  letter-spacing: var(--track-display);
+  text-shadow: var(--p) 0 0 currentColor;
+}
+.holo-root .holo-gest-state-detail { color: var(--c-bright); overflow-wrap: anywhere; }
+.holo-gest-problems { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--s-2); }
+.holo-gest-problem { display: flex; flex-direction: column; padding: var(--s-2) var(--s-3); border: var(--p) solid currentColor; }
+.holo-gest-problem-title { display: flex; align-items: center; gap: var(--s-3); letter-spacing: var(--track-label); }
+.holo-gest-problem-title .ui-icon { margin: 0; }
+.holo-root .holo-gest-problem-detail { color: var(--c-bright); overflow-wrap: anywhere; }
+/* The one thing to do: white-hot, and the one text in the window that can be selected, so a command can be copied. */
+.holo-root .holo-gest-fix { color: var(--gt-hot); overflow-wrap: anywhere; user-select: text; }
+.holo-root .holo-gest-fix-do {
+  margin-right: var(--s-3);
+  padding: 0 var(--s-2);
+  background: var(--gt-fault);
+  color: var(--gt-field);
+  letter-spacing: var(--track-label);
+  user-select: none;
+}
+.holo-root .gt-warn .holo-gest-fix-do { background: var(--gt-warn); }
+/* A fault main named is its own state: said at the display size, like the indicator's word. */
+.holo-gest-problem.named { padding: var(--s-3); box-shadow: inset var(--accent) 0 0 0 currentColor; }
+.holo-gest-problem.named .holo-gest-problem-title {
+  font-size: var(--f2);
+  line-height: calc(26 * var(--p));
+  letter-spacing: var(--track-display);
+  text-shadow: var(--p) 0 0 currentColor;
+}
+.holo-gest-problem.named .holo-gest-problem-title .ui-icon { width: calc(18 * var(--p)); height: calc(18 * var(--p)); }
+
+.holo-gest-actions { flex-wrap: wrap; }
+.holo-gest-actions .holo-btn { flex: 1 1 0; }
+/* RE-ARM: the fault LED's red, the one control here that only a hand can press. */
+.holo-root .holo-gest-rearm {
+  border-color: var(--gt-fault);
+  color: var(--gt-fault);
+  box-shadow: inset 0 calc(-1 * var(--accent)) 0 0 var(--gt-fault);
+}
+.holo-root .holo-gest-rearm:hover:not(:disabled) { border-color: var(--gt-fault); color: var(--gt-hot); }
+
+.holo-gest-head {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--s-5);
+  padding-top: var(--s-2);
+  border-top: var(--p) solid var(--c-line);
+  letter-spacing: var(--track-label);
+  color: var(--c-bright);
+}
+.holo-gest-check { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--p); }
+/* number, mark, name, the measured figure; the instruction under the figure. The figure wraps, it is never cut. */
+.holo-gest-row {
+  display: grid;
+  grid-template-columns: calc(14 * var(--p)) calc(11 * var(--p)) calc(105 * var(--p)) minmax(0, 1fr);
+  column-gap: var(--s-3);
+  align-items: start;
+}
+.holo-root .holo-gest-n { text-align: right; color: var(--c-mid); }
+.holo-gest-mark { display: flex; align-items: center; justify-content: center; height: var(--line-label); }
+.holo-gest-mark .ui-icon { margin: 0; vertical-align: 0; }
+.holo-root .holo-gest-title { color: var(--c-ink); white-space: nowrap; overflow: hidden; }
+.holo-root .holo-gest-value { min-width: 0; overflow-wrap: anywhere; color: var(--c-bright); }
+.holo-gest-say { grid-column: 3 / -1; min-width: 0; overflow-wrap: anywhere; }
+.holo-root .is-fail .holo-gest-title { color: var(--gt-fault); }
+.holo-root .is-fail .holo-gest-say { color: var(--gt-hot); }
+.holo-root .is-unproven .holo-gest-title { color: var(--gt-warn); }
+.holo-root .is-skip .holo-gest-title,
+.holo-root .is-skip .holo-gest-value,
+.holo-root .is-pending .holo-gest-title,
+.holo-root .is-pending .holo-gest-value { color: var(--gt-quiet); }
+
+.holo-gest-figures { margin: 0; display: flex; flex-direction: column; gap: var(--p); }
+.holo-gest-fig { display: grid; grid-template-columns: calc(63 * var(--p)) minmax(0, 1fr); column-gap: var(--s-3); }
+.holo-root .holo-gest-fig dt { color: var(--c-mid); }
+.holo-gest-fig dd { margin: 0; min-width: 0; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+
 /* ══════════════════════════════════ the corner pieces ══════════════════════════════════ */
 
 /* Ctrl+Shift+P: fps and frame ms, a tiny monospace corner readout. Above everything, clicks pass through. */
@@ -857,6 +1133,87 @@ body.hologram-mode #root { height: 100vh; }
   -webkit-app-region: no-drag;
 }
 .holo-grip svg { display: block; width: calc(8 * var(--p)); height: calc(8 * var(--p)); }
+
+/* ══════════════════════════════════ the Workbench ══════════════════════════════════ */
+
+/*
+ * The Workbench (2026-11-30, docs/14-WORKBENCH.md): the window fills one display and the camera goes
+ * inside the globe. The root carries `workbench`. The canvas is then the WHOLE window, behind the
+ * chrome, edge to edge. Its backing store is device pixels, so CSS never scales it: the renderer
+ * draws its own whole-pixel blocks (post.ts `Upscale`). Every row of the chrome keeps its place and
+ * its own field, lifted over the canvas, the gesture indicator among them, because armed hands are
+ * paused when it is not on screen. The stage takes the mouse (a drag turns the globe) instead of
+ * dragging the window; the control bar still drags it. Nothing here moves, fades or scales.
+ */
+.holo-root.workbench .holo-canvas {
+  position: fixed;
+  left: 0;
+  top: 0;
+  z-index: 0;
+  width: 100vw;
+  height: 100vh;
+}
+.holo-root.workbench .holo-stage { -webkit-app-region: no-drag; }
+.holo-root.workbench .holo-nav,
+.holo-root.workbench .holo-input-row { position: relative; z-index: 1; }
+.holo-root.workbench .holo-gest,
+.holo-root.workbench .holo-turn { z-index: 1; }
+
+/*
+ * The Workbench's readout (../hologram/WorkbenchHud.tsx): the stage's bottom-left corner, on the
+ * field so the dither behind does not eat it, with the strip's accent down its left edge. Words
+ * only: where the camera is, what the ray is on, what is selected and what is known about it.
+ */
+.holo-bench {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  max-width: 100%;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: var(--p);
+  padding: var(--s-2) var(--s-3) var(--s-2) calc(var(--accent) + var(--s-3));
+  border: var(--p) solid var(--c-line);
+  background: var(--c-bg);
+  box-shadow: inset var(--accent) 0 0 0 var(--c-ink);
+  color: var(--c-ink);
+  letter-spacing: var(--track-label);
+  pointer-events: none;
+}
+.holo-bench-line { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.holo-bench-state { color: var(--c-bright); }
+.holo-bench-selected { color: var(--c-hot); }
+.holo-bench-keys { color: var(--c-mid); }
+.holo-bench-over { color: var(--c-warn); }
+.holo-bench-facts { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 0 var(--s-4); margin: 0; }
+.holo-bench-facts dt { color: var(--c-mid); }
+.holo-bench-facts dd { margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--c-bright); }
+/*
+ * The readout's one control (2026-11-30): the Workbench's sound. The readout itself lets the pointer
+ * through to the globe; the button takes it back for itself alone. A real button: in the tab order,
+ * with the window's own focus ring, and S does the same from the keyboard.
+ */
+.holo-bench-btn {
+  pointer-events: auto;
+  align-self: flex-start;
+  margin: 0;
+  padding: 0 var(--s-2);
+  border: var(--p) solid var(--c-line);
+  background: var(--c-bg);
+  color: var(--c-bright);
+  font: inherit;
+  letter-spacing: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.holo-bench-btn:hover,
+.holo-bench-btn:focus-visible { border-color: var(--c-ink); color: var(--c-hot); outline: none; }
+.holo-bench-btn[data-sound='off'] { color: var(--c-mid); }
+.holo-bench-btn.holo-bench-over { color: var(--c-warn); }
+/* The whole help (H): the keys, the mouse, the hands. */
+.holo-bench-help { display: flex; flex-direction: column; gap: var(--s-2); }
+.holo-bench-helphead { color: var(--c-hot); }
 
 /* ══════════════════════════════════ reduced motion ══════════════════════════════════ */
 

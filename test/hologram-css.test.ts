@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import type { TurnPhase } from '../packages/shared/turn.js';
+import { GESTURE_TONES, type GestureTone } from '../packages/shared/gesture-os-words.js';
 
 /**
  * The JARVIS window's stylesheets against docs/02's anti-mush rules, as the hologram applies them
@@ -203,5 +204,58 @@ describe('the token layer (the chrome, 2026-11-11)', () => {
     expect(css).toMatch(/\.holo-turn\s*\{[^}]*\bheight:\s*var\(--strip-h\)/);
     // The caption rises over the stage instead of growing its box.
     expect(css).toMatch(/\.holo-caption,\s*\.holo-say\s*\{[^}]*position:\s*absolute;[^}]*bottom:\s*0;/);
+  });
+});
+
+describe('the gesture indicator and panel (2026-11-29, docs/13)', () => {
+  const css = SHEETS[0]!.css;
+  const rules = [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].map((m) => ({ selector: m[1]!.trim(), body: m[2]! }));
+  // Every tone, by name: a tone added in gesture-os-words.ts fails the typecheck here until it has a colour.
+  const TONES: Record<GestureTone, true> = { quiet: true, ink: true, bright: true, hot: true, warn: true, ok: true, fault: true };
+
+  it('gives every tone a token, an indicator rule and a text class, and brings no new colour', () => {
+    expect(Object.keys(TONES).sort()).toEqual([...GESTURE_TONES].sort());
+    for (const tone of GESTURE_TONES) {
+      const defs = CUSTOM.get(`--gt-${tone}`) ?? [];
+      expect(defs.length, `--gt-${tone}`).toBe(1);
+      // An existing ramp step or an existing LED, by reference: never a hex of its own.
+      expect(defs[0], `--gt-${tone}`).toMatch(/^var\(--(?:holo-[0-6]|led-(?:ok|warn|fault))\)$/);
+      expect(css, `.holo-gest.tone-${tone}`).toMatch(new RegExp(`\\.holo-gest\\.tone-${tone}\\s*\\{[^}]*--gt:\\s*var\\(--gt-${tone}\\)`));
+      expect(css, `.gt-${tone}`).toMatch(new RegExp(`\\.holo-root \\.gt-${tone}\\s*\\{\\s*color:\\s*var\\(--gt-${tone}\\)`));
+    }
+    // Its tones do not follow the mood: none of them is a role the fault mood swaps.
+    for (const [name, defs] of CUSTOM) if (name.startsWith('--gt-')) for (const def of defs) expect(def, name).not.toMatch(/var\(--c-/);
+  });
+
+  it('holds the indicator to a fixed height, so a hand coming or going never re-measures the globe', () => {
+    expect(css).toMatch(/\.holo-gest\s*\{[^}]*\bheight:\s*var\(--gest-h\)/);
+    expect(CUSTOM.get('--gest-h')?.[0]).toMatch(/^calc\(\d+ \* var\(--p\)\)$/);
+    // Its two rows are fixed too: the word's, and two lines of reason whether or not both are used.
+    expect(css).toMatch(/\.holo-gest-top\s*\{[^}]*\bheight:\s*calc\(22 \* var\(--p\)\)/);
+    expect(css).toMatch(/\.holo-gest-detail\s*\{[^}]*\bheight:\s*calc\(2 \* var\(--line-label\)\)/);
+  });
+
+  it('frames the row in amber exactly when a hand can take the pointer, and that rule comes last', () => {
+    const amber = css.indexOf('.holo-gest.drive-ready,');
+    expect(amber).toBeGreaterThan(0);
+    expect(css.slice(amber)).toMatch(/^\.holo-gest\.drive-ready,\s*\.holo-gest\.drive-driving\s*\{\s*--gest-frame:\s*var\(--gt-warn\);\s*\}/);
+    for (const tone of GESTURE_TONES) expect(css.indexOf(`.holo-gest.tone-${tone}`), tone).toBeLessThan(amber);
+    // No other rule may set the frame amber: there is no `drive-none` rule at all.
+    expect(css).not.toMatch(/drive-none/);
+    expect(rules.filter((r) => /--gest-frame:\s*var\(--gt-warn\)/.test(r.body)).length).toBe(1);
+  });
+
+  it('moves nothing by itself: no rule of the indicator or the panel has a transition or an animation', () => {
+    const own = rules.filter((r) => /\.holo-gest|\.gt-/.test(r.selector));
+    expect(own.length).toBeGreaterThan(40);
+    for (const rule of own) expect(rule.body, rule.selector).not.toMatch(/\b(?:transition|animation)\b/);
+    expect(css).not.toMatch(/@keyframes\s+holo-gest/);
+  });
+
+  it('sizes everything in whole chrome pixels', () => {
+    for (const rule of rules.filter((r) => /\.holo-gest/.test(r.selector))) {
+      // No bare px, no em, no percentage widths, no fractions: lengths are tokens or whole multiples of --p.
+      expect(rule.body, rule.selector).not.toMatch(/\d\.\d|\d+px|\d+r?em\b/);
+    }
   });
 });

@@ -1,10 +1,14 @@
 import { spawn, type ChildProcess } from 'node:child_process';
 import { existsSync, mkdirSync, readdirSync, statSync, writeFileSync } from 'node:fs';
 import { basename, extname, join } from 'node:path';
-import { app, screen } from 'electron';
+import { app, BrowserWindow, screen } from 'electron';
 import {
   FOREGROUND,
   LAUNCH_WAIT_MS,
+  OWN_WINDOW_CLICK,
+  PRESSING_OPS,
+  ownWindowRefusal,
+  type OwnWindowFacts,
   MAX_PLAN_STEPS,
   appKey,
   defaultBrowser,
@@ -144,7 +148,7 @@ export function acquireDesktop(): boolean {
   halted = false;
   return true;
 }
-export function releaseDesktop(): void { busy = false; halted = false; }
+export function releaseDesktop(): void { busy = false; halted = false; lastAutomationAt = Date.now(); }
 export function desktopHalted(): boolean { return halted; }
 export function pushDesktopState(state: DesktopState): void { push(state); }
 export function desktopMonitors(): MonitorInfo[] { return monitors(); }
@@ -219,13 +223,77 @@ function startHelper(): Promise<boolean> {
   });
 }
 
+/* ────────────────────────── SkynetOS never presses its own buttons ────────────────────────── */
+
+/**
+ * The facts `ownWindowRefusal` decides from, read from Electron at the moment of the request. Every
+ * top-level window of THIS process is a `BrowserWindow` (the board, JARVIS, a confirmation, a face,
+ * a chat), so "one of ours has the focus" and "the pointer is over one of ours" are questions about
+ * this process id's windows that need no title and cannot be fooled by one. A window of ours that
+ * is minimised or hidden is not under the pointer. A test replaces the probe.
+ */
+function electronOwnFacts(): OwnWindowFacts {
+  let focusIsOwn = false;
+  let pointerIsOwn = false;
+  try {
+    focusIsOwn = BrowserWindow.getFocusedWindow() !== null;
+    const at = screen.getCursorScreenPoint();
+    pointerIsOwn = BrowserWindow.getAllWindows().some((win) => {
+      if (win.isDestroyed() || !win.isVisible() || win.isMinimized()) return false;
+      const b = win.getBounds();
+      return at.x >= b.x && at.x < b.x + b.width && at.y >= b.y && at.y < b.y + b.height;
+    });
+  } catch {
+    // Not knowing is treated as "it is ours": nothing is pressed.
+    return { focusIsOwn: true, pointerIsOwn: true };
+  }
+  return { focusIsOwn, pointerIsOwn };
+}
+
+let ownFacts: () => OwnWindowFacts = electronOwnFacts;
+/** Tests only: what is true of SkynetOS's own windows. */
+export function setOwnWindowFactsForTest(probe: (() => OwnWindowFacts) | null): void { ownFacts = probe ?? electronOwnFacts; }
+
+/** Why this helper operation may not be sent now, or null (packages/shared/desktop.ts `ownWindowRefusal`). */
+export function ownRefusalFor(op: string): string | null {
+  if (!PRESSING_OPS.includes(op)) return null;
+  let facts: OwnWindowFacts;
+  try { facts = ownFacts(); } catch { facts = { focusIsOwn: true, pointerIsOwn: true }; }
+  return ownWindowRefusal(op, facts);
+}
+
+/** The pid behind each window handle, as the helper last listed them: `uiaClick` reads it. */
+const pidOfHandle = new Map<number, number>();
+/** True when this handle is a window of SkynetOS's own process. */
+function isOwnHandle(handle: number): boolean { return pidOfHandle.get(handle) === process.pid; }
+
+/**
+ * When a plan, a replay or a pressing request was last under way. Gesture control will not be
+ * switched on or re-armed while one is running or within two seconds of one (services/gesture-os.ts):
+ * a click that automation made is not a hand's.
+ */
+let lastAutomationAt = Number.NEGATIVE_INFINITY;
+export function desktopAutomationRecent(withinMs: number): boolean {
+  return busy || Date.now() - lastAutomationAt < withinMs;
+}
+
 function request(op: string, params: Record<string, unknown> = {}, timeoutMs = 15_000): Promise<Record<string, unknown>> {
+  // THE ONE PLACE every plan step, remembered plan and replay passes on its way to the helper. A
+  // click, a key or text aimed at one of SkynetOS's own windows is refused here, in words, whatever
+  // the step called its window and whoever built it.
+  if (PRESSING_OPS.includes(op)) lastAutomationAt = Date.now();
+  const refusal = ownRefusalFor(op);
+  if (refusal) return Promise.resolve({ ok: false, error: refusal, own: true });
   if (!child || phase !== 'ready' || !child.stdin) return Promise.resolve({ ok: false, error: helperError ?? 'THE DESKTOP HELPER IS NOT RUNNING' });
   const id = nextId++;
   return new Promise((resolve) => {
     const timer = setTimeout(() => { waiting.delete(id); resolve({ id, ok: false, error: `THE HELPER DID NOT ANSWER "${op}" IN ${Math.round(timeoutMs / 1000)} S` }); }, timeoutMs);
     waiting.set(id, { resolve, timer });
     child!.stdin!.write(`${JSON.stringify({ id, op, ...params })}\n`);
+  }).then((answer) => {
+    // And again when the helper has ANSWERED: the lock runs from the end of a press, not its start.
+    if (PRESSING_OPS.includes(op)) lastAutomationAt = Date.now();
+    return answer as Record<string, unknown>;
   });
 }
 
@@ -265,7 +333,10 @@ export interface RawWindow { h: number; title: string; pid: number; process: str
 async function rawWindows(): Promise<RawWindow[]> {
   const answer = await request('windows');
   if (answer['ok'] !== true || !Array.isArray(answer['windows'])) return [];
-  return (answer['windows'] as RawWindow[]).filter((w) => typeof w.h === 'number');
+  const list = (answer['windows'] as RawWindow[]).filter((w) => typeof w.h === 'number');
+  pidOfHandle.clear();
+  for (const w of list) if (typeof w.pid === 'number') pidOfHandle.set(w.h, w.pid);
+  return list;
 }
 
 function toWindow(w: RawWindow, mons: MonitorInfo[]): DesktopWindow {
@@ -497,7 +568,7 @@ async function runStep(step: DesktopStep, mons: MonitorInfo[]): Promise<{ ok: bo
       if (moved['ok'] !== true) return fail('The mouse would not move.');
       if (step.click) {
         const clicked = await request('click', { button: step.click });
-        if (clicked['ok'] !== true) return fail('The click did not go through.');
+        if (clicked['ok'] !== true) return fail(typeof clicked['error'] === 'string' && clicked['own'] === true ? clicked['error'] : 'The click did not go through.');
       }
       return { ok: true, message: step.click ? `${step.click} click` : 'moved' };
     }
@@ -515,7 +586,7 @@ async function runStep(step: DesktopStep, mons: MonitorInfo[]): Promise<{ ok: bo
       }
       if (step.text) {
         const answer = await request('keys', { text: step.text.slice(0, 2000) }, 60_000);
-        return answer['ok'] === true ? { ok: true, message: 'typed' } : fail('The text did not go through.');
+        return answer['ok'] === true ? { ok: true, message: 'typed' } : fail(typeof answer['error'] === 'string' && answer['own'] === true ? answer['error'] : 'The text did not go through.');
       }
       return fail('A keys step needs text or a combination.');
     }
@@ -542,6 +613,8 @@ async function runStep(step: DesktopStep, mons: MonitorInfo[]): Promise<{ ok: bo
       // fallback: a control that is not there is a failed step, said as one.
       const win = await findWindow(step.window, mons);
       if (!win) return fail(`I do not see a window for ${step.window}.`);
+      // By process id, where the window is resolved: SkynetOS's own windows are never pressed by a plan.
+      if (isOwnHandle(win.handle)) return fail(OWN_WINDOW_CLICK);
       if (isSensitiveTitle(win.title)) return fail(`${win.title} looks like a sign-in window; I do not click in those.`);
       if (SHELL_PROCESSES.test(win.process)) return fail(`${win.process} is a shell; I do not click in one.`);
       await request('focus', { h: win.handle });
@@ -555,7 +628,7 @@ async function runStep(step: DesktopStep, mons: MonitorInfo[]): Promise<{ ok: bo
       const moved = await request('mouse', { x, y, travelMs: settings.mouseTravelMs ?? 450 }, 10_000);
       if (moved['ok'] !== true) return fail('The mouse would not move.');
       const clicked = await request('click', { button: 'left' });
-      return clicked['ok'] === true ? { ok: true, message: 'element' } : fail('The click did not go through.');
+      return clicked['ok'] === true ? { ok: true, message: 'element' } : fail(typeof clicked['error'] === 'string' && clicked['own'] === true ? clicked['error'] : 'The click did not go through.');
     }
   }
 }
@@ -786,6 +859,7 @@ export async function runPlan(plan: DesktopPlan, opts: { onStep?: (index: number
     // An exception past the steps: the turn must not be left ACTING.
     if (!finished) failTurn(turnId, 'THE PLAN STOPPED WITH AN ERROR');
     busy = false;
+    lastAutomationAt = Date.now();
     push({ busy: false, message: halted ? 'stopped' : 'done', ...previousOf(results) });
     halted = false;
   }

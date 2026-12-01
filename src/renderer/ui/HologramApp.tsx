@@ -10,7 +10,8 @@ import {
   smoothLevel,
   type HologramMood
 } from '@shared/hologram.js';
-import { describeControl, type HologramControl, type HologramDropdown, type HologramPanel } from '@shared/hologram-control.js';
+import { describeControl, isHologramControlId, type HandsOnlyControl, type HologramControl, type HologramDropdown, type HologramPanel } from '@shared/hologram-control.js';
+import { ARMED_INERT, SWITCH_WORDS, gestureShown, gestureView } from '@shared/gesture-os-words.js';
 import type { DesktopState, DesktopStatus } from '@shared/desktop.js';
 import { useVoiceAction, voiceLabel, windowsVoiceName, type ProfileLine, type SpeechState, type SpeechStatus, type VoiceProfile, type VoiceProfileSummary } from '@shared/speech.js';
 import { VOICE_OFF, type VoiceStatus } from '@shared/voice.js';
@@ -25,6 +26,11 @@ import { NavLabel, SizeGrip, captionStyle, useHoloFrame } from '../hologram/fram
 import { TurnStrip } from '../hologram/TurnStrip.js';
 import { HoloCaption } from '../hologram/HoloCaption.js';
 import { ActionLayer } from '../hologram/actions.js';
+import { GestureIndicator } from '../hologram/GestureIndicator.js';
+import { GesturePanel } from '../hologram/GesturePanel.js';
+import { connectGestureOs, gestureOs, gestureOsArmed, useGestureOs, useGestureOsSelect } from '../hologram/gestureOs.js';
+import { useWorkbench } from '../hologram/useWorkbench.js';
+import { WorkbenchHud } from '../hologram/WorkbenchHud.js';
 import type { TurnState } from '@shared/turn.js';
 import fontUrl from '../../../assets/fonts/DepartureMono-1.500/DepartureMono-Regular.woff2?url';
 import './hologram.css';
@@ -40,11 +46,21 @@ import './hologram-actions.css';
  * same `data-control` id. It polls nothing but the recorder's own status while a recording runs.
  *
  * Panels over the stage: TRAIN (the voice-profile recorder), DESK (desktop control, the monitor
- * list and TRAIN ACTION), ACTIONS (the save screen for a recording, and the saved actions).
+ * list and TRAIN ACTION), ACTIONS (the save screen for a recording, and the saved actions), and
+ * GESTURE (2026-11-29, docs/13: gesture control of the desktop, its switch and its systems check;
+ * ../hologram/GesturePanel.tsx). While that switch is on, the gesture indicator is one more fixed
+ * row, under the control bar where no panel and no rising caption can cover it.
  * This window itself never opens a microphone.
  *
  * If WebGL2 is refused, the old 2D dithered sphere (`renderSphere`) draws instead, at the same
  * size, so the window is never black.
+ *
+ * The Workbench (2026-11-30, docs/14-WORKBENCH.md): GLOBE, beside the text box, or F11, or "go
+ * inside", fills one display with this window and takes the camera inside the globe; the same
+ * again, or Escape, comes back out. While it is on the root carries `workbench`: the canvas is the
+ * whole window behind the chrome, the stage takes the mouse instead of dragging the window, and
+ * the Workbench's readout sits in the stage's corner. Every row of the chrome stays, the gesture
+ * indicator among them. The page side of it is ../hologram/useWorkbench.ts.
  *
  * The chrome (2026-11-11, docs/11 § The window, "The chrome"; the tokens are the top of hologram.css):
  * from the top, the control bar, the stage (the globe, the action layer, the session and voice
@@ -145,6 +161,17 @@ export function HologramApp(): React.JSX.Element {
   const api = window.skynet;
   const has = useCallback((channel: string): boolean => typeof (api as unknown as Record<string, unknown>)[channel] === 'function', [api]);
 
+  // The Workbench (docs/14): inside the globe, fullscreen, and back. A view of this window, nothing more.
+  const bench = useWorkbench({ renderer: rendererRef, legacy, note, perf });
+  const { goInside, comeOut, sound: benchSound } = bench;
+
+  // Gesture control of the desktop (docs/13): its status is followed in a store of its own
+  // (../hologram/gestureOs.ts), so ten pushes a second re-render the indicator and not this page.
+  // The page reads two coarse facts for the GEST button: is it on, and can a hand move the mouse.
+  useEffect(() => connectGestureOs(), []);
+  const gestureOn = useGestureOsSelect((snap) => gestureShown(snap.status));
+  const gestureDrive = useGestureOsSelect((snap) => (snap.status && gestureShown(snap.status) ? gestureView(snap.status).drive : 'none'));
+
   const readStatuses = useCallback((): void => {
     if (has('voice:status')) void api['voice:status']().then((s) => { liveRef.current.voice = s; setVoice(s); }).catch(() => undefined);
     if (has('turn:state')) void api['turn:state']().then((t) => { liveRef.current.turn = t; setTurn(t); }).catch(() => undefined);
@@ -202,6 +229,8 @@ export function HologramApp(): React.JSX.Element {
       const current = moodFromTurn(live.turn, live.voice.phase, live.speech, live.desktop);
       if (current !== lastMood) { lastMood = current; setMood(current); rendererRef.current?.setMood(current); }
       rendererRef.current?.setListening(listeningLight(live.turn, live.voice.phase));
+      // The Workbench's sound keeps quiet while the microphone is open: the same source as the LISTENING light.
+      benchSound.current?.voice({ kind: 'listening', on: listeningLight(live.turn, live.voice.phase) });
       rendererRef.current?.setWaiting(live.turn?.phase === 'waiting');
       rendererRef.current?.setWarming(isWarming(live.speech));
       const warmingLine = isWarming(live.speech) ? 'WARMING THE VOICE' : null;
@@ -287,6 +316,11 @@ export function HologramApp(): React.JSX.Element {
   /* ────────────────────────── switches and actions ────────────────────────── */
 
   const flip = useCallback(async (what: 'MIC' | 'SPEECH' | 'DESKTOP', on: boolean): Promise<void> => {
+    // 2026-11-29: while hands are armed a pinch is a click, and this window cannot ask in the
+    // confirmation window. Switching desktop control ON waits for a pause. Off is never held up.
+    if (what === 'DESKTOP' && on && gestureOsArmed()) { note(ARMED_INERT); return; }
+    // 2026-11-30: MIC ON opens a microphone, so it waits for a pause too. OFF is the hard mute and is never held up.
+    if (what === 'MIC' && on && gestureOsArmed()) { note(ARMED_INERT); return; }
     setBusy(what);
     try {
       if (what === 'MIC') { const s = await api['voice:setEnabled'](on); liveRef.current.voice = s; setVoice(s); }
@@ -332,6 +366,8 @@ export function HologramApp(): React.JSX.Element {
 
   const startRecording = useCallback(async (): Promise<void> => {
     if (!has('desktop:recordStart')) { note('ACTION RECORDING IS NOT IN THIS BUILD — RESTART SKYNETOS'); return; }
+    // A recording of the whole PC's mouse and keyboard is not started by a pinch. (Stopping one always is.)
+    if (gestureOsArmed()) { note(ARMED_INERT); return; }
     try {
       const r = await api['desktop:recordStart']();
       if (!r.ok) { note(r.error ?? 'COULD NOT START RECORDING'); return; }
@@ -357,8 +393,11 @@ export function HologramApp(): React.JSX.Element {
 
   const toggleDictate = useCallback(async (): Promise<void> => {
     if (!has('dictate:toggle')) { note('DICTATION IS NOT IN THIS BUILD — RESTART SKYNETOS'); return; }
+    // 2026-11-30: starting dictation opens the microphone and types into whatever has focus, so it is
+    // not started by a pinch. Stopping always is; a state that is not known counts as starting.
+    if ((dictate ? dictate.phase === 'idle' : true) && gestureOsArmed()) { note(ARMED_INERT); return; }
     try { setDictate(await api['dictate:toggle']()); } catch (err) { note(`DICTATE — ${message(err)}`); }
-  }, [api, has, note]);
+  }, [api, dictate, has, note]);
 
   const setDictateOn = useCallback((on: boolean): void => {
     const isOn = dictate ? dictate.phase !== 'idle' : false;
@@ -398,7 +437,17 @@ export function HologramApp(): React.JSX.Element {
         else if (effect.which === 'dictate') setDictateOn(effect.on);
         else if (effect.which === 'train-action') { setPanel('desk'); setTrainAction(effect.on); }
         return;
+      case 'gesture':
+        // "Gesture mode", "hands off", "gesture check", when the sentence reaches this window (no
+        // board is open). Carried out against the status as it is, and the caption says what really
+        // happened: with the switch off, that it is off. The check opens its panel, so the lines are seen.
+        if (effect.request === 'check') setPanel('gesture');
+        void gestureOs.voice(effect.request, { switchWords: effect.switchWords }).then((result) => { if (result.say) note(result.say); });
+        return;
       case 'press': {
+        // Only an id from the list. The gesture switch and RE-ARM have none, and carry no
+        // `data-control` to be found by; this is the third lock on the same door (docs/13 S3, S5).
+        if (!isHologramControlId(effect.id)) { note('THAT IS NOT A CONTROL A VOICE CAN PRESS'); return; }
         const target = panelForButton(effect.id);
         if (target) setPanel((p) => (p === target ? 'main' : target));
         window.setTimeout(() => {
@@ -409,11 +458,15 @@ export function HologramApp(): React.JSX.Element {
         }, 50);
         return;
       }
+      case 'workbench':
+        // "Go inside", "step out", the palette, or main saying the Workbench's display has gone.
+        if (effect.on) void goInside(); else comeOut();
+        return;
       case 'call':
         void (api as unknown as Record<string, () => Promise<unknown>>)[effect.channel]?.().catch((err: unknown) => note(message(err)));
         return;
     }
-  }, [api, flip, note, openDropdown, setDictateOn, setTrainAction]);
+  }, [api, comeOut, flip, goInside, note, openDropdown, setDictateOn, setTrainAction]);
 
   const performRef = useRef(performControl);
   performRef.current = performControl;
@@ -425,7 +478,7 @@ export function HologramApp(): React.JSX.Element {
     const offs: (() => void)[] = [
       api.on('voice:state', (status) => { liveRef.current.voice = status; setVoice(status); }),
       on('turn:state', (state: TurnState) => { liveRef.current.turn = state; setTurn(state); }),
-      api.on('voice:wake', () => { liveRef.current.heard = null; liveRef.current.said = null; }),
+      api.on('voice:wake', () => { liveRef.current.heard = null; liveRef.current.said = null; benchSound.current?.voice({ kind: 'wake' }); }),
       api.on('voice:heard', (sentence) => {
         if (sentence.text) liveRef.current.heard = sentence.text;
         if (sentence.error) note(sentence.error);
@@ -436,6 +489,8 @@ export function HologramApp(): React.JSX.Element {
         const starting = (state.speaking && !live.speech?.speaking) || (state.warming === true && live.speech?.warming !== true);
         if (starting && has('speech:status')) void api['speech:status']().then(setSpeechStatus).catch(() => undefined);
         live.speech = state;
+        // The Workbench's sound ducks under a line JARVIS is saying.
+        benchSound.current?.voice({ kind: 'speaking', on: state.speaking === true });
         if (state.text) live.said = state.text;
         if (typeof state.level === 'number') live.level = Math.max(live.level, Math.min(1, Math.max(0, state.level)));
       }),
@@ -447,7 +502,10 @@ export function HologramApp(): React.JSX.Element {
         // shows the setting as it is now.
         if (!state.busy && has('desktop:status')) void api['desktop:status']().then(setDesktopStatus).catch(() => undefined);
       }),
-      on('speech:levels', (levels) => rendererRef.current?.setSpeechLevels(levels)),
+      on('speech:levels', (levels: { rms?: number }) => {
+        rendererRef.current?.setSpeechLevels(levels as never);
+        if (typeof levels.rms === 'number') benchSound.current?.voice({ kind: 'levels', rms: levels.rms });
+      }),
       on('voice:levels', (levels) => rendererRef.current?.setMicLevels(levels)),
       // Stream mode: what was touched, never what it says (docs/07 § Streaming safety).
       on('hologram:scene', (scene: HoloScene) => {
@@ -519,11 +577,13 @@ export function HologramApp(): React.JSX.Element {
       if (event.key !== 'Escape') return;
       event.preventDefault();
       if (panel !== 'main') { setPanel('main'); return; }
-      halt();
+      // In the Workbench, Escape is also the way out. The stop comes first, always; and a stop that
+      // throws (an older main without the channel) must not leave him inside.
+      try { halt(); } finally { comeOut(); }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [halt, panel]);
+  }, [comeOut, halt, panel]);
 
   const micOn = voice.enabled && voice.phase !== 'off';
   const micLabel = voice.phase === 'off' ? 'MIC' : voice.phase === 'unavailable' ? 'MIC ✕' : voice.phase === 'starting' ? 'MIC …' : 'MIC ●';
@@ -532,7 +592,7 @@ export function HologramApp(): React.JSX.Element {
   const togglePanel = (which: HologramPanel): void => setPanel((p) => (p === which ? 'main' : which));
 
   return (
-    <div className={`holo-root mood-${mood}${desk ? ' desk' : ''}`} style={{ '--holo-scale': frame.scale, ...captionStyle(frame.caption) } as React.CSSProperties}>
+    <div className={`holo-root mood-${mood}${desk ? ' desk' : ''}${bench.on ? ' workbench' : ''}`} style={{ '--holo-scale': frame.scale, ...captionStyle(frame.caption) } as React.CSSProperties}>
       <div className={`holo-nav hologram-nav${frame.nav.rows === 2 ? ' rows-2' : ''}${frame.nav.icons ? ' icons' : ''}`}>
         <button
           type="button"
@@ -567,6 +627,17 @@ export function HologramApp(): React.JSX.Element {
         >
           <NavLabel icon="hand" text="DESK" icons={frame.nav.icons} />
         </button>
+        {/* GEST: amber, like DESK live, exactly while a hand in the air can move the mouse. */}
+        <button
+          type="button"
+          data-control="btn-gesture"
+          className={gestureDrive !== 'none' ? 'btn holo-btn on warn' : gestureOn || panel === 'gesture' ? 'btn holo-btn on' : 'btn holo-btn'}
+          aria-pressed={panel === 'gesture'}
+          onClick={() => togglePanel('gesture')}
+          title={`Gesture control of the desktop: the switch, the systems check, ARM and PAUSE. ${gestureDrive === 'driving' ? 'A HAND HAS THE POINTER NOW.' : gestureDrive === 'ready' ? 'ARMED: a hand offered to the camera takes the pointer.' : gestureOn ? 'On, and not driving.' : 'Off: no camera is open.'}`}
+        >
+          <NavLabel icon="camera" text="GEST" icons={frame.nav.icons} />
+        </button>
         <button type="button" data-control="btn-train" className={panel === 'train' ? 'btn holo-btn on' : 'btn holo-btn'} aria-pressed={panel === 'train'} onClick={() => togglePanel('train')} title="Record your own voice profile, line by line, and choose which voice speaks">
           <NavLabel icon="usage" text="TRAIN" icons={frame.nav.icons} />
         </button>
@@ -598,12 +669,20 @@ export function HologramApp(): React.JSX.Element {
         </button>
       </div>
 
+      {/*
+        The gesture indicator: mounted exactly while gesture control is on, at a fixed height. Above
+        the stage, not below it: the panels cover the stage and a long caption rises over its foot,
+        and this row must be covered by neither.
+      */}
+      <GestureRow compact={frame.nav.rows === 2} />
+
       <div className="holo-stage" ref={stageRef}>
         <canvas
           ref={canvasRef}
           className={legacy ? 'holo-canvas legacy' : 'holo-canvas'}
           aria-hidden="true"
-          style={{ width: frame.square.side, height: frame.square.side, left: frame.square.left, top: frame.square.top }}
+          // In the Workbench the canvas is the whole window (hologram.css `.workbench .holo-canvas`), not the stage's square.
+          style={bench.on ? undefined : { width: frame.square.side, height: frame.square.side, left: frame.square.left, top: frame.square.top }}
         />
         <div
           ref={actionsHostRef}
@@ -634,6 +713,13 @@ export function HologramApp(): React.JSX.Element {
           ) : <span />}
           {voiceLine ? <div className="holo-voice-line" title="Which voice is saying this line">{voiceLine}</div> : null}
         </div>
+        {/* The Workbench's readout: where the camera is, what the ray is on, what is selected. Under the panels. */}
+        {bench.on ? (
+          <WorkbenchHud
+            readout={bench.readout} layout={bench.layout} passes={perf ? bench.passes : null} map={bench.map} help={bench.help}
+            sound={{ mode: bench.soundMode, saved: bench.soundSaved, state: bench.soundState, cycle: bench.cycleSound }}
+          />
+        ) : null}
         {panel === 'train' ? <TrainPanel onDone={() => setPanel('main')} note={note} profilesRef={profilesRef} voicesRef={voicesRef} status={speechStatus} onStatus={setSpeechStatus} /> : null}
         {panel === 'desk' ? (
           <DeskPanel
@@ -661,7 +747,7 @@ export function HologramApp(): React.JSX.Element {
                 await refreshActions();
               } catch (err) { note(`COULD NOT SAVE — ${message(err)}`); }
             }}
-            onDiscard={() => { setPending(null); note('RECORDING DISCARDED', 1500); }}
+            onDiscard={() => { if (gestureOsArmed()) { note(ARMED_INERT); return; } setPending(null); note('RECORDING DISCARDED', 1500); }}
             onRun={async (action) => {
               try {
                 const r = await api['desktop:actionRun']({ id: action.id });
@@ -672,6 +758,7 @@ export function HologramApp(): React.JSX.Element {
             onDone={() => setPanel('main')}
           />
         ) : null}
+        {panel === 'gesture' ? <GestureDock onDone={() => setPanel('main')} /> : null}
       </div>
 
       {/* The caption's box: one line tall, always; a longer line rises over the stage (hologram.css). */}
@@ -683,6 +770,19 @@ export function HologramApp(): React.JSX.Element {
       {perf ? <div className="holo-perf" aria-hidden="true">{perfLine}</div> : null}
 
       <form className="holo-input-row" onSubmit={(e) => { e.preventDefault(); void send(); }}>
+        {/* The Workbench: inside the globe, fullscreen, and back out. Here and not in the bar, which is full at 480. */}
+        <button
+          type="button"
+          data-control="btn-workbench"
+          className={bench.on ? 'btn holo-btn on' : 'btn holo-btn'}
+          aria-pressed={bench.on}
+          onClick={bench.toggle}
+          title={bench.on
+            ? 'Come back out of the globe (Esc, F11). Arrows look round, + and - resize the sphere, Enter selects, C is the context ring, D moves it to the next display.'
+            : 'The Workbench: fill a display and go inside the globe (F11). Say "go inside"; "step out" comes back.'}
+        >
+          <NavLabel icon="globe" text={bench.on ? 'OUT' : 'GLOBE'} icons={frame.nav.icons} />
+        </button>
         <input
           ref={inputRef}
           data-control="input-text"
@@ -699,8 +799,38 @@ export function HologramApp(): React.JSX.Element {
         </button>
       </form>
 
-      {desk ? null : <SizeGrip />}
+      {desk || bench.on ? null : <SizeGrip />}
     </div>
+  );
+}
+
+/* ────────────────────────── GESTURE: the indicator row and the panel, on the live status ────────────────────────── */
+
+/** The indicator on the store: it re-renders on every status main pushes, and the page does not. */
+function GestureRow({ compact }: { compact: boolean }): React.JSX.Element | null {
+  const snap = useGestureOs();
+  return <GestureIndicator status={snap.status} compact={compact} />;
+}
+
+/**
+ * The panel on the store. `gestureOs.setEnabled` and `gestureOs.rearm` are named here and nowhere
+ * else in the window, and the panel calls these two props only from a click the browser vouches for
+ * (GesturePanel.tsx, `handsOnlyClick`): no sentence reaches either.
+ */
+function GestureDock({ onDone }: { onDone: () => void }): React.JSX.Element {
+  const snap = useGestureOs();
+  const refused = (which: HandsOnlyControl): void => gestureOs.refused(which === 'gesture-switch' ? SWITCH_WORDS.handsOnly : SWITCH_WORDS.rearmHandsOnly);
+  return (
+    <GesturePanel
+      snap={snap}
+      onSwitch={(on) => void gestureOs.setEnabled(on)}
+      onArm={(byHand) => void (byHand ? gestureOs.arm() : gestureOs.voice('arm'))}
+      onPause={() => void gestureOs.pause()}
+      onRearm={() => void gestureOs.rearm()}
+      onCheck={() => void gestureOs.check()}
+      onRefused={refused}
+      onDone={onDone}
+    />
   );
 }
 
@@ -919,6 +1049,9 @@ function TrainPanel({ onDone, note, profilesRef, voicesRef, status, onStatus }: 
   const record = async (): Promise<void> => {
     const line = nextLine(profile);
     if (!chosen || !line) return;
+    // 2026-11-30: RECORD opens the microphone and writes a wav into the profile, and this window cannot
+    // ask in the confirmation window (armedConfirm.ts): while hands are armed it waits for a pause.
+    if (gestureOsArmed()) { note(ARMED_INERT); return; }
     setRecording(true);
     setResult(null);
     try {

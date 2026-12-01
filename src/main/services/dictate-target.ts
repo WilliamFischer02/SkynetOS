@@ -10,7 +10,7 @@ import {
 } from '@shared/desktop.js';
 import { getSettings } from './settings.js';
 import { bringForward, desktopMonitors, ensureHelper, findTargetWindow, helperWindows, type RawWindow } from './desktop.js';
-import { dictateStatus, toggleDictation, typeText } from './dictate.js';
+import { dictateStatus, toggleDictation, typeText, whileDictationActs } from './dictate.js';
 import { controlHologram } from './hologram-window.js';
 import { say } from './speech.js';
 
@@ -116,17 +116,25 @@ async function setFromSpoken(spoken: string, start: boolean): Promise<DictateTar
   return { ok: true, said: `Dictating into ${t.label}. Speak.`, target };
 }
 
-async function pressEnter(): Promise<DictateTargetResult> {
-  if (!target) {
-    // No target: "send it" is the JARVIS window's own SEND button, as it was before.
-    const pressed = controlHologram({ op: 'press', id: 'btn-send' });
-    return { ok: pressed.ok, said: pressed.ok ? 'Sent.' : (pressed.error ?? 'Nothing to send.'), target: null, ...(pressed.ok ? {} : { error: pressed.error ?? 'NO TARGET' }) };
-  }
-  const label = target.label;
-  const aimed = await aimDictation();
-  if (!aimed.ok) return { ok: false, said: aimed.error ?? `I could not reach ${label}.`, target, ...(aimed.error ? { error: aimed.error } : {}) };
-  await typeText('\n');
-  return { ok: true, said: `Sent, in ${label}.`, target };
+/**
+ * "Send it". It runs OUTSIDE a take, with dictation's phase idle, and it brings a window forward
+ * and presses Enter in it: so the whole of it is inside dictation's automation lock
+ * (`whileDictationActs`), from before the aim until two seconds after the key. The gesture switch
+ * and RE-ARM are not pressed by it, or under cover of it.
+ */
+function pressEnter(): Promise<DictateTargetResult> {
+  return whileDictationActs(async (): Promise<DictateTargetResult> => {
+    if (!target) {
+      // No target: "send it" is the JARVIS window's own SEND button, as it was before.
+      const pressed = controlHologram({ op: 'press', id: 'btn-send' });
+      return { ok: pressed.ok, said: pressed.ok ? 'Sent.' : (pressed.error ?? 'Nothing to send.'), target: null, ...(pressed.ok ? {} : { error: pressed.error ?? 'NO TARGET' }) };
+    }
+    const label = target.label;
+    const aimed = await aimDictation();
+    if (!aimed.ok) return { ok: false, said: aimed.error ?? `I could not reach ${label}.`, target, ...(aimed.error ? { error: aimed.error } : {}) };
+    await typeText('\n');
+    return { ok: true, said: `Sent, in ${label}.`, target };
+  });
 }
 
 function clear(): DictateTargetResult {

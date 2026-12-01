@@ -1008,6 +1008,43 @@ function plannedUrl(o: Record<string, unknown>, ctx: NormaliseContext): Extract<
  *   - `wait` is clamped to PLANNER_MAX_WAIT_MS;
  *   - at most MAX_PLAN_STEPS: a longer plan is refused whole, never cut short.
  */
+/* ── SkynetOS never presses its own buttons (docs/07 § JARVIS Voice; docs/13 § Safety, 2026-11-29) ── */
+
+/**
+ * The helper operations that PRESS something: a mouse button, a key, text. Moving the pointer,
+ * turning the wheel, and managing a window (focus, place) press nothing and are not here.
+ */
+export const PRESSING_OPS: readonly string[] = ['click', 'keys', 'combo'];
+
+/** What is true of SkynetOS's own windows at the moment a pressing operation is about to be sent. */
+export interface OwnWindowFacts {
+  /** One of this process's windows has the keyboard focus. */
+  focusIsOwn: boolean;
+  /** The pointer is over one of this process's windows. */
+  pointerIsOwn: boolean;
+}
+
+export const OWN_WINDOW_KEYS = 'That window is my own. I do not press keys or type in my own windows: those controls take your hand.';
+export const OWN_WINDOW_CLICK = 'That is one of my own windows. I do not click in my own windows: those controls take your hand.';
+
+/**
+ * Why a helper operation must not be sent, or null. A plan step, a remembered plan, a taught
+ * action's replay and dictation all end in one of these operations; none of them may click, press
+ * keys or type into a window that belongs to SkynetOS itself. Otherwise a SENTENCE could press the
+ * gesture switch, RE-ARM, or "Launch" on a confirmation, each of which exists to take a hand.
+ * Decided where the operation is sent, from what is true then, not from what a plan called its window.
+ */
+export function ownWindowRefusal(op: string, facts: OwnWindowFacts): string | null {
+  if (op === 'click') return facts.pointerIsOwn ? OWN_WINDOW_CLICK : null;
+  if (op === 'keys' || op === 'combo') return facts.focusIsOwn ? OWN_WINDOW_KEYS : null;
+  return null;
+}
+
+/** A window NAME that is SkynetOS's own: the courtesy check a planned step gets before it is kept. */
+export function namesOwnWindow(name: string): boolean {
+  return /\b(skynet ?os|jarvis|skynet)\b/i.test(name);
+}
+
 export function normalisePlan(raw: unknown, ctx: NormaliseContext): NormalisedPlan {
   const steps: DesktopStep[] = [];
   const dropped: string[] = [];
@@ -1053,6 +1090,9 @@ export function normalisePlan(raw: unknown, ctx: NormaliseContext): NormalisedPl
           steps.push({ kind: 'place', window, monitor, ...(layout ? { layout } : {}) });
           return;
         }
+        // A courtesy on top of the run-time rule (services/desktop.ts): a planned click never names a
+        // SkynetOS window. Focusing or placing one is window management and stays allowed above.
+        if (namesOwnWindow(window)) { drop(`${window} is SkynetOS's own window, whose controls take your hand`); return; }
         const control = clip(o['control'], 80);
         if (!control) { drop(`a click in ${window} with no control name`); return; }
         if (DIALOG_ANSWERS.test(control.replace(/[.…!]+$/, '').trim())) { drop(`"${control}" answers a dialog or closes something, which is yours to press`); return; }

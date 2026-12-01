@@ -171,10 +171,64 @@ async function nativeFallback(parent: BrowserWindow | null, payload: ConfirmPayl
     detail: payload.detail,
     noLink: true
   };
-  const { response } = parent && !parent.isDestroyed()
-    ? await dialog.showMessageBox(parent, options)
-    : await dialog.showMessageBox(options);
-  return { response };
+  // Counted for as long as the native box is on screen: gesture control presses nothing anywhere
+  // while it is (docs/13 § Safety, S6). Raised BEFORE the box is asked for and lowered in `finally`,
+  // so no road out of here, a throw included, leaves it standing or misses it.
+  setNativeQuestions(nativeQuestions + 1);
+  try {
+    const { response } = parent && !parent.isDestroyed()
+      ? await dialog.showMessageBox(parent, options)
+      : await dialog.showMessageBox(options);
+    return { response };
+  } finally {
+    setNativeQuestions(nativeQuestions - 1);
+  }
+}
+
+/* ────────────────────────── for gesture control (docs/13 § Safety, S6) ────────────────────────── */
+
+/*
+ * "A gesture never approves." Gesture control of the desktop must never press a button on one of
+ * these questions, so it has to know where they are. A themed question is a window of ours: its
+ * bounds are below. A native one (the fallback above, the only `dialog.showMessageBox` in main) is
+ * drawn by Windows somewhere nobody here can read, so all that can be said of it is that it is
+ * open, and while it is, services/gesture-os.ts lets go of everything and presses nothing anywhere.
+ */
+
+let nativeQuestions = 0;
+const nativeListeners = new Set<(open: boolean) => void>();
+
+function setNativeQuestions(count: number): void {
+  const was = nativeQuestions > 0;
+  nativeQuestions = Math.max(0, count);
+  const is = nativeQuestions > 0;
+  if (was === is) return;
+  for (const listener of nativeListeners) {
+    try { listener(is); } catch (err) { console.warn('[confirm] a native-question listener threw', err); }
+  }
+}
+
+/** True while at least one NATIVE confirmation box raised by this module is on screen. */
+export function nativeQuestionOpen(): boolean {
+  return nativeQuestions > 0;
+}
+
+/** Told at once when the first native box opens and when the last one closes. Returns the unsubscribe. */
+export function onNativeQuestion(listener: (open: boolean) => void): () => void {
+  nativeListeners.add(listener);
+  return () => nativeListeners.delete(listener);
+}
+
+/**
+ * The bounds, in screen DIPs, of every themed confirmation window that exists right now: from the
+ * moment it is made (before it is shown) until it is settled. Read from the windows themselves.
+ */
+export function confirmBounds(): { x: number; y: number; width: number; height: number }[] {
+  const bounds: { x: number; y: number; width: number; height: number }[] = [];
+  for (const p of pending.values()) {
+    if (!p.win.isDestroyed()) bounds.push(p.win.getBounds());
+  }
+  return bounds;
 }
 
 /* ────────────────────────── the one channel ────────────────────────── */

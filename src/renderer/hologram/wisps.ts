@@ -101,23 +101,32 @@ export interface WispFill {
   pull: number;
 }
 
-// Scratch for the orbit maths: the fill runs every frame and allocates nothing.
-let px = 0;
-let py = 0;
-let pz = 0;
+/*
+ * Scratch for the orbit maths: the point being placed. A typed array, not three `let`s: a module's
+ * variable lives in a context slot, and a fraction stored there is put in a box on the heap, every
+ * time. Three of them, written for every point of every trail, were 130 KB of garbage a frame
+ * (measured 2026-11-30, tools/workbench-probe.mjs combined --heap-profile). The arithmetic below is
+ * the arithmetic it always was, in the order it always was: the picture is the same to the bit.
+ */
+/** 0..2 the point; 3 the noise `deform` reads; 4 the time and 5 the spread `placeOn` reads. */
+const P = new Float64Array(6);
 
-function placeOn(o: Orbit, t: number, rad: number): void {
+/** The orbit's point at time `P[4]`, its radius scaled by `P[5]`, into the scratch. */
+function placeOn(o: Orbit): void {
+  const t = P[4]!, rad = P[5]!;
   const a = o.phase + o.speed * t;
   const lx = Math.cos(a) * o.radius * rad;
   const lz = Math.sin(a) * o.radius * o.squash * rad;
   const m = o.tilt;
-  px = m[0]! * lx + m[6]! * lz;
-  py = m[1]! * lx + m[7]! * lz;
-  pz = m[2]! * lx + m[8]! * lz;
+  P[0] = m[0]! * lx + m[6]! * lz;
+  P[1] = m[1]! * lx + m[7]! * lz;
+  P[2] = m[2]! * lx + m[8]! * lz;
 }
 
-/** Push, pull, noise and twist on the point in the scratch: radial scale, then a turn about y. */
-function deform(noise: number, f: WispFill): void {
+/** Push, pull, noise and twist on the point in the scratch: radial scale, then a turn about y. The noise is `P[3]` (a fraction handed over as an argument would be boxed). */
+function deform(f: WispFill): void {
+  const noise = P[3]!;
+  let px = P[0]!, py = P[1]!, pz = P[2]!;
   const r = Math.sqrt(px * px + py * py + pz * pz);
   const k = (1 + f.turbulence * WISP_TURBULENCE * noise) * (1 + WISP_PUSH * f.twist) * (1 - WISP_PULL * f.pull);
   px *= k; py *= k; pz *= k;
@@ -129,6 +138,7 @@ function deform(noise: number, f: WispFill): void {
     pz = px * s + pz * c;
     px = x;
   }
+  P[0] = px; P[1] = py; P[2] = pz;
 }
 
 /**
@@ -150,23 +160,30 @@ export function fillWisps(orbits: readonly Orbit[], f: WispFill, out: Float32Arr
     // calls a wisp rather than seven, and the trail still bends as one stroke.
     let nHead = 0;
     let nTail = 0;
+    P[5] = rad;
     if (noisy) {
-      placeOn(orbit, f.clock, rad);
-      nHead = simplex3(px * 1.4, py * 1.4, pz * 1.4 + f.noiseT);
-      placeOn(orbit, f.clock - (TRAIL - 1) * dt, rad);
-      nTail = simplex3(px * 1.4, py * 1.4, pz * 1.4 + f.noiseT);
+      P[4] = f.clock;
+      placeOn(orbit);
+      nHead = simplex3(P[0]! * 1.4, P[1]! * 1.4, P[2]! * 1.4 + f.noiseT);
+      P[4] = f.clock - (TRAIL - 1) * dt;
+      placeOn(orbit);
+      nTail = simplex3(P[0]! * 1.4, P[1]! * 1.4, P[2]! * 1.4 + f.noiseT);
     }
-    placeOn(orbit, f.clock, rad);
-    deform(nHead, f);
-    let ax = px; let ay = py; let az = pz;
+    P[4] = f.clock;
+    placeOn(orbit);
+    P[3] = nHead;
+    deform(f);
+    let ax = P[0]!; let ay = P[1]!; let az = P[2]!;
     for (let k = 1; k < TRAIL; k++) {
-      placeOn(orbit, f.clock - k * dt, rad);
-      deform(nHead + (nTail - nHead) * (k / (TRAIL - 1)), f);
+      P[4] = f.clock - k * dt;
+      placeOn(orbit);
+      P[3] = nHead + (nTail - nHead) * (k / (TRAIL - 1));
+      deform(f);
       const fade = 1 - k / TRAIL;
       const w = orbit.glow * glowGain * fade * alpha;
       out[o++] = ax; out[o++] = ay; out[o++] = az; out[o++] = w * 1.15;
-      out[o++] = px; out[o++] = py; out[o++] = pz; out[o++] = w * fade;
-      ax = px; ay = py; az = pz;
+      out[o++] = P[0]!; out[o++] = P[1]!; out[o++] = P[2]!; out[o++] = w * fade;
+      ax = P[0]!; ay = P[1]!; az = P[2]!;
     }
   }
   return o / 4;
@@ -233,7 +250,9 @@ export class Wisps {
     f.twist = this.twist;
     f.pull = this.pull;
     const count = fillWisps(this.orbits, f, this.data);
-    updateBuffer(this.gl, this.buffer, this.data.subarray(0, Math.max(4, count * 4)));
+    // The same floats to the same buffer (it was made the size of `data`), without a view made per frame.
+    this.gl.bindBuffer(this.gl.ARRAY_BUFFER, this.buffer.buffer);
+    this.gl.bufferSubData(this.gl.ARRAY_BUFFER, 0, this.data, 0, Math.max(4, count * 4));
     return count;
   }
 

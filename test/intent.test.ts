@@ -213,10 +213,12 @@ describe('resolveIntent — manual control', () => {
       'activate manual controls',
       'give me the controls',
       'hey jarvis give me the controls',
-      'gesture mode',
       'enable hand control',
       'let me drive'
     ];
+    // 2026-11-29 (docs/13 § Voice): "gesture mode" was in this list. It now arms gesture control of
+    // the desktop, a different machine; the boundary is walked both ways in test/intent-gesture.test.ts.
+    expect(resolveIntent('gesture mode', ctx())).toMatchObject({ kind: 'hologram', control: { op: 'gesture', request: 'arm' } });
     for (const phrase of phrases) {
       expect(resolveIntent(phrase, ctx()), phrase).toMatchObject({
         kind: 'view', action: { type: 'gestureControl', on: true }
@@ -225,11 +227,14 @@ describe('resolveIntent — manual control', () => {
   });
 
   it('gives the board back', () => {
-    for (const phrase of ['manual controls off', 'turn off manual control', 'disengage', 'hands off', "that's enough", 'give me the keyboard']) {
+    for (const phrase of ['manual controls off', 'turn off manual control', 'disengage', "that's enough", 'give me the keyboard']) {
       expect(resolveIntent(phrase, ctx()), phrase).toMatchObject({
         kind: 'view', action: { type: 'gestureControl', on: false }
       });
     }
+    // 2026-11-29: "hands off" pauses gesture control of the desktop (docs/13). Acting on it still
+    // switches the board's cameras off too (actOnIntent), so the board is given back as before.
+    expect(resolveIntent('hands off', ctx())).toMatchObject({ kind: 'hologram', control: { op: 'gesture', request: 'pause' } });
   });
 
   it('does not read an ordinary command as a mode change', () => {
@@ -421,7 +426,12 @@ describe('resolveIntent — the JARVIS Voice window by voice (fork G, 2026-09-26
       'mic on', 'turn on talkback', 'desk on', 'go to the train panel', 'open the actions panel', 'minimise', 'close the window',
       'train action', 'dictate', 'use this voice', 'record', 'play', 'create a profile', 'save the action', 'discard the action',
       'send', 'let me type', 'open the profiles dropdown', 'open the voices dropdown', 'open the monitors dropdown',
-      'open the sessions dropdown'
+      'open the sessions dropdown',
+      // 2026-11-29, the GESTURE panel: its button, ARM, PAUSE, CHECK. Its switch and RE-ARM have no
+      // id and no sentence, on purpose (test/intent-gesture.test.ts, test/hologram-controls.test.ts).
+      'go to the gesture panel', 'gesture mode', 'pause gestures', 'gesture check',
+      // 2026-11-30, the Workbench (docs/14): inside the globe and back out; test/workbench-render.test.ts walks the words.
+      'go inside', 'step out'
     ];
     const reached = new Set<string>();
     for (const sentence of sentences) {

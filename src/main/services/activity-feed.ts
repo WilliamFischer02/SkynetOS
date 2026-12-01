@@ -160,6 +160,9 @@ async function itemFor(access: ActivityAccess): Promise<HoloItem> {
   // Media, the streaming rig, downloads and build output live on the moons (globe-atlas.ts).
   const moon = moonOf(access.path);
   if (moon) item.moon = moon;
+  // [orbit layer, 2026-11-30] When the file itself was created, for the Workbench card's NEW: its
+  // birth time on disk, or, for a write to a path that is not there yet, the time of the write.
+  try { item.born = Math.round(statSync(access.path).birthtimeMs); } catch { if (access.action === 'write') item.born = access.at; }
   const icon = await iconFor(access.path, kind);
   if (icon) item.icon = icon;
   return item;
@@ -285,7 +288,9 @@ async function rebuildScene(): Promise<void> {
 
   // An edit is announced before it lands: read the file again shortly after, and if it changed,
   // show the typing from what it was to what it is.
-  if ((focus.access.action === 'edit' || focus.access.action === 'write') && item.kind === 'code' && underTrustedRoot(item.path)) {
+  // A secret is a secret here too: `contentFor` refuses a key or an .env, and so must this re-read,
+  // or an edited secrets file would have its text typed out on the globe (found 2026-11-30).
+  if ((focus.access.action === 'edit' || focus.access.action === 'write') && item.kind === 'code' && underTrustedRoot(item.path) && !isSecretPath(item.path)) {
     if (afterEdit) clearTimeout(afterEdit);
     const before = previousText.get(item.path) ?? '';
     const path = item.path;

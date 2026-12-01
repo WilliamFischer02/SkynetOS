@@ -38,6 +38,13 @@ export interface HoloItem {
    * on that moon. Absent, or a moon the renderer does not know, is the globe.
    */
   moon?: string;
+  /**
+   * [orbit layer, 2026-11-30] When the file itself was created, ms since epoch, when main could
+   * tell: its birth time on disk, or the time of a write to a path that was not there yet. Absent
+   * when it could not be read. The Workbench's card says NEW from it (workbench-director.ts
+   * `isFresh`); nothing else reads it.
+   */
+  born?: number;
 }
 
 export type HoloAction = 'read' | 'edit' | 'write' | 'run' | 'open' | 'browse' | 'search';

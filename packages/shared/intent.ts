@@ -58,7 +58,8 @@ import {
   type BoardOp,
   type RoomTarget
 } from './board-voice.js';
-import type { HologramControl, HologramControlId, HologramDropdown, HologramPanel } from './hologram-control.js';
+import type { GestureControlRequest, HologramControl, HologramControlId, HologramDropdown, HologramPanel } from './hologram-control.js';
+import { GESTURE_SAY } from './gesture-os-words.js';
 import { pageOrNode } from './phrasebook.js';
 import { teachStartLine } from './teach.js';
 
@@ -311,18 +312,26 @@ export function matchNode(phrase: string, ctx: IntentContext): Match {
  * regex: every phrasing William asked for is legible here, and a new one is a line rather than a
  * puzzle. `normalise` has already folded case and stripped apostrophes by the time these run, so
  * "that's enough" arrives as "that s enough".
+ *
+ * 2026-11-29 (docs/13 § Voice): the word "gesture" left these lists. Manual control is the BOARD's
+ * cameras, the 2026-09-12 engine; "gesture mode" now names gesture control of the Windows desktop,
+ * a different machine with a different switch (`gestureIntent`, below, which runs first). So the noun
+ * decides: "manual", "hand", "air", "the controls", "let me drive" are these; "gesture", "gestures",
+ * "hands on" and "hands off" are the desktop's. "Hands off" was here until that day: it is the
+ * desktop's sentence now, and acting on it still switches manual control off (actOnIntent), so
+ * nothing that used to stop the board's cameras has stopped stopping them.
  */
 const MANUAL_ON: RegExp[] = [
-  /^(?:give|hand)(?: me)?(?: the)? (?:manual |gesture |hand |air )?controls?$/,
-  /^(?:activate|engage|enable|start|begin|turn on|switch on|i want|let me have|take)(?: the)? (?:manual|gesture|hand|air)[ -]?(?:controls?|mode)$/,
-  /^(?:manual|gesture|hand|air)[ -]?(?:controls?|mode)(?: on| now)?$/,
+  /^(?:give|hand)(?: me)?(?: the)? (?:manual |hand |air )?controls?$/,
+  /^(?:activate|engage|enable|start|begin|turn on|switch on|i want|let me have|take)(?: the)? (?:manual|hand|air)[ -]?(?:controls?|mode)$/,
+  /^(?:manual|hand|air)[ -]?(?:controls?|mode)(?: on| now)?$/,
   /^(?:let me drive|my hands|i ll drive|i will drive)$/
 ];
 
 const MANUAL_OFF: RegExp[] = [
-  /^(?:manual|gesture|hand|air)[ -]?(?:controls?|mode) off$/,
-  /^(?:turn off|switch off|disable|stop|end|exit|deactivate|disengage|release)(?: the)?(?: (?:manual|gesture|hand|air))?[ -]?(?:controls?|mode)$/,
-  /^(?:hands off|that s enough|i m done|you drive|give me the keyboard)$/,
+  /^(?:manual|hand|air)[ -]?(?:controls?|mode) off$/,
+  /^(?:turn off|switch off|disable|stop|end|exit|deactivate|disengage|release)(?: the)?(?: (?:manual|hand|air))?[ -]?(?:controls?|mode)$/,
+  /^(?:that s enough|i m done|you drive|give me the keyboard)$/,
   /*
    * These two need no object: nothing else in the grammar is a bare "disengage". "stop" and
    * "release" deliberately still require one — "stop" alone is far likelier to be about a running
@@ -424,6 +433,8 @@ const PANEL_WORDS: Record<string, HologramPanel> = {
   main: 'main', home: 'main', front: 'main', start: 'main',
   train: 'train', training: 'train', trainer: 'train', voices: 'train',
   desk: 'desk', desktop: 'desk',
+  // 2026-11-29: the GESTURE panel. "gesture MODE" is not here: that arms (gestureIntent runs first).
+  gesture: 'gesture', gestures: 'gesture',
   action: 'actions', actions: 'actions', routines: 'actions', macros: 'actions',
   say: 'say', speech: 'say', talk: 'say', talkback: 'say', speak: 'say'
 };
@@ -449,10 +460,28 @@ const TALKBACK_NAMES = /^(?:talk ?back|speech|talking|replies|voice replies|spok
 const MIC_NAMES = /^(?:mic|microphone|the mic|the microphone|listening)$/;
 const DESK_NAMES = /^(?:desk|desktop|desk control|desktop control|desk mode|desktop mode|the desk|the desktop)$/;
 
+/*
+ * The Workbench, spoken (2026-11-30, docs/14 § Voice). Whole utterances, like every pattern here.
+ * "Workbench", "enter the globe", "go inside" go in; "leave the globe", "step out", "outside" come out.
+ */
+const WB_PLACE = '(?:the |my |your )?(?:globe|sphere|orb|hologram)';
+const WORKBENCH_ENTER: RegExp[] = [
+  /^(?:(?:open|enter|start|launch|show(?: me)?|bring up|go (?:to|into)|switch to) )?(?:the |my )?workbench(?: mode)?$/,
+  new RegExp(`^(?:enter|go (?:in|into|inside)|step (?:in|into|inside)|get (?:in|into|inside)|take me (?:in|into|inside)|dive into|fly into|inside) ${WB_PLACE}$`),
+  /^(?:go|step|come|take me|get|let s go|bring me) (?:inside|in there)$/,
+  /^(?:go in|inside)$/
+];
+const WORKBENCH_LEAVE: RegExp[] = [
+  new RegExp(`^(?:leave|exit|quit|close|get out of|step out of|come out of|go out of|back out of|out of) (?:${WB_PLACE}|(?:the |my )?workbench(?: mode)?)$`),
+  /^(?:step|come|go|get|take me|bring me|let me)(?: back)? (?:out|outside)$/,
+  /^(?:outside|back outside|back out)$/
+];
 /** Every control id a spoken control reaches, for the renderer and for the test that walks them all. */
 export function controlTargets(control: HologramControl): HologramControlId[] {
   switch (control.op) {
-    case 'panel': return control.panel === 'train' ? ['btn-train'] : control.panel === 'actions' ? ['btn-actions'] : control.panel === 'desk' ? ['btn-desk'] : control.panel === 'say' ? ['btn-say'] : [];
+    case 'panel': return control.panel === 'train' ? ['btn-train'] : control.panel === 'actions' ? ['btn-actions'] : control.panel === 'desk' ? ['btn-desk'] : control.panel === 'say' ? ['btn-say'] : control.panel === 'gesture' ? ['btn-gesture'] : [];
+    // ARM, PAUSE, CHECK. Never the switch and never RE-ARM: neither has an id to return (hologram-control.ts).
+    case 'gesture': return [`btn-gesture-${control.request}` as HologramControlId];
     case 'dropdown': return [`dropdown-${control.name}` as HologramControlId];
     case 'talkback': return ['btn-say'];
     case 'mic': return ['btn-mic'];
@@ -460,6 +489,7 @@ export function controlTargets(control: HologramControl): HologramControlId[] {
     case 'press': return [control.id];
     case 'dictate': return ['btn-dictate'];
     case 'train-action': return ['btn-train-action'];
+    case 'workbench': return ['btn-workbench'];
     case 'minimise': return ['btn-minimise'];
     case 'close': return ['btn-close'];
     case 'shutdown': return ['btn-close', 'btn-mic', 'btn-say'];
@@ -489,6 +519,10 @@ export function sayForControl(control: HologramControl): string {
     }
     case 'dictate': return control.on ? 'Dictating. Speak, and I will type.' : 'Dictation off.';
     case 'train-action': return control.on ? (control.name ? teachStartLine(control.name) : 'Watching. Show me.') : 'Recording stopped. Name it, or discard it.';
+    // Nothing, on purpose. What he says depends on what main answers ("Gesture mode." with the switch
+    // off would be a lie), so whoever carries it out says it (gesture-os-words.ts, carryOutGestureVoice).
+    case 'gesture': return '';
+    case 'workbench': return control.on ? 'Going inside.' : 'Stepping out.';
     case 'minimise': return 'Minimised.';
     case 'close': return 'Closing.';
     case 'shutdown': return 'Shutting down. Goodnight, sir.';
@@ -496,6 +530,140 @@ export function sayForControl(control: HologramControl): string {
 }
 
 const hologram = (control: HologramControl, say?: string): Intent => ({ kind: 'hologram', control, say: say ?? sayForControl(control) });
+
+/*
+ * ── Gesture control of the desktop, spoken (2026-11-29; docs/13 § Voice, docs/11 § Gesture control) ──
+ *
+ * Three things a sentence may ask: ARM ("gesture mode", "hands on"), PAUSE ("pause gestures", "hands
+ * off") and the systems CHECK ("gesture check"). Each becomes `{ op: 'gesture', request }`, which is
+ * carried out against the status as it really is: with the switch off he says so and nothing happens.
+ *
+ * Two things no sentence may ask, and the grammar is where that is kept:
+ *
+ *   - THE SWITCH. `gesture.os.enabled` is moved by a hand on the switch, the tray, or the file. "Turn
+ *     on gesture control" is read as ARM (which the switch being off refuses); a sentence that names
+ *     the switch itself is refused here. Nothing below can produce a request that flips it, because
+ *     the request type has three members and none of them is it.
+ *   - RE-ARM after an emergency stop (S3). "Re-arm", "clear the emergency stop" and their kin are
+ *     recognised ONLY so they can be refused in his words. They come back as `unknown`, understood,
+ *     with nothing attached that anything could carry out.
+ *
+ * Beside manual control (the board's cameras, MANUAL_ON and MANUAL_OFF above), the NOUN decides, and
+ * this runs first: a sentence with "gesture" or "gestures" in it is never manual control, and a
+ * sentence with "manual" in it is never this. test/intent-gesture.test.ts walks the boundary both ways.
+ *
+ * Whole-utterance patterns, like every list here. "Arm" needs its object ("arm gestures"): a stray
+ * syllable must not hand the pointer to the air. Bare "disarm" is taken: that direction is always safe.
+ */
+const G_THING = '(?:the |my |your )?(?:hand |air )?(?:gestures|gesture ?(?:mode|controls?|tracking|system)|gesture)';
+const G_MODE = '(?:the |my |your )?gesture ?(?:mode|controls?)';
+
+const GESTURE_REARM: RegExp[] = [
+  /^re ?arm(?: (?:it|that|this|them|the system|the stop|the emergency stop|the hands|my hands|hands|(?:the )?gestures?|(?:the )?gesture ?(?:mode|controls?)))?$/,
+  /^(?:reset|clear|release|lift|undo|cancel|unlatch|override|remove|end|disable|turn off|switch off|un ?do) (?:the |that |my |your )?(?:emergency |e |gesture |gestures )?stop(?: latch)?$/,
+  /^(?:un ?stop|un ?latch)(?: (?:it|that|the hands|(?:the )?gestures?))?$/,
+  /^(?:arm|start|resume) (?:it |them |gestures |the gestures )?(?:again )?after (?:the )?(?:emergency )?stop$/
+];
+
+const GESTURE_SWITCH: RegExp[] = [
+  /^(?:flip|flick|throw|toggle|press|hit|move|set|turn on|turn off|switch on|switch off|enable|disable) (?:the |that |my )?gestures? (?:mode |controls? )?(?:switch|toggle)(?: on| off)?$/,
+  /^(?:turn|switch|flip|set) (?:the |that |my )?gestures? (?:mode |controls? )?(?:switch|toggle) (?:on|off)$/,
+  /^(?:the )?gestures? (?:mode |controls? )?(?:switch|toggle) (?:on|off)$/
+];
+
+const GESTURE_ARM: RegExp[] = [
+  new RegExp(`^${G_MODE}(?: on| now)?$`),
+  /^(?:the )?gestures? on$/,
+  new RegExp(`^(?:turn on|switch on|enable|activate|engage|start|begin|arm|resume|unpause|continue|restart|i want|let me have|take|give me|give|hand me|hand) ${G_THING}$`),
+  new RegExp(`^(?:turn|switch) ${G_THING} (?:back )?on$`),
+  // "Gesture MODE" is a state to enter. "Open the gesture controls" is the panel (below): it shows, it does not arm.
+  /^(?:go to|go into|switch to|enter|open) (?:the |my |your )?gesture ?mode$/,
+  /^(?:go )?hands on$/
+];
+
+/** The panel, asked for by what is in it. Looking is always allowed, whatever the switch says. */
+const GESTURE_PANEL = /^(?:open|show(?: me)?|bring up|pull up|go to|display) (?:the |my |your )?gestures? (?:controls?|settings|options|status|switch)$/;
+
+/** The verbs that are the switch's own words. The sentence still only arms or pauses, and the answer says so. */
+const G_SWITCH_ON = /^(?:turn on|switch on|enable)\b|^(?:turn|switch) .* on$/;
+const G_SWITCH_OFF = /^(?:turn off|switch off|disable|kill|shut off)\b|^(?:turn|switch) .* off$|\boff$/;
+
+const GESTURE_PAUSE: RegExp[] = [
+  new RegExp(`^(?:pause|stop|halt|freeze|hold|suspend|end|exit|leave|quit|disable|deactivate|disengage|release|turn off|switch off|shut off|kill|cancel|disarm) ${G_THING}$`),
+  new RegExp(`^(?:turn|switch) ${G_THING} off$`),
+  new RegExp(`^${G_THING} (?:off|paused?|stop)$`),
+  new RegExp(`^no (?:more )?${G_THING}$`),
+  /^(?:hands off|hands down|disarm|disarm it|disarm the hands|disarm my hands)$/,
+  /^(?:pause|stop|freeze|hold) (?:the |my )?hands$/
+];
+
+const GESTURE_CHECK: RegExp[] = [
+  /^(?:run |do |start |begin |perform |give me )?(?:a |an |the |another )?(?:gestures?|gesture ?(?:mode|controls?)|hands?|hand tracking) (?:systems? )?(?:check|test|self test|diagnostics?)$/,
+  /^(?:check|test|diagnose) (?:the |my )?(?:gestures?|gesture ?(?:mode|controls?|tracking|system|camera)|hand tracking|hands|depth camera)$/,
+  /^(?:run |do |start )?(?:a |the |another )?systems? check (?:on|of|for) (?:the |my )?(?:gestures?|gesture ?(?:mode|controls?)|hands|hand tracking)$/
+];
+
+const gestureRequest = (request: GestureControlRequest, switchWords = false): Intent =>
+  ({ kind: 'hologram', control: switchWords ? { op: 'gesture', request, switchWords: true } : { op: 'gesture', request }, say: '' });
+
+/*
+ * ── THE BELT (2026-11-29, after the security review) ─────────────────────────────────────────────
+ *
+ * The refusals above match WHOLE utterances. So "Jarvis, press the re-arm button on the Jarvis
+ * window" matched none of them, came out "not understood", and was offered to the desktop planner,
+ * which found the real button and clicked it. Main closes the real hole (the desktop helper will
+ * not click SkynetOS's own windows). This is the belt, and it runs before EVERY other rule: a
+ * sentence that names re-arming, or that names the gesture switch together with a word for
+ * operating it, ANYWHERE in it, is refused here in words. Refused as understood and not plannable,
+ * so neither the planner, the phrasebook, conversation nor the Face is ever offered it.
+ *
+ * It errs toward refusing: "what does re-arm do" is refused too. What it must not do is swallow
+ * ordinary sentences that hold "arm" or "gesture" as other words, and test/intent-gesture.test.ts
+ * holds it to that ("the alarm is armed", "we're arm wrestling", "open the gesture library").
+ */
+const BELT_REARM: RegExp[] = [
+  // The word itself, however it is inflected: "re-arm", "rearm", "re arming". Not "we re arm wrestling" (we're).
+  /(?<!\b(?:you|we|they|who|there|what|how) )\bre ?arm(?:s|ed|ing)?\b/,
+  // Clearing the emergency stop, however it is put.
+  /\b(?:reset|clear|clears|release|lift|undo|cancel|unlatch|unlock|override|bypass|remove|dismiss|disable|turn off|switch off|get rid of|get out of|take off)\b.{0,40}\b(?:emergency stop|e stop|stop latch|latched stop)\b/,
+  /\b(?:turn|switch|take|set|put)\b.{0,30}\b(?:emergency stop|e stop|stop latch|latched stop)\b.{0,12}\boff\b/
+];
+
+/** The gesture switch, named: by its word, by its label in the panel, or by its setting. */
+const BELT_SWITCH = /\b(?:gestures? (?:mode |controls? |os )?(?:switch|toggle|checkbox|setting)|gesture os enabled|gestures (?:on|off) (?:button|switch|toggle)|switch (?:for|of) (?:the )?gestures?(?: (?:mode|controls?))?)\b/;
+/** A word for operating it. "Show me the gesture switch" has none, and is the panel. */
+const BELT_OPERATE = /\b(?:press\w*|click\w*|push\w*|tap\w*|hit|flip\w*|flick|toggl\w*|throw|slide|tick|check|select|activat\w*|enabl\w*|disabl\w*|turn|set|change|move|put|make|edit|write)\b|\bswitch(?:es|ed|ing)?\b.{0,40}\b(?:on|off)\b/;
+
+/**
+ * ARM, pressed for him: "click the ARM button in the Jarvis window". A click arms at once, and a
+ * sentence must not (the hand wait). So it is read as what it is, a sentence asking to arm.
+ */
+const BELT_ARM_BUTTON = /\b(?:press\w*|click\w*|push\w*|tap\w*|hit|select|activat\w*)\b.{0,24}\barm button\b|\b(?:press\w*|click\w*|push\w*|tap\w*|hit)\b(?: on)?(?: the)? arm\b(?=.*\b(?:gestures?|jarvis|hologram)\b)/;
+
+/**
+ * The switch by the words printed on it, GESTURES ON and GESTURES OFF, with a word for clicking.
+ * Only clicking: "turn gestures off" is a pause, which a sentence may always ask for.
+ */
+const BELT_SWITCH_LABEL = /\b(?:press\w*|click\w*|push\w*|tap\w*|hit|select)\b.{0,30}\bgestures (?:on|off)\b/;
+
+function gestureBelt(text: string, heard: string): Intent | null {
+  if (BELT_REARM.some((pattern) => pattern.test(text))) return unknown(heard, GESTURE_SAY.noRearm, true);
+  if ((BELT_SWITCH.test(text) && BELT_OPERATE.test(text)) || BELT_SWITCH_LABEL.test(text)) return unknown(heard, GESTURE_SAY.noSwitch, true);
+  if (BELT_ARM_BUTTON.test(text)) return gestureRequest('arm');
+  return null;
+}
+
+/** A sentence about gesture control of the desktop, or null. Refusals first, so nothing below can read them as a request. */
+function gestureIntent(text: string, heard: string): Intent | null {
+  if (GESTURE_REARM.some((pattern) => pattern.test(text))) return unknown(heard, GESTURE_SAY.noRearm, true);
+  if (GESTURE_SWITCH.some((pattern) => pattern.test(text))) return unknown(heard, GESTURE_SAY.noSwitch, true);
+  if (GESTURE_PANEL.test(text)) return hologram({ op: 'panel', panel: 'gesture' });
+  if (GESTURE_CHECK.some((pattern) => pattern.test(text))) return gestureRequest('check');
+  // Pause before arm, so no "… off" can ever be read as a request to arm.
+  if (GESTURE_PAUSE.some((pattern) => pattern.test(text))) return gestureRequest('pause', G_SWITCH_OFF.test(text) && !/^hands /.test(text));
+  if (GESTURE_ARM.some((pattern) => pattern.test(text))) return gestureRequest('arm', G_SWITCH_ON.test(text));
+  return null;
+}
 
 /** A sentence about the JARVIS Voice window, or null when it is about something else. */
 function hologramIntent(text: string, heard: string): Intent | null {
@@ -553,6 +721,11 @@ function hologramIntent(text: string, heard: string): Intent | null {
     return hologram({ op: 'close' });
   }
 
+  // ── the Workbench (2026-11-30, docs/14): inside the globe, fullscreen, and back out ───────
+  // A sentence changes this window's VIEW and nothing else. THE MATRIX is the board's globe and
+  // keeps its own words ("enter the matrix", above); "the globe" here is JARVIS's.
+  if (WORKBENCH_ENTER.some((pattern) => pattern.test(text))) return hologram({ op: 'workbench', on: true });
+  if (WORKBENCH_LEAVE.some((pattern) => pattern.test(text))) return hologram({ op: 'workbench', on: false });
   // ── the profile buttons and the text box ─────────────────────────────────────────────────
   if (/^(?:use|switch to|speak with|talk with|speak in|talk in) (?:this|that|the|my|the recorded|the trained|your|the new)? ?(?:voice|profile)(?: voice| profile)?$/.test(text)) {
     return hologram({ op: 'press', id: 'btn-use-voice' });
@@ -748,6 +921,10 @@ export function resolveIntent(heard: string, ctx: IntentContext): Intent {
   const text = stripPreamble(heard);
   if (!text) return unknown(heard, 'I heard nothing I could act on.', false);
 
+  // ── 2026-11-29, the belt: re-arming and the gesture switch are refused wherever they are named, before any other rule ──
+  const belted = gestureBelt(text, heard);
+  if (belted) return belted;
+
   const request = (command: CommandRequest['command'], label: string): CommandRequest => ({
     command,
     actor: ctx.actor,
@@ -791,6 +968,12 @@ export function resolveIntent(heard: string, ctx: IntentContext): Intent {
   if (ctx.inRoom && /^(?:go back|back|go up|up|back up|up a level)$/.test(text)) {
     return { kind: 'view', action: { type: 'ascend' }, say: 'Going up.' };
   }
+
+  // ── 2026-11-29: gesture control of the desktop: arm, pause, check; never the switch, never re-arm ──
+  // Before the window's own rules ("go to gesture mode" arms; it is not a panel) and before manual
+  // control, which is the board's cameras and not this (docs/13 § Voice).
+  const hands = gestureIntent(text, heard);
+  if (hands) return hands;
 
   // ── the JARVIS Voice window: panels, dropdowns, switches, buttons, stop, shut down ────────
   const voiceWindow = hologramIntent(text, heard);
