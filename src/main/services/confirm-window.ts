@@ -7,8 +7,10 @@ import {
   confirmHash,
   confirmHeightFor,
   normaliseConfirm,
+  questionOwner,
   type ConfirmOptions,
-  type ConfirmPayload
+  type ConfirmPayload,
+  type QuestionSurface
 } from '@shared/confirm.js';
 
 /**
@@ -27,9 +29,13 @@ import {
  *   - if the window cannot be made, the native dialog asks instead, with the same options, and the
  *     fallback is logged. A question that fails open would be worse than an ugly one.
  *
- * Modal to its parent when there is one, as the native box was, so the board cannot be clicked
- * behind it. Always on top otherwise, so a launch confirmation raised while another program has
- * focus is not lost behind it.
+ * Modal to the window it opens over, as the native box was, so that window cannot be clicked
+ * behind it. WHICH window is `questionOwner` (packages/shared/confirm.ts): the one the caller
+ * names if it is on screen, otherwise the desk window in front. Every caller names the board, and
+ * since the console (docs/12) the board is hidden at launch: until 2026-12-01 a question asked from
+ * the console opened over the hidden board's bounds, on whatever monitor that was, and the console
+ * showed only a START that stayed dim. Always on top when there is no window to open over, or when
+ * that window is not the one in front, so a question is never lost behind another program.
  */
 
 interface Pending {
@@ -77,7 +83,31 @@ function placeOver(parent: BrowserWindow | null, width: number, height: number):
   };
 }
 
-function createWindow(parent: BrowserWindow | null, payload: ConfirmPayload): BrowserWindow {
+/**
+ * The desk windows a question may open over when the one it was asked for is not on screen, best
+ * first. Handed in by index.ts (`setQuestionDesk`): this module imports none of the program's
+ * windows, so the pure importers of it under vitest stay pure and there is no import cycle with
+ * the console (console-window → session-manager → here).
+ */
+let desk: () => Array<BrowserWindow | undefined> = () => [];
+
+export function setQuestionDesk(read: () => Array<BrowserWindow | undefined>): void {
+  desk = read;
+}
+
+function surfaceOf(win: BrowserWindow): QuestionSurface<BrowserWindow> {
+  return { win, shown: win.isVisible() && !win.isMinimized(), focused: win.isFocused() };
+}
+
+/** Where this question opens, and whether it is kept above other programs (`questionOwner`). */
+function ownerFor(asked: BrowserWindow | null): { owner: BrowserWindow | null; raised: boolean } {
+  let windows: BrowserWindow[] = [];
+  // A reader that throws is "no desk window known": the question then opens on top, under the cursor.
+  try { windows = desk().filter((win): win is BrowserWindow => !!win && !win.isDestroyed()); } catch { windows = []; }
+  return questionOwner(asked && !asked.isDestroyed() ? surfaceOf(asked) : null, windows.map(surfaceOf));
+}
+
+function createWindow(parent: BrowserWindow | null, raised: boolean, payload: ConfirmPayload): BrowserWindow {
   const anchor = parent && !parent.isDestroyed() ? parent.getBounds() : { x: screen.getCursorScreenPoint().x, y: screen.getCursorScreenPoint().y, width: 1, height: 1 };
   const display = screen.getDisplayMatching(anchor);
   const ui = Math.min(3, Math.max(1, Math.round(display.scaleFactor || 1)));
@@ -95,7 +125,7 @@ function createWindow(parent: BrowserWindow | null, payload: ConfirmPayload): Br
     maximizable: false,
     fullscreenable: false,
     skipTaskbar: true,
-    alwaysOnTop: !parent,
+    alwaysOnTop: raised || !parent,
     modal: !!parent && !parent.isDestroyed(),
     parent: parent && !parent.isDestroyed() ? parent : undefined,
     title: payload.title,
@@ -129,14 +159,17 @@ function createWindow(parent: BrowserWindow | null, payload: ConfirmPayload): Br
  * Ask, in the program's own chrome. Resolves with `{ response }`, an index into `buttons`, exactly
  * as `dialog.showMessageBox` does, so a call site swaps one identifier.
  */
-export async function confirmThemed(parent: BrowserWindow | null, options: ConfirmOptions): Promise<{ response: number }> {
+export async function confirmThemed(asked: BrowserWindow | null, options: ConfirmOptions): Promise<{ response: number }> {
   const id = randomBytes(12).toString('hex');
   const payload = normaliseConfirm(id, options);
   if (quitting) return { response: payload.cancelId };
 
+  // The window it opens over: the one asked for if it is on screen, else the desk window in front.
+  const { owner: parent, raised } = ownerFor(asked);
+
   let win: BrowserWindow;
   try {
-    win = createWindow(parent, payload);
+    win = createWindow(parent, raised, payload);
   } catch (err) {
     console.warn('[confirm] could not open the themed window; asking natively:', (err as Error).message);
     return nativeFallback(parent, payload);

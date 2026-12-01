@@ -675,7 +675,16 @@ a real session; a misread layout will show in step 2 or in 6b, as refusals with 
 - **The hidden board keeps rendering.** It was built never to throttle (`backgroundThrottling:
   false`). Behind the console that is wasted GPU. The fix is to pause its ticker while hidden, or to
   move intent resolution to main so the board can really close.
-- **Not tried by William**, not tried on a phone, not tried elevated.
+- **First used by William on 2026-12-01.** JARVIS-PRIME was started from the console: its session
+  came up resuming its own conversation, with both MCP servers and a tool's shell seen as its child
+  processes. What he saw first was a tab reading NOT RUNNING and a START that would not light (next
+  item). Not tried on a phone, not tried elevated.
+- **A start that asks a question says nothing in the tab.** A launch outside the dev roots, or one
+  that grants a folder outside them (JARVIS-PRIME grants `C:/`, so every start of it asks), is
+  asked before any session exists. Until it is answered the tab reads NOT RUNNING and START is dim.
+  Until 2026-12-01 the question opened over the hidden board, which on his desk is another monitor;
+  it now opens over the console and is modal to it (docs/07 § Path and execution policy), which is
+  what makes it seen. The tab itself still does not say that it is waiting for an answer.
 - **The typing rule has not met a live session.** Everything in § Typing into a session since
   2026-11-30 was tested against terminals the tests draw and a stand-in program. What only a real
   session can settle: that the prompt box's rules and glyph start in the first two columns; that

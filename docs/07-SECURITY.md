@@ -50,6 +50,14 @@ This app spawns shells, launches executables, and lets an AI agent modify its ow
   The page may call exactly one channel, `confirm:answer`, for its own question only
   (`CONFIRM_ALLOWED`, `test/confirm-window.test.ts`); if the window cannot be made, the native
   box asks the same question and the fallback is logged.
+- **A question opens over the window he is using, since 2026-12-01** (`questionOwner`,
+  packages/shared/confirm.ts). Every caller names the board. If the board is on screen the question
+  is modal to it, as before. If it is not (the console keeps it hidden) the question is modal to the
+  desk window in front, the console first; with neither in front it opens over one that is on
+  screen and is kept above other programs; with none on screen it opens on top, under the cursor.
+  Before this a question asked from the console opened over the hidden board's bounds, which can be
+  another monitor, and the console showed only a START that stayed dim. Nothing about the consent
+  moved: the same question, the same default, the same refusal.
 - `settings.confirmAllLaunches` puts every prompt back. It lives in settings.json, which has no
   write channel, so it is the one lever an agent cannot touch.
 - Path traversal is rejected: a board file may not reference `..` past its room root without an explicit `allowEscape: true` flag on that node.

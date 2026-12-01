@@ -19,6 +19,7 @@ import { listSessions, onSessionsChanged, restoreSessions, sweepSessions } from 
 import { onServicesChanged, serviceFor, startService, stopAllServices, sweepServices } from './services/service-runner.js';
 import { onFileChanged, stopWatching } from './services/watchers.js';
 import { closeAllChatWindows } from './services/chat-window.js';
+import { setQuestionDesk } from './services/confirm-window.js';
 import { consoleRoster, consoleWindow, createConsoleWindow, showConsole, toConsole, wireConsoleEvents } from './services/console-window.js';
 import { onGroupPost, onRequests, probeElevation, wireConsoleExtras } from './services/console-extras.js';
 import { agentStatus, purgeLaunchSettings, sendToAgent, stopAgentPtys } from './services/agent-pty.js';
@@ -1895,6 +1896,10 @@ app.whenReady().then(async () => {
 
   registerIpc();
   bootMark('ipc');
+
+  // A question opens over the window he is using: the console first, then the board
+  // (`questionOwner`, packages/shared/confirm.ts). Every caller still names the board.
+  setQuestionDesk(() => [consoleWindow(), boardWindow()]);
 
   /*
    * Every OS permission refused, everywhere, before a single window opens. Until 2026-09-11 main

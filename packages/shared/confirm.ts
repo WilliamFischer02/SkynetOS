@@ -136,3 +136,45 @@ export function confirmHeightFor(payload: ConfirmPayload): number {
   const raw = 26 + 32 + messageLines * 13 + (detailLines ? detailLines * 13 + 16 + 8 : 0) + 40;
   return Math.min(CONFIRM_MAX_HEIGHT, Math.max(CONFIRM_MIN_HEIGHT, raw));
 }
+
+/* ───────────────────────────── where a question opens ───────────────────────────── */
+
+/** One of the program's windows, as the rule below needs to know it. */
+export interface QuestionSurface<T> {
+  win: T;
+  /** On screen: shown and not minimised, so a window opened over it can be seen. */
+  shown: boolean;
+  /** It is the window in front, the one with the keyboard. */
+  focused: boolean;
+}
+
+/**
+ * The window a question opens over, or null for "over none: on the display under the cursor".
+ *
+ * A question is modal to a window and is placed over that window's bounds. Until 2026-12-01 that
+ * window was always the board, whoever asked. Since the console (docs/12) the board is HIDDEN at
+ * launch, and a hidden window keeps its bounds: a question asked from the console opened where the
+ * board last stood, which on William's desk was another monitor. His report, the first live day:
+ * JARVIS-PRIME (which is granted `C:/`, so every start asks) read NOT RUNNING, START stayed dim,
+ * and nothing on the screen he was looking at said that a question was waiting.
+ *
+ *   1. the window it was asked for, if that window is on screen (unchanged from before);
+ *   2. otherwise the desk window in front: the console, or the board;
+ *   3. otherwise a desk window that is on screen at all, in the order given (the console first);
+ *   4. otherwise none.
+ *
+ * `raised` says the question is also kept above other programs' windows: it has no window to open
+ * over, or the one it opens over is not the one in front and could be covered, question and all.
+ * The consent is untouched by any of this: the same question, the same default, the same refusal.
+ */
+export function questionOwner<T>(
+  asked: QuestionSurface<T> | null,
+  desk: ReadonlyArray<QuestionSurface<T>>
+): { owner: T | null; raised: boolean } {
+  if (asked?.shown) return { owner: asked.win, raised: false };
+  const front = desk.find((surface) => surface.shown && surface.focused);
+  if (front) return { owner: front.win, raised: false };
+  const visible = desk.find((surface) => surface.shown);
+  if (visible) return { owner: visible.win, raised: true };
+  return { owner: null, raised: true };
+}
