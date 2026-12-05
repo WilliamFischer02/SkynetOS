@@ -1016,8 +1016,91 @@ export const TRAIL_LEAD = 24 * DEG;
 /** The trail starts this far behind its satellite, clear of the base ring. */
 export const TRAIL_GAP = 4 * DEG;
 
-export function trailSpan(stage: number): number {
-  return TRAIL_OUTSIDE + (TRAIL_INSIDE - TRAIL_OUTSIDE) * clamp01(stage);
+/**
+ * A trail's whole span for `stage`, and, given, for how many satellites are in orbit: the shorter of
+ * the stage's span and `satelliteTrail(count)`. Without a count, as it always was.
+ */
+export function trailSpan(stage: number, count?: number): number {
+  const span = TRAIL_OUTSIDE + (TRAIL_INSIDE - TRAIL_OUTSIDE) * clamp01(stage);
+  return count === undefined ? span : Math.min(span, satelliteTrail(count));
+}
+
+/*
+ * ── Trails by how many, and in inks (2026-12-05, docs/14 § Islands and inks) ──────────────────────
+ *
+ * William: few satellites, long tails, up to 270 degrees; many, short ones. The lap the satellites
+ * share is three full turns: each of `count` gets `TRAIL_SHARE / count`, never more than 270 degrees
+ * and never less than 40. So 1 to 4 satellites: 270; 6: 180; 8: 135; 12: 90; 27 and more: 40.
+ * Monotone: one more satellite never lengthens a trail. A moon is not a satellite here: it gets its
+ * whole lap, a track (globe.ts `MOON_TRACK`).
+ */
+export const TRAIL_MOST = 270 * DEG;
+export const TRAIL_LEAST = 40 * DEG;
+export const TRAIL_SHARE = 1080 * DEG;
+
+/** How much of its lap a satellite's trail is whole for, when `count` satellites are in orbit. */
+export function satelliteTrail(count: number): number {
+  const n = Number.isFinite(count) && count > 1 ? count : 1;
+  return Math.min(TRAIL_MOST, Math.max(TRAIL_LEAST, TRAIL_SHARE / n));
+}
+
+/**
+ * The trails' inks: dark purples, blues and pinks, three shades each, darkest first. post.ts draws a
+ * trail's light in its ink's shades instead of the blues (only on the blue palette: a fault's ambers
+ * stay as they are), so every pixel is still one of a fixed list. The order alternates the families,
+ * so two inks next to each other in the list are a purple and a blue, a blue and a pink.
+ */
+export const TRAIL_INKS: readonly (readonly [string, string, string])[] = Object.freeze([
+  Object.freeze(['#1A0B33', '#2E1260', '#4B1F96'] as const), // violet
+  Object.freeze(['#0E0F4A', '#1B1E85', '#2F35C2'] as const), // ultramarine
+  Object.freeze(['#33081F', '#5E1240', '#9A2068'] as const), // pink
+  Object.freeze(['#2A0A2E', '#4E1457', '#7A2388'] as const), // plum
+  Object.freeze(['#0B1C52', '#14307F', '#2148B0'] as const), // cobalt
+  Object.freeze(['#3A0A16', '#681630', '#A8264E'] as const) // rose
+]);
+export const INK_COUNT = 6;
+/**
+ * How an ink rides the intensity pass (globe.ts LIGHT_FRAGMENT, orbit-layer.ts LINE_FRAGMENT, read
+ * back in post.ts): the light stays in red, and green and blue fall short of it by i·cos and i·sin of
+ * the ink's angle, `ink · INK_STEP` across a quarter turn. The shortfall's angle says which ink, its
+ * size how much of the pixel's light is ink. Every other writer writes r = g = b (or less red than
+ * green and blue), so nothing else reads as an ink.
+ */
+export const INK_STEP = Math.PI / 2 / (INK_COUNT - 1);
+
+/** A satellite's own ink, by its id alone (FNV-1a): 0..INK_COUNT-1. No allocation. */
+export function inkOf(id: string): number {
+  let h = 0x811c9dc5;
+  for (let i = 0; i < id.length; i++) { h ^= id.charCodeAt(i); h = Math.imul(h, 0x01000193); }
+  return (h >>> 0) % INK_COUNT;
+}
+
+/**
+ * Every satellite's ink, into `out` (-1 for an empty place): its own (`inkOf`), unless the one before
+ * it in `ids` already has it (or, for the last, the first, when they close a ring of three or more):
+ * then the next ink round that neither has. Deterministic for the same list; no allocation.
+ */
+export function assignInks(ids: readonly (string | null | undefined)[], out: Int8Array, ring = false): void {
+  let prev = -1, first = -1, firstAt = -1, lastAt = -1, count = 0;
+  for (let i = 0; i < ids.length && i < out.length; i++) {
+    const id = ids[i];
+    if (!id) { out[i] = -1; continue; }
+    let ink = inkOf(id);
+    if (ink === prev) ink = (ink + 1) % INK_COUNT;
+    out[i] = ink;
+    prev = ink;
+    if (first < 0) { first = ink; firstAt = i; }
+    lastAt = i;
+    count++;
+  }
+  for (let i = ids.length; i < out.length; i++) out[i] = -1;
+  if (ring && count >= 3 && lastAt !== firstAt && out[lastAt] === first) {
+    let before = -1;
+    for (let i = lastAt - 1; i >= 0; i--) if (out[i]! >= 0) { before = out[i]!; break; }
+    let ink = (first + 1) % INK_COUNT;
+    while (ink === before || ink === first) ink = (ink + 1) % INK_COUNT;
+    out[lastAt] = ink;
+  }
 }
 
 /** How much of the line is left `age` radians of lap behind the satellite. */

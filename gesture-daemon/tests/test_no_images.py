@@ -49,6 +49,9 @@ FILE_WRITERS = {"write_text", "open", "fdopen", "NamedTemporaryFile", "Temporary
 #: (file, function it is in, call) that may write a file, and what it writes.
 ALLOWED = {
     ("watch.py", "SeqStore.put", "write_text"): "each watch key's high-water sequence number, as JSON text",
+    ("__main__.py", "_say_ready", "fdopen"): (
+        "the one ready line, JSON text, to the process's own stdout: a copy of fd 1 taken at start "
+        "(`_claim_stdout`), never a path, closed after that line; tests/test_cli.py reads it"),
     ("liftrec.py", "LiftRecorder.__init__", "open"): (
         "the opt-in lift-input recording (run --record-lift): JSON text lines of numbers, 21 image points and 21 five-by-five "
         "depth windows a hand, only under %APPDATA%/SkynetOS/gesture/sessions; tests/test_liftrec.py holds it to that"),
@@ -254,7 +257,10 @@ def test_no_message_larger_than_32_kb_is_ever_encoded():
     crowd = _frame(*[_hand(id=i) for i in range(40)])                # no real frame has 40 hands; it is simply too big
     with pytest.raises(ValueError, match="over the 32768-byte cap"):
         F.encode(crowd)
-    long_check = F.DaemonCheck([F.CheckLine(n, "sidecar", "pass", "x" * 5000) for n in range(1, 9)], 1.0)
+    # A check line is cut to MAX_CHECK_TEXT characters before it is sent; JSON writes a non-ASCII one
+    # as six bytes, so eight cut lines can still be over the cap, and the cap still refuses them
+    # (server.py then answers with a failed line 1 instead: tests/test_server.py).
+    long_check = F.DaemonCheck([F.CheckLine(n, "sidecar", "pass", "é" * 5000) for n in range(1, 9)], 1.0)
     with pytest.raises(ValueError):
         F.encode(long_check)
 

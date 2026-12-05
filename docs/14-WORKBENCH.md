@@ -379,6 +379,28 @@ the one in use whenever no camera is set, and every expression the renderer chan
 old operand in the old order when the Workbench is not engaged (`test/workbench-render.test.ts`
 holds the sources to that).
 
+**2026-12-05: no longer the whole picture, by design.** William asked for four things that are seen
+at rest, outside the orb (§ Islands and inks), so the run above no longer holds for every pixel:
+
+1. the satellites' trails are in **inks** (dark purples, blues and pinks) on the blue palette;
+2. with more than four satellites, each trail is **shorter** (`satelliteTrail`);
+3. a planet's (a drive's) trail is its **whole track**, 360 degrees less the gap round it;
+4. the map's land is drawn **outside** too (second cut, the same day): every mapped file's cell, as
+   **islands** with coasts and **bridges**, on the surface under the pins. Before the first map
+   arrives it is the land of this session's pinned files alone.
+
+Everything else is unchanged in the same sense as before: the grid, the pins, the wisps, the HUD,
+the glass, and every pixel whose light is grey go through the same expressions in the same order
+(post.ts's ink branch is taken only where green and blue fall short of red, which no grey writer
+does; the icons' sprite now writes its red into green and blue too, which post.ts never read). The
+identity run has **not** been made again: Electron was not launched for this work. It is expected
+to differ exactly at trail, track and land pixels, and to be 0 bytes with no orbit items, no map
+and no session files (an empty world builds no land: `test/workbench-land.test.ts`) and the moons'
+tracks masked. **Re-baselining**, the next probe run: (1) the identity run with the probe's scene
+emptied of orbit items and no `workbench:world` sent, against `91ec8d4`, must still be 0 bytes,
+which proves nothing else moved; (2) the full run, against the commit that lands this, recorded as
+the new baseline frames, which every later identity run compares to instead of `91ec8d4`.
+
 ## The seam: what main must push for live hands
 
 *As phase 1 specified it, kept for the type and the reasons. It is built: main pushes
@@ -413,7 +435,9 @@ control table above and "The seam" below describe phase 1; the vocabulary change
 **The world.** The sphere is 4,096 equal-area slots on a Fibonacci lattice; a file has one slot for
 good (`workbench-slots.ts`). A repo is a country, its first-level folders provinces growing as
 wedges from the capital; countries sharing a parent folder form a continent. Borders are Voronoi
-edges whose sides differ: coast, country, province. Each file is a tile from one atlas, drawn
+edges whose sides differ: coast, country, province. (Since 2026-12-05 the ground and borders drawn
+are ONE LAND's, § Islands and inks: the map's land cut into islands, two countries that touch kept
+apart by a strait, so the country stroke is a strait of water; the same land outside the orb.) Each file is a tile from one atlas, drawn
 instanced: its icon says what it is (24 glyphs, `workbench-icons.ts`), its frame and ground tint
 where, its light how recently and what is happening to it; a missing path is drawn broken. The
 layer draws only while the Workbench has the camera, dissolving in over the first fifth of the
@@ -442,6 +466,21 @@ tightens, the cell swells, a tap ripples, a grab takes hold and overshoots on re
 own strokes dim when tracking is unsure. Eight hand states, each drawn and worded. Replayed with
 his recordings: five minutes of desk life produce no action; the ray on his still hand wanders
 2.3 px at 1080p. *Not yet seen on his hand:* the two-finger point and the two-finger tap.
+
+**ARM opens the Workbench, and his own way out goes on on the desktop (William, 2026-12-05).**
+"Yes to pause cursor control in workbench, agreed to open Jarvis inside the workbench ... I think
+ARM should open the workbench, and if the user leaves the workbench gesture control continues for
+the out of workbench experience as the cursor control / desktop control etc". It replaces "stays
+paused on leaving" above for one way out only. ARM, every check passed, asks this window to go
+inside (`hologram:control` `{ op: 'workbench', on: true }`, as "go inside" does); the desktop stays
+let go of and paused while the hands are here. When the globe is back out and main has the window
+back (`putBack`), the page says whose act it was: OUT clicked, Esc or F11 with a trusted event is
+his press, and main arms the desktop through the same checks as ARM, or stays paused and says which
+check refused; words ("step out"), a scripted click, the palette and main's own "the display went"
+are a sentence, and open the show-hand wait. The window hidden, closed or minimised, the emergency
+stop, a display change, PAUSE: paused on leaving, as before, with the reason shown. The route
+change alone never arms (`test/workbench-feed.test.ts`, which still holds that; docs/13 § Safety,
+"ARM opens the Workbench", has the rest).
 
 **Together (consolidated the same day).** The controller resolves the ray once, card first and then
 wall; selecting a file on the wall flies its card up; a file with a card gets no wall plate; plates
@@ -816,6 +855,227 @@ own recordings where they are, never copied, and no figure of them written):
 - A hand's snap, the frame's edge warning, the detents and every tick: built, tested on synthetic
   hands, never felt.
 
+## The view's HUD: the matrix and JARVIS's voice, pinned to the view (built 2026-12-05; seen only in offline frames)
+
+William, 2026-12-05: "the obsidian dot matrix for the current focuse agent / file / repo is
+represented to the user in the foreground / in their hud / pov, and also the waveform reacting
+jarvis voice mini globe also is pinnid to that pov / hud ... I can use my two-finger point to drag /
+rotate the globe around me and interact with the objects / files on it, interact with jarvis voice,
+or interact with the obsidian dot matrix hologram".
+
+Outside, the JARVIS window shows the dot matrix in its corner (docs/11 § The matrix beside the
+globe). Inside, the same matrix follows the camera in: it is drawn larger (30% of the stage's
+shorter side, 140 to 380 CSS pixels) in the bottom-right corner, and **a small voice globe** sits to
+its left, half its size, bottoms aligned. Both are pinned to the view: they do not move when the
+globe turns. src/renderer/hologram/matrix-front.ts, mounted by renderer.ts in three lines; the
+placement, what a point is on and a hand's routes are pure (packages/shared/workbench-hud.ts,
+`test/workbench-hud.test.ts`).
+
+**What is in focus inside.** The Workbench's own selection comes first: the selected agent orb's
+session (its node in main), else the selected wall file, which must lie under a board node; then the
+board's selection, then the console's main agent (docs/11 for the rule and its F switch). A new
+selection on the globe is noticed within half a second and main is asked again at once.
+
+**The voice globe** is JARVIS's voice as dots on a sphere: one latitude per level band, low at the
+south pole, high at the north (packages/shared/voice-globe.ts). It is fed the orb's own levels each
+frame (`ReactionFrame`: JARVIS's bands push a ring out, the microphone's draw it in, the latter only
+while LISTENING; `energy` lifts the rim; the spin is the reaction's clock), so the small globe and the
+big one never disagree. Listening adds an inner rim. Whole pixels, 2 x 2 dots when a band is loud,
+the back of the sphere by ordered dither in a darker palette colour.
+
+**A hand, when its ray is on the HUD** (`HudRouter`; no new gesture, the existing actions only):
+
+| The action | On the matrix | On the voice globe | Anywhere else |
+|---|---|---|---|
+| point (the open hand's ray) | the nearest dot is hovered, its name in the caption; the globe is told the ray is off, so nothing of it lights at the same time | the rim lights | the globe's, as before |
+| select (the pinch) | picks the dot; a second select on the same dot opens it (`open-in-editor`, by `hand`, checked in main as every deed) | refused in words (below) | the globe's |
+| rotate grab, drag, release (the two-finger drag) | **turns the matrix**, not the globe, until it is let go, even if the hand drifts off the HUD; a lost hand ends the turn | the globe's (there is nothing on it to turn) | the globe's, even across the HUD |
+| anything while the ring is open; context, expand, enter, leave, nudge | the globe's | the globe's | the globe's |
+
+Mouse and keys are not routed: the two canvases take their own pointer and key events (they lie
+above the GL canvas, not inside it, so the Workbench's own pointer handlers never see them). On the
+matrix: a drag turns it, a click picks and a second click opens, arrows walk, Shift+arrows turn,
+Enter picks then opens, Space holds it still, F switches the focus rule. On the voice globe: a click,
+Enter or Space.
+
+**The voice globe opens the microphone the way the window's MIC does, and only for a person's
+press.** MIC ON is `voice:setEnabled(true)` (listening for "JARVIS"), behind the same armed gate as
+the MIC button: while hands are armed it does nothing and says why (`ARMED_INERT`). A click, Enter or
+Space does it, or says LISTENING if it is already on. **A hand's select never does**: a pinch is not
+a press, and the MIC button itself will not switch the microphone on while hands are armed, so the
+globe answers a hand in words ("A HAND DOES NOT SWITCH THE MICROPHONE ON — CLICK THIS GLOBE OR PRESS
+MIC, THEN SAY \"JARVIS\""), or, with the microphone already on, tells him to say the wake word. The
+microphone is switched off where it always was: MIC.
+
+**Opening a note** is the Workbench's door: `open-in-editor` with the vault's or repo's path joined to
+the note's, by whoever asked, so main's checks (trusted roots, credential names, the file on the disk)
+decide. Outside the Workbench the door is shut, and the matrix says to go inside.
+
+**Proof is unchanged.** The HUD is two 2D canvases and a caption in the page, beside the GL canvas;
+nothing of it is drawn into the globe's picture, and with no bridge (the probe's pages have none),
+or a bridge without `vault:matrix`, nothing is mounted at all. § Proof reads the same pixels as before.
+Its frame is called after the overlay pass (`lap(4)`), so it is not in the passes the budget
+measures; it draws only when something changed, at most thirty times a second.
+
+**Measured offline** (vite-node, this repo: 392 notes, agents' reads replayed from this project's
+own transcripts): a matrix frame 0.073 ms inside (75 picture pixels a side), 0.062 ms outside (68),
+the voice globe 0.012 ms (37); `putImageData` of those pictures was not measured (no browser).
+Every pixel of every frame was a palette colour or transparent.
+
+**Clarity (2026-12-05).** The HUD's matrix follows the console cloud's rules (docs/12 § The vault's
+cloud, Clarity):
+- *Depth:* the dots dim toward the front and the back of the cloud as it turns, by a hand, the mouse
+  or its own slow turn.
+- *Outside the core:* unconnected and exterior dots are at half that and smaller.
+- *Size:* the largest dot is now 7 pixels at 75 across.
+
+The hovered, picked and focused dots are never dimmed. The HUD keeps the raster's per-node marks as
+scratch (`flags`, `radii`), and keeps its scene, view and lens objects too, so a turning frame makes
+no arrays of its own. The raster's few closures and its sort's view of `order` are made per draw, as
+they were before. A lens draw measured, fastest of five rounds:
+
+| Graph | Before | After |
+|---|---|---|
+| His vault (310 dots, 270 links) | 0.080 ms | 0.091 ms |
+| This repo (392 dots) | 0.088 ms | 0.069 ms |
+
+The repo's two figures are within the machine's noise.
+
+**Each piece in its own area (2026-12-05, after the first live look).** William: "The ui is sort of
+blocking the screen, can you find a way to resize it / make the elements sit in their own areas and
+not block eachother?" His screenshot, inside, at DISPLAY 1 · 1/2: the readout ran nearly the whole
+width over the bottom of the view and covered the matrix and the voice globe, and the gesture
+indicator was a 60-pixel panel across the top. Now:
+- **The HUD keeps a strip of the stage's right side**: the matrix, the voice globe and the words over
+  the matrix, plus a margin (`hudReserve`, workbench-hud.ts). matrix-front.ts sets it on the stage as
+  `--hud-reserve` whenever it places them (0 with nothing shown; removed when it is destroyed).
+- **The readout** (WorkbenchHud.tsx) stays bottom left and is never wider than the stage less that
+  strip, nor than 46% of the stage (or 36 characters, whichever is more). A long line wraps to two
+  rows at most instead of running across the view.
+- **The hints:** the one line of keys (it names H and Esc) is always there. The second line of keys and
+  the hands' line come with H, beside the help's table, which has every key and every hand either way.
+- **The gesture indicator, inside, is one row**: lamp, word, why and what to do (cut, the whole
+  sentence is its tooltip and the screen reader's), the trace, L R CTRL. Same colours, same lamp,
+  still on screen whenever the switch is on. Outside it is the panel it was.
+
+**Still open.**
+- Not seen in the window, with a hand, or with the microphone live: the frames above are offline.
+- The world layer's labels are not kept clear of the HUD's corner: a label that falls there is under
+  the matrix.
+- A repo's dots start the same size until agents have read in it since counting began.
+
+## Islands and inks (built 2026-12-05; seen only in offline frames)
+
+William, 2026-12-05: the globe should draw borders round related file dots, as holographic islands
+that look like circuit-board islands, with what is unmapped as water; dots only loosely related, or
+related but too far apart, get a **bridge** instead; never a mega island or an odd oblong one. The
+satellites' trails each a slightly different colour, **dark purples, blues and pinks**, and as long
+as there are few of them (up to 270 degrees), shorter when there are many; the planets (other
+drives) a full 360-degree track.
+
+Then, having seen the first cut (islands round the pinned dots alone, which outside showed mostly
+bridges): the islands he likes are the world map's land inside; he wants them **outside** the globe
+in the normal JARVIS view too, rendered as islands and bridges, and inside the same land seen from
+within. So there is **ONE LAND** (second cut, the same day), and the first cut's own islands are gone.
+
+### One land: islands, bridges, ocean
+
+`packages/shared/workbench-land.ts` decides it, pure, from the world map (§ The world: every file a
+cell of the 4,096-slot lattice, every cell its file's country and province). Its header is the full
+account; in short:
+
+- **Land** is the claimed cells. A **landmass** is cells joined edge to edge within one country, so
+  two countries that touch are two landmasses with a strait between. **Ocean** is every cell no
+  file has, never drawn.
+- **Caps** (split, never oversized): at most **40 cells**, no cell farther than **14 degrees** from
+  the island's middle, widths across sixteen directions within **2.4 times** of each other. A
+  landmass that breaks one is cut into whole pieces (farthest-point seeds, three rounds of moving
+  each seed to its group's middle, every group kept connected; more pieces until every one fits).
+- **Never overlapping**: an island's edge corners are pulled towards its own cells (30 percent, more
+  where four cells share a circle), the same point for every cell of the island, so every drawn
+  island lies inside its own cells. Where two islands' cells touch there is a strait of water.
+- **The board**: each island's ground (tinted by its country, as inside), its **coast**, a
+  **keep-out** line inside it (islands of four cells or more), its provinces' borders, and a
+  **trace** between two of its files an import or a link joins.
+- **Bridges**, at most one between two islands, rails and ties: `far` (an import or a link, weight
+  0.55 or more, between files on different islands), `split` (pieces cut from one landmass), `loose`
+  (one country on different landmasses, a shortest tree, no edge over 35 degrees; or a weak
+  relation). Routed on the sphere every half degree, every sample **0.7 degrees** clear of every
+  island it does not join (by the cells' reach), the great circle first, then a waypoint either side,
+  at most 1.35 times the straight way; drawn from the coast it leaves to the coast it reaches. At
+  most 48, four an island, none over 40 degrees; the rest are counted, not drawn.
+
+**Outside and inside, the same buffers.** The world layer owns the land (`land-layer.ts`) and draws
+it on the surface through the globe's own program, in the JARVIS view and in the Workbench alike
+(`world.prepareLand()`, `world.drawLand(1)`, renderer.ts), so inside is that land seen from within.
+Outside there are no tiles, labels or lens; the pins stay as the dots. The world layer's own ground
+and border buffers are gone: one land, not two. Which land outside: main's whole map once it has
+been sent (every mapped file), and until then this session's pinned files alone (single-cell islets,
+which read as dots and a few bridges, not islands).
+
+The relations: **imports** in code (0.8) and **links** and wiki links in notes (0.85), read by main
+(`src/main/services/globe-relations.ts`, `hologram:relations`): 400 ms after the scene settles, at
+most 48 files, the first 32 KB of each, code and notes only, only where `readPlace` allows (a
+trusted root, not a secret, not `.git` or `node_modules`), a file read again only when its size or
+time changed, and sent only when the result differs. Folders need no relation: on the map a folder
+is already a country or a province. THE SEAM for the vault's links (`packages/shared/vault-graph.ts`,
+not edited) is `relationsFromGraph` (`packages/shared/workbench-islands.ts`, now the relations alone).
+
+**Cost**, measured offline on his real map (687 files, 24 countries; Node, this machine): 198
+islands, the largest 36 cells, radius at most 13.8 degrees, aspect at most 2.37; 48 bridges (13
+split, 34 loose, 1 far), 97 over the caps and 6 unroutable counted; built in about 8-10 ms warm, 20
+ms cold, once per change of the map or the relations, never in the frame. **Frame**: two
+`drawArrays` of static buffers through the globe's surface program, **12,387 vertices** of ground
+(4,129 triangles) and **8,782** of lines (4,391 segments), nothing allocated (`LandLayer.draw`, held
+by `test/workbench-land.test.ts`); outside this is all it adds. Before main's map: 432 and 1,214.
+
+### Inks and lengths
+
+- **Six inks**, three shades each, darkest first: violet `#1A0B33 #2E1260 #4B1F96`, ultramarine
+  `#0E0F4A #1B1E85 #2F35C2`, pink `#33081F #5E1240 #9A2068`, plum `#2A0A2E #4E1457 #7A2388`,
+  cobalt `#0B1C52 #14307F #2148B0`, rose `#3A0A16 #681630 #A8264E` (`TRAIL_INKS`). A satellite's
+  ink is its id's (FNV-1a), unless the satellite before it has it: then the next ink round (and
+  the last differs from the first, a ring of three or more). Deterministic, nothing allocated.
+- **How it reaches the screen**: the intensity pass stays grey light in red; an inked trail makes
+  green and blue fall short of red by i·cos and i·sin of its ink's angle (18 degrees a step). post.ts
+  reads the angle back where more than half of a pixel's light is ink, and draws that ink's shade
+  for the same level (levels 1 to 3; the shade is dithered like the blues). Every pixel is still one
+  entry of a fixed list. On a fault's amber palette there are no inks.
+- **Length**: `satelliteTrail(n) = clamp(1080° / n, 40°, 270°)`: 1-4 satellites 270, 6 180, 8 135,
+  12 90, 27 and more 40; never longer for one more. The fade after it is 50 degrees at 270 and
+  proportionally less. Outside, n is every satellite in orbit (on the globe or a moon); inside the
+  Workbench, the slots taken, and the shorter of that and the stage's span.
+- **Planets**: a moon's trail is its **track**, the whole lap less 7 degrees either side of it,
+  whole from the start and not fading (globe.ts `MOON_TRACK`; inside, orbit-layer.ts `moonLines`).
+
+### What holds it
+
+`test/workbench-land.test.ts` (17): every claimed cell on exactly one island and nothing else land;
+two countries that touch are two islands; every drawn vertex in its own island's cells (no overlap);
+the same map the same buffers; an empty map all water; every island within the caps and connected,
+the 18-degree disc cut; tighter caps cut finer; split and loose bridges, and two countries never
+bridged for touching; an import between islands a `far` bridge and within one a trace; every bridge
+sample clear of every other island by the cells' reach plus 0.7 degrees (checked against every
+cell); one bridge a pair and the caps; the module pure and its work bounded by the land; the layer's
+draws and its allocation-free frame; and the renderer drawing the land outside, ungated, with no
+second ground in the world layer. `test/workbench-islands.test.ts` (6): the readers of imports,
+links and the vault seam, the wire read whole or not at all. `test/workbench-trails.test.ts` (15):
+the length's curve and its monotony, the track, the inks' families and neighbours, the ink's round
+trip through 8 bits. `test/workbench-globe-relations.test.ts` (5): main's reader's bounds.
+
+### Not seen, and not wired
+
+- Never seen in the window. The look was judged on software renders of his real map's geometry
+  (front and far side, 480, 720 and 1080 outside; inside from the centre), not on the GPU.
+- **Main sends the map only while the globe is inside** (`src/main/services/workbench-world.ts`).
+  Until main also sends it outside (a line in `src/main/index.ts` and in `hologram-window.ts`'s page
+  load, not made here), the land outside is this session's pinned files alone until he has been
+  inside once in the run; after that the window keeps main's map, and the land outside is all of it.
+- At the window's size a one-cell islet is 5 to 6 pixels; the board's detail (keep-out, traces,
+  ties) is legible from 720 up. The far side shows through at the globe's depth light (35 percent).
+- The world layer's tiles inside stand on the same cells as before; whether a tile's edge overhangs
+  the strait at a coast has not been looked at in the window.
+
 ## Not built, in the order it will be
 
 Phase 1 is items 1 and 2 of the brief's eleven. **Since built (2026-11-30):** 1 (live hands), 2
@@ -875,6 +1135,7 @@ now covers the Workbench too.
 | *(wave 3)* The lens, age; snap and detent; the reach; the wrist | `packages/shared/workbench-lens.ts`, `-age.ts`, `-detent.ts`, `-reach.ts`, `-ticks.ts` |
 | *(wave 3)* The layers | `src/renderer/hologram/lens-layer.ts` (inside `world-layer.ts`), `nav-layer.ts`, `agents-layer.ts`, `since-layer.ts`, `ring-layer.ts`, `presence-layer.ts` (the frame) |
 | The second program, the camera in the CPU's projections | `src/renderer/hologram/globe.ts`, `scene.ts` |
+| One land (islands, bridges, ocean, outside and inside); inks and trail lengths (2026-12-05) | `packages/shared/workbench-land.ts`, `src/renderer/hologram/land-layer.ts` (owned by `world-layer.ts`), `packages/shared/workbench-islands.ts` (relations), `src/main/services/globe-relations.ts`; `packages/shared/workbench-orbits.ts` (`satelliteTrail`, `TRAIL_INKS`, `assignInks`), `globe.ts` (`MOON_TRACK`), `post.ts` (the ink branch) |
 | The loop, the fraction, the pass times | `src/renderer/hologram/renderer.ts`, `post.ts` (`Upscale`) |
 | The layout | `src/main/services/hologram-window.ts`, `settings.ts` |
 | The probe | `tools/workbench-probe.mjs`, `tools/workbench-probe-page.mjs`; everything together: `tools/workbench-probe-combined.mjs` and `-combined-page.mjs` (`combined`, `combined --wave3`) |

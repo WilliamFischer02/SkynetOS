@@ -1,3 +1,5 @@
+import { HOLOGRAM_PALETTE } from '@shared/hologram.js';
+import { INK_COUNT, INK_STEP, TRAIL_INKS } from '@shared/workbench-orbits.js';
 import { QUAD, bindAttrib, createBuffer, createProgram, type Buffer, type Program } from './gl.js';
 
 /**
@@ -52,6 +54,8 @@ uniform float uTick;
 uniform float uBloom;
 uniform float uDither;
 uniform float uBands[8];
+uniform float uInk;
+uniform vec3 uInks[${INK_COUNT * 3}];
 out vec4 o;
 float bayer(ivec2 p) {
   int x = p.x & 3;
@@ -88,7 +92,8 @@ void main() {
   vec2 px = gl_FragCoord.xy;
   vec2 uv = vUv;
   if (uFlicker > 0.5) uv.x -= 1.0 / float(textureSize(uScene, 0).x);
-  float s = texture(uScene, uv).r;
+  vec4 sc = texture(uScene, uv);
+  float s = sc.r;
   float i = s;
   vec2 d = (px - uCentre) / uRadius;
   float d2 = dot(d, d);
@@ -136,6 +141,22 @@ void main() {
   i *= uBright;
   if (uFlicker > 0.5) i *= 0.8;
   float level = floor(clamp(i, 0.0, 1.0) * 6.0 + 0.5 + (bayer(ivec2(px)) - 0.5) * uDither);
+  // INKS (2026-12-05, docs/14 § Islands and inks): where most of the scene's light is a trail's ink
+  // (green and blue short of red, globe.ts LIGHT_FRAGMENT), the pixel is that ink's shade for the
+  // same level, the darkest three of seven: one of a fixed list, dithered as the blues are.
+  if (uInk > 0.5) {
+    float dg = max(sc.r - sc.g, 0.0);
+    float db = max(sc.r - sc.b, 0.0);
+    float inked = length(vec2(dg, db));
+    if (inked > 0.002 && inked > 0.5 * s) {
+      int ink = int(clamp(floor(atan(db, dg) / ${INK_STEP.toFixed(7)} + 0.5), 0.0, ${(INK_COUNT - 1).toFixed(1)}));
+      int shade = int(clamp(level, 0.0, 3.0));
+      if (i <= 0.004) shade = 0;
+      if (uScan > 0.5 && (int(px.y) & 1) == 1 && shade > 1) shade -= 1;
+      o = vec4(shade == 0 ? uPalette[0] : uInks[ink * 3 + shade - 1], 1.0);
+      return;
+    }
+  }
   int idx = int(clamp(level, 0.0, 6.0));
   if (i <= 0.004) idx = 0;
   if (uScan > 0.5 && (int(px.y) & 1) == 1 && idx > 1) idx -= 1;
@@ -186,13 +207,16 @@ export class Post {
   private paletteOf: readonly string[] | null = null;
   private readonly paletteData = new Float32Array(21);
   private readonly bandData = new Float32Array(8);
+  /** The trails' inks, three shades each (workbench-orbits.ts `TRAIL_INKS`): constant, uploaded each draw as the palette is. */
+  private readonly inkData = new Float32Array(INK_COUNT * 9);
 
   constructor(private readonly gl: WebGL2RenderingContext) {
     this.program = createProgram(gl, VERTEX, FRAGMENT, ['aPos'], [
       'uScene', 'uPalette', 'uBright', 'uCentre', 'uRadius', 'uDisc', 'uHalo', 'uScan', 'uFlicker',
-      'uFresnel', 'uRimIn', 'uTwistOut', 'uSpin', 'uSparkle', 'uTick', 'uBloom', 'uDither', 'uBands'
+      'uFresnel', 'uRimIn', 'uTwistOut', 'uSpin', 'uSparkle', 'uTick', 'uBloom', 'uDither', 'uBands', 'uInk', 'uInks'
     ]);
     this.quad = createBuffer(gl, QUAD);
+    TRAIL_INKS.forEach((shades, k) => shades.forEach((hex, s) => this.inkData.set(hexToRgb(hex), (k * 3 + s) * 3)));
   }
 
   draw(scene: WebGLTexture, u: PostUniforms): void {
@@ -231,6 +255,9 @@ export class Post {
     gl.uniform1f(p.uniforms['uDither']!, num(u.dither, 1));
     for (let b = 0; b < 8; b++) this.bandData[b] = num(u.bands?.[b], 0);
     gl.uniform1fv(p.uniforms['uBands']!, this.bandData);
+    // The inks are the blue palette's: on a fault's ambers a trail is grey light, as it always was.
+    gl.uniform1f(p.uniforms['uInk']!, u.palette[0] === HOLOGRAM_PALETTE[0] ? 1 : 0);
+    gl.uniform3fv(p.uniforms['uInks']!, this.inkData);
     bindAttrib(gl, p.attribs['aPos']!, this.quad, 2);
     gl.drawArrays(gl.TRIANGLES, 0, 6);
   }
@@ -264,6 +291,8 @@ void main() {
 
 /** The sources, for the test that holds them to the rule (no WebGL in a test). */
 export const UPSCALE_PROGRAM = { vertex: VERTEX, fragment: UPSCALE_FRAGMENT } as const;
+/** The post pass's sources, for the test that holds the inks to the rule (test/workbench-trails.test.ts). */
+export const POST_PROGRAM = { vertex: VERTEX, fragment: FRAGMENT } as const;
 
 export class Upscale {
   private readonly program: Program;

@@ -1,5 +1,6 @@
 import { PROMPT_LIMITS, PROMPT_TO_NODE_KIND, type PromptSendRequest, type PromptSendResult } from '@shared/prompt.js';
 import { pickHandsNode } from '@shared/face-brief.js';
+import { SENT_NOTE, isHeldNote } from '@shared/agent-rest.js';
 import { buildNodePrompt } from '@shared/node-build.js';
 import { loadBoard } from './board-store.js';
 import { startSession } from './session-manager.js';
@@ -9,10 +10,11 @@ import { describePromptFiles } from './prompt-send.js';
 const HANDS_BOARD = 'root';
 
 /**
- * A PROMPT → NODE box's send: brief a FRESH JARVIS Prime session to build the node William described.
+ * A PROMPT → NODE box's send: brief JARVIS Prime to build the node William described.
  *
- * Fresh, like a summons, for the same reason: a resumed Prime is mid-way through something else,
- * and the running-session guard would refuse the task outright. Attachments go as PATHS in the brief,
+ * A fresh session when Prime is not running. When it is, the task is handed to it, typed when it is
+ * next at rest: one agent has one session (packages/shared/launch-route.ts, 2026-12-05), where this
+ * used to open a second Prime beside the first. Attachments go as PATHS in the brief,
  * because Claude Code reads files itself. Only claude.ai needs the bytes, so the quick-chat box's
  * byte caps do not apply here, only the count cap and "the file is really there".
  */
@@ -46,13 +48,17 @@ export async function buildNodeFromPrompt(request: PromptSendRequest): Promise<P
     files: described.map((f) => f.path)
   });
 
-  const result = await startSession(HANDS_BOARD, hands, { fresh: true, prompt });
+  // A running JARVIS PRIME is handed the build rather than given a second session beside it (2026-12-05).
+  const result = await startSession(HANDS_BOARD, hands, { fresh: true, deliver: true, prompt });
   if (!result.ok) return fail(result.error);
   const withFiles = described.length ? ` WITH ${described.length} FILE${described.length === 1 ? '' : 'S'}` : '';
+  if (result.focused && result.note !== SENT_NOTE && !isHeldNote(result.note)) return fail(result.note ?? 'JARVIS PRIME IS RUNNING AND DID NOT TAKE IT');
   return {
     ok: true,
     stage: 'sent',
     attached: described.length,
-    message: `JARVIS PRIME IS BUILDING IT${withFiles} — A FRESH TERMINAL IS OPEN`
+    message: result.focused
+      ? `JARVIS PRIME IS BUILDING IT${withFiles} — ${result.note}`
+      : `JARVIS PRIME IS BUILDING IT${withFiles} — IN ITS CONSOLE TAB`
   };
 }

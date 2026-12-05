@@ -1,5 +1,5 @@
 import { app, ipcMain, screen, shell } from 'electron';
-import { CHANNELS, consoleCallRefusal, isAgentMethod, isConfirmMethod, isGestureOsMethod, isHologramAllowed, isRemoteMethod, isVisionMethod, isVisionShared, isVoiceMethod, isWindowMethod, isWorkbenchMethod, type Channel, type SkynetApi } from '@shared/ipc.js';
+import { CHANNELS, consoleCallRefusal, isAgentMethod, isConfirmMethod, isGestureOsMethod, isHologramAllowed, isRemoteMethod, isVisionMethod, isVisionShared, isVoiceMethod, isWindowMethod, isWorkbenchMethod, type Channel, type SessionStartResult, type SkynetApi } from '@shared/ipc.js';
 import { prepareRemoteCall } from '@shared/remote.js';
 import type { BoardNode } from '@shared/types.js';
 import { asWilliam, type Actor, type CommandRequest } from '@shared/commands.js';
@@ -8,11 +8,11 @@ import { findNode, listBoards, loadBoard, loadBoardByFile } from './services/boa
 import { apply, historyStatus, redo, undo } from './services/command-bus.js';
 import { pick } from './services/pickers.js';
 import { boardWindow } from './services/main-window.js';
-import { consoleRoster, isConsoleSender, runConsoleVoice } from './services/console-window.js';
+import { consoleRoster, isConsoleSender, runConsoleVoice, showAgentInConsole } from './services/console-window.js';
 import { agentBuffer, agentStatuses, markAgentSeen, resizeAgent, sendOwnLine, writeAgent } from './services/agent-pty.js';
 import { showBoard } from './services/tray.js';
 import { agentFeed } from './services/agent-pty.js';
-import { browseFolders, consolePrefs, loadoutView } from './services/console-prefs.js';
+import { browseFolders, consolePrefs, loadoutView, withMachineFolders } from './services/console-prefs.js';
 import {
   agentCandidates, agentRequest, restartAgent, agentRosterForAgents, agentSend, answerRequest, openRequests, setFoldersFor, chooseForAgent, ciFor, consoleEnv, groupFeed, groupReadForAgent,
   isCandidate, postToGroup, receiveUpload, removeGroup, saveGroup, setMainAgent
@@ -82,7 +82,7 @@ import {
 } from './services/gesture-store.js';
 import { isVoiceSender, setVoiceEnabled, voiceCaptured, voiceLevels, voiceMic, voiceStatus } from './services/voice.js';
 import { reportTurn, sentence as turnSentence, stopTurn, turnState } from './services/turn.js';
-import { setBoardContext } from './services/board-context.js';
+import { boardContext, setBoardContext } from './services/board-context.js';
 import { closeHologram, hologramStatus, hologramWorkbenchHasHands, isHologramSender, minimizeHologram, openHologram, setHologramDesk, setHologramEnabled, setHologramSize, setHologramWorkbench, shutdownHologram } from './services/hologram-window.js';
 import { answerConfirm, confirmThemed, isConfirmSender } from './services/confirm-window.js';
 // fork G, 2026-09-26: spoken controls for the JARVIS window, saved actions by name, dictation.
@@ -96,7 +96,7 @@ import { setSessionFilter } from './services/activity-feed.js';
 import { desktopStatus, haltPlan, listApps, listDesktopWindows, runPlan, setDesktopEnabled } from './services/desktop.js';
 // fork H, 2026-09-26: TRAIN ACTION.
 import { listSavedActions, recordStatus, runSavedAction, saveAction, startRecording, stopRecording } from './services/action-recorder.js';
-import { converse } from './services/converse.js';
+import { converse, jarvisConversation } from './services/converse.js';
 import { planAndRun } from './services/planner.js';
 import { noteVisit, readVisits } from './services/visits.js';
 import { refuseDialogWhenRemote, runAsRemote } from './services/remote-context.js';
@@ -126,6 +126,9 @@ import { workbenchAgentsFollow } from './services/workbench-agents.js';
 import { keepStations, withStations } from './services/workbench-stations.js';
 import { vouchWorkbenchControl, workbenchDeed } from './services/workbench-door.js';
 import { workbenchTick } from './services/workbench-ticks.js';
+import { FORCED_MAX_AGE_MS, matrixFor, vaultGraphFor, type MatrixDeps } from './services/vault-graph.js';
+import { vaultLinksApplyFor, vaultLinksPlanFor, vaultLinksUndoFor } from './services/vault-links.js';
+import { isPlaceKind, type MatrixPlace } from '@shared/matrix-focus.js';
 
 /**
  * Handlers, one per allowlisted channel. The type says every channel in CHANNELS must have one
@@ -184,6 +187,27 @@ function addNode(
   });
   if (!result.ok) return { ok: false, error: result.error };
   return { ok: true, nodeId: node.id };
+}
+
+/**
+ * `session:start`, from the board (or a phone) and from an agent. It opens in the console whenever
+ * the console can run here, and never as a second session (packages/shared/launch-route.ts,
+ * 2026-12-05). A click of his shows the console with that agent's tab in front, as the old popout
+ * window put itself in front; an agent's call does not take the screen from him. An agent's task is
+ * still never typed into a running session (no `deliver`): agent to agent goes through the comms tools.
+ */
+async function startFromBoard(
+  boardId: string,
+  nodeId: string,
+  options: Parameters<SkynetApi['session:start']>[2],
+  show: boolean
+): Promise<SessionStartResult> {
+  const result = await startSession(boardId, nodeOrThrow(boardId, nodeId), {
+    fresh: options?.fresh ?? false,
+    ...(options?.prompt ? { prompt: options.prompt } : {})
+  });
+  if (show && result.ok && result.session.mode === 'embedded') showAgentInConsole(boardId, nodeId);
+  return result;
 }
 
 /**
@@ -351,6 +375,40 @@ function nodeOrThrow(boardId: string, nodeId: string): BoardNode {
   return node;
 }
 
+/**
+ * THE MATRIX's focus, from what main already holds (2026-12-05; `vault:matrix`). A node is turned into
+ * a folder or a file only by its board entry, as this machine runs it: never by a path a window sent.
+ */
+function matrixPlace(boardId: string, node: BoardNode): MatrixPlace | null {
+  if (!isPlaceKind(node.kind)) return null;
+  const target = resolveNodeTarget(node.kind === 'agent.code' ? withMachineFolders(boardId, node) : node);
+  if ((target.state !== 'ok' && target.state !== 'outside-dev-root') || !target.resolved || target.kind === 'url') return null;
+  return { boardId, nodeId: node.id, label: node.name, at: target.resolved };
+}
+const MATRIX_DEPS: MatrixDeps = {
+  session: (id) => {
+    const s = listSessions().find((x) => x.id === id || (x.claudeSessionId !== null && x.claudeSessionId === id));
+    return s ? { boardId: s.boardId, nodeId: s.nodeId } : null;
+  },
+  boardSelected: () => {
+    const context = boardContext();
+    return context?.selected ? { boardId: context.boardId, nodeId: context.selected.id } : null;
+  },
+  consoleMain: () => {
+    const main = consoleRoster().find((a) => a.main);
+    return main ? { boardId: main.boardId, nodeId: main.nodeId } : null;
+  },
+  place: ({ boardId, nodeId }) => {
+    const load = loadBoard(boardId);
+    const node = load.ok ? findNode(load.board, nodeId) : undefined;
+    return node ? matrixPlace(boardId, node) : null;
+  },
+  places: () => listBoards().flatMap((boardId) => {
+    const load = loadBoard(boardId);
+    return load.ok ? load.board.nodes.map((node) => matrixPlace(boardId, node)).filter((p): p is MatrixPlace => p !== null) : [];
+  })
+};
+
 const handlers: Handlers = {
   'board:load': (boardId) => loadBoard(boardId),
 
@@ -493,11 +551,7 @@ const handlers: Handlers = {
   'mailbox:send': (side, message) => sendMail(side, message),
   'mailbox:archive': (side, file) => archiveMail(side, file),
 
-  'session:start': (boardId, nodeId, options) =>
-    startSession(boardId, nodeOrThrow(boardId, nodeId), {
-      fresh: options?.fresh ?? false,
-      ...(options?.prompt ? { prompt: options.prompt } : {})
-    }),
+  'session:start': (boardId, nodeId, options) => startFromBoard(boardId, nodeId, options, true),
 
   'session:stop': (sessionId) => stopSession(sessionId),
 
@@ -530,6 +584,8 @@ const handlers: Handlers = {
   'console:feed': (sessionId) => agentFeed(String(sessionId)),
   'console:ci': (boardId, nodeId, force) =>
     ciFor(consoleRoster().find((a) => a.boardId === boardId && a.nodeId === nodeId), force === true),
+  'console:vault': (boardId, nodeId, force) =>
+    vaultGraphFor(consoleRoster().find((a) => a.boardId === boardId && a.nodeId === nodeId)?.cwd ?? null, force === true ? { maxAgeMs: FORCED_MAX_AGE_MS } : {}),
   'console:upload': (chunk) => receiveUpload(chunk),
   'console:groupSave': (group) => saveGroup(group),
   'console:groupRemove': (groupId) => removeGroup(String(groupId)),
@@ -549,6 +605,16 @@ const handlers: Handlers = {
     void shell.openExternal(String(url));
     return { ok: true };
   },
+  // JARVIS Voice's conversation, read-only, for the console's JARVIS pane (CONSOLE_ONLY; not remote).
+  'console:jarvis': (limit) => jarvisConversation(limit),
+  // Linking the notes of the vault an agent works in (CONSOLE_ONLY; not remote, not an agent's). By node, never a path;
+  // APPLY and UNDO ask in the themed window before they write (src/main/services/vault-links.ts).
+  'console:vaultLinksPlan': (boardId, nodeId) =>
+    vaultLinksPlanFor(consoleRoster().find((a) => a.boardId === boardId && a.nodeId === nodeId)?.cwd ?? null),
+  'console:vaultLinksApply': (boardId, nodeId, runId) =>
+    vaultLinksApplyFor(consoleRoster().find((a) => a.boardId === boardId && a.nodeId === nodeId)?.cwd ?? null, runId),
+  'console:vaultLinksUndo': (boardId, nodeId) =>
+    vaultLinksUndoFor(consoleRoster().find((a) => a.boardId === boardId && a.nodeId === nodeId)?.cwd ?? null),
 
   // Agent to agent: reached through callAsAgent only (the sender check below refuses a window).
   'agent:send': (to, message, fromSession) => agentSend(to, message, fromSession),
@@ -812,6 +878,8 @@ const handlers: Handlers = {
   'hologram:deed': (deed, by) => workbenchDeed(deed, by),
   // The wrist: one of six words, rate-limited in main; a haptic goes out only while the Workbench has the hands.
   'hologram:tick': (kind) => workbenchTick(kind),
+  // 2026-12-05: the matrix beside the globe and in the Workbench's view. Read-only; held to two windows in registerIpc.
+  'vault:matrix': (ask) => matrixFor(ask, MATRIX_DEPS),
   // 2026-09-27: the session picker; the feed refuses an id it has not seen.
   'hologram:setSessionFilter': (id) => setSessionFilter(id),
   // Gated in registerIpc: only the confirm window that owns `id` reaches this handler.
@@ -864,7 +932,7 @@ const handlers: Handlers = {
   'gestureOs:status': () => gestureOsStatus(),
   'gestureOs:setEnabled': (on) => setGestureOsEnabled(on === true),
   'gestureOs:resume': (by) => resumeGestureOs(by),
-  'gestureOs:pause': () => pauseGestureOs(),
+  'gestureOs:pause': (by) => pauseGestureOs(by),
   'gestureOs:rearm': () => rearmGestureOs(),
   'gestureOs:check': () => checkGestureOs()
 };
@@ -932,6 +1000,9 @@ export async function callAsAgent(method: string, params: unknown[]): Promise<un
   if (method === 'session:start') {
     const refusal = claimAwaySubsession();
     if (refusal) return { ok: false, error: refusal };
+    // An agent starting another agent does not bring the console to the front over his work.
+    const [boardId, nodeId, options] = params as Parameters<SkynetApi['session:start']>;
+    return startFromBoard(boardId, nodeId, options, false);
   }
 
   if (method === 'command:apply') {
@@ -1035,6 +1106,10 @@ export function registerIpc(): void {
         // A typed line is acted on as if it had been spoken: the board and the JARVIS window only
         // (docs/07 § JARVIS Voice), not any window that carries the bridge.
         if (channel === 'voice:typed' && event.sender !== boardWindow()?.webContents && !isHologramSender(event.sender)) {
+          throw new Error(`"${channel}" MAY ONLY BE CALLED BY THE BOARD WINDOW OR THE JARVIS WINDOW`);
+        }
+        // The matrix (2026-12-05): it reads what the boards point at and what is in focus. Not a face or chat window's.
+        if (channel === 'vault:matrix' && event.sender !== boardWindow()?.webContents && !isHologramSender(event.sender)) {
           throw new Error(`"${channel}" MAY ONLY BE CALLED BY THE BOARD WINDOW OR THE JARVIS WINDOW`);
         }
         if (isGestureOsMethod(channel) && event.sender !== boardWindow()?.webContents && !isHologramSender(event.sender)) {

@@ -4,8 +4,8 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import type { CheckLine } from '../packages/shared/hand-frame.js';
-import { GESTURE_OS_OFF, type GestureOsFault, type GestureOsPhase, type GestureOsStatus } from '../packages/shared/gesture-os-status.js';
-import { CHECK_ORDER, FAULT_WORDS, GESTURE_SAY, type GestureLamp } from '../packages/shared/gesture-os-words.js';
+import { GESTURE_OS_OFF, type GestureOsFault, type GestureOsPhase, type GestureOsStatus, type GesturePauseCode } from '../packages/shared/gesture-os-status.js';
+import { CHECK_ORDER, FAULT_WORDS, GESTURE_SAY, PAUSED_DO, PAUSE_WHY, clockTime, gestureView, pausedLine, type GestureLamp } from '../packages/shared/gesture-os-words.js';
 import { HANDS_ONLY_CONTROLS, HOLOGRAM_CONTROLS } from '../packages/shared/hologram-control.js';
 import { GestureIndicator, lampRows } from '../src/renderer/hologram/GestureIndicator.js';
 import { GesturePanel, byHand, handsOnlyClick, type GesturePanelProps } from '../src/renderer/hologram/GesturePanel.js';
@@ -146,7 +146,10 @@ describe('the switch and RE-ARM take a hand (docs/13 S3, S5)', () => {
     const store = read('src/renderer/hologram/gestureOs.ts');
     expect(store.match(/resume\(ARM_BY_HAND\)/g)?.length).toBe(1);
     expect(store).toMatch(/arm: \(\): Promise<GestureOsReply \| null> => ask\('arm', \(b\) => b\.resume\(ARM_BY_HAND\)\)/);
-    expect(store).toMatch(/carryOutGestureVoice\(request, \{ status: b\.status, resume: \(\) => b\.resume\(\), pause: b\.pause, check: b\.check \}, options\)/);
+    // (2026-12-05: its pause says a sentence did it, so the status can say why; it pauses the same.)
+    expect(store).toMatch(/carryOutGestureVoice\(request, \{ status: b\.status, resume: \(\) => b\.resume\(\), pause: \(\) => b\.pause\(PAUSE_BY_SENTENCE\), check: b\.check \}, options\)/);
+    // The panel's PAUSE button, a person's press, says nothing of the kind.
+    expect(store).toContain("pause: (): Promise<GestureOsReply | null> => ask('pause', (b) => b.pause()),");
     // The board: a sentence's api calls resume with nothing; only the palette's, a key press in that window, passes the word.
     const act = read('src/renderer/ui/actOnIntent.ts');
     expect(act.match(/\['gestureOs:resume'\]\(\)/g)?.length).toBe(1);
@@ -340,6 +343,20 @@ describe('the GESTURE panel: every state is drawn, none is blank', () => {
     expect(indicator(on('paused', { stopKey: null, indicator: { state: 'paused', reason: 'startup' } }))).toContain(FAULT_WORDS['no-stop-key'].brief);
   });
 
+  it('a daemon that never said ready is one fault on the page, not three (2026-12-05)', () => {
+    // What main published on William's machine: the daemon's fault, and everything it took down with it.
+    const html = panel(snap(on('fault', {
+      fault: 'not-starting', daemon: null, injector: null, stopKey: null,
+      say: 'The gesture daemon did not start: it printed no ready line within 20 seconds.'
+    })));
+    expect(tags(html).map((tag) => attr(tag, 'data-fault')).filter((id) => id !== null)).toEqual(['not-starting']);
+    expect(html).toContain(FAULT_WORDS['not-starting'].title);
+    expect(html).not.toContain(FAULT_WORDS['no-stop-key'].title);
+    expect(html).not.toContain('WINDOWS REFUSED');
+    expect(html).not.toContain('THE INJECTOR IS NOT ANSWERING');
+    expect(html).toContain('LET GO WITH THE FAULT');
+  });
+
   it('shows the live figures, and "camera only" when there is no watch', () => {
     const daemon = {
       source: 'orbbec' as const, device: { name: 'Orbbec Gemini 335', serial: 'x', firmware: '1.4.60', usb: 'usb3' as const },
@@ -506,5 +523,164 @@ describe('the gesture indicator', () => {
       for (const row of lampRows(lamp)) expect(row, lamp).toMatch(/^[#.]{7}$/);
     }
     expect(new Set(shapes).size).toBe(lamps.length);
+  });
+});
+
+// ── why it paused (2026-12-05) ───────────────────────────────────────────────────────────────────
+
+describe('a pause he did not ask for says why and when, in the panel and on the indicator', () => {
+  const CODES = [...readFileSync(join(process.cwd(), 'packages/shared/gesture-os-status.ts'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '').match(/export type GesturePauseCode =([^;]+);/)![1]!.matchAll(/'([a-z-]+)'/g)].map((m) => m[1] as GesturePauseCode);
+  // 13:24:05 local time on the day of his session, whatever zone the test runs in.
+  const AT = new Date(2026, 11, 5, 13, 24, 5).getTime();
+  const pausedBy = (code: GesturePauseCode, over: Partial<NonNullable<GestureOsStatus['pausedBy']>> = {}): GestureOsStatus['pausedBy'] => ({ code, say: `main says why: ${code}`, at: AT, afterHandClick: false, ...over });
+  const paused = (code: GesturePauseCode, over: Partial<GestureOsStatus> = {}): GestureOsStatus =>
+    on('paused', { indicator: { state: 'paused', reason: 'user' }, pausedBy: pausedBy(code), ...over });
+
+  it('has words for every way out of ARMED the contract names, short enough for one row', () => {
+    expect(CODES.length).toBeGreaterThanOrEqual(14);
+    expect(Object.keys(PAUSE_WHY).sort()).toEqual([...CODES].sort());
+    for (const code of CODES) {
+      expect(PAUSE_WHY[code], code).toMatch(/^[A-Z0-9 ]+$/);
+      expect(PAUSE_WHY[code].length, code).toBeLessThanOrEqual(20);
+    }
+    expect(clockTime(AT)).toBe('13:24:05');
+    expect(clockTime(Number.NaN)).toBe('?');
+  });
+
+  it('every code: the indicator\'s first row is PAUSED: why · time, and it no longer says "you paused it"', () => {
+    for (const code of CODES) {
+      const s = paused(code);
+      const line = `PAUSED: ${PAUSE_WHY[code]} · 13:24:05`;
+      expect(pausedLine(s)?.text, code).toBe(line);
+      const view = gestureView(s);
+      expect(view.paused, code).toBe(line);
+      expect(view.detail, code).toBe(PAUSED_DO);
+      expect(view.sentence, code).toContain(`main says why: ${code}.`);
+      const html = indicator(s);
+      expect(html, code).toContain(`data-paused-by="${code}"`);
+      expect(html, code).toContain(`<span class="holo-gest-why">${line}</span>`);
+      expect(html, code).toContain(PAUSED_DO);
+      expect(html, code).not.toContain('you paused it');
+      // The panel: the same line, and main's own sentence for it.
+      const p = panel(snap(s));
+      expect(p, code).toContain(`data-paused-by="${code}"`);
+      expect(p, code).toContain(line);
+      expect(p, code).toContain(`main says why: ${code}`);
+    }
+  });
+
+  it('his own PAUSE (no reason in the status) reads as before', () => {
+    const own = on('paused', { indicator: { state: 'paused', reason: 'user' } });
+    expect(gestureView(own)).toMatchObject({ paused: null });
+    expect(gestureView(own).detail).toMatch(/^you paused it/);
+    expect(indicator(own)).not.toContain('data-paused-by');
+    expect(panel(snap(own))).not.toContain('data-paused-by');
+  });
+
+  it('a hand\'s click that most likely did it is said; a hand pressing PAUSE says it once', () => {
+    const after = paused('indicator-hidden', { pausedBy: pausedBy('indicator-hidden', { afterHandClick: true }) });
+    expect(pausedLine(after)?.text).toBe('PAUSED: JARVIS WINDOW HIDDEN · 13:24:05 · AFTER A HAND CLICK');
+    const press = paused('gesture-press', { pausedBy: pausedBy('gesture-press', { afterHandClick: true }) });
+    expect(pausedLine(press)?.text).toBe('PAUSED: A HAND PRESSED PAUSE · 13:24:05');
+  });
+
+  it('armed, or off, a reason left in the status shows nothing; stopped and in a fault, the panel shows it', () => {
+    expect(pausedLine(on('armed', { indicator: { state: 'present', reason: null }, pausedBy: pausedBy('voice') }))).toBeNull();
+    expect(indicator(on('armed', { indicator: { state: 'present', reason: null }, pausedBy: pausedBy('voice') }))).not.toContain('data-paused-by');
+    expect(pausedLine(status({ pausedBy: pausedBy('voice') }))).toBeNull();
+
+    const stopped = on('stopped', { indicator: { state: 'stopped', reason: 'emergency-stop' }, pausedBy: pausedBy('emergency-stop') });
+    expect(panel(snap(stopped))).toContain('STOPPED: THE STOP KEY · 13:24:05');
+    // The indicator's STOPPED rows are the stop's own: how to RE-ARM. Not cut short by a second line.
+    expect(indicator(stopped)).not.toContain('data-paused-by');
+    expect(gestureView(stopped).detail).toBe('move the mouse, then click RE-ARM; the stop key, a voice or a gesture cannot');
+
+    const fault = on('fault', { fault: 'daemon-lost', pausedBy: pausedBy('daemon-lost') });
+    expect(panel(snap(fault))).toContain('PAUSED: DAEMON STOPPED · 13:24:05');
+  });
+
+  it('the hand wait keeps its own words on the indicator; the panel still says why', () => {
+    const waiting = paused('displays-changed', { indicator: { state: 'paused', reason: 'show-hand' } });
+    expect(gestureView(waiting).paused).toBeNull();
+    expect(indicator(waiting)).not.toContain('data-paused-by');
+    expect(panel(snap(waiting))).toContain('PAUSED: DISPLAYS CHANGED · 13:24:05');
+  });
+
+  it('main\'s sentence is not said twice when it is already the standing one', () => {
+    const s = paused('displays-changed', { say: 'main says why: displays-changed' });
+    const p = panel(snap(s));
+    // As text on the page (tooltips aside): once.
+    expect(p.split('>main says why: displays-changed<').length - 1).toBe(1);
+  });
+
+  it('adds no control a voice could press, and never throws on what main sends', () => {
+    const p = panel(snap(paused('voice')));
+    expect(tags(p).map((tag) => attr(tag, 'data-control')).filter((id) => id !== null)).toEqual(['btn-gesture-arm', 'btn-gesture-pause', 'btn-gesture-check']);
+    const junk = [null, 7, 'voice', { code: 'not-a-code', say: 'x', at: AT, afterHandClick: false }, { code: 'voice' }] as unknown as GestureOsStatus['pausedBy'][];
+    for (const by of junk) {
+      const s = on('paused', { indicator: { state: 'paused', reason: 'user' }, pausedBy: by });
+      expect(() => pausedLine(s)).not.toThrow();
+      expect(() => indicator(s)).not.toThrow();
+      expect(() => panel(snap(s))).not.toThrow();
+    }
+    // A code with no stamp still says why, with "?" for when.
+    expect(pausedLine(on('paused', { pausedBy: { code: 'voice' } as never }))?.text).toBe('PAUSED: A SENTENCE · ?');
+  });
+});
+
+// ── 2026-12-05: whose act took the Workbench's globe out, as the JARVIS window tells main ─────────
+
+describe('the way out of the Workbench is a person\'s only when the browser vouches for it', () => {
+  const read = (file: string): string => readFileSync(join(process.cwd(), file), 'utf8');
+  const rendererFiles = (): string[] => {
+    const files: string[] = [];
+    const walk = (dir: string): void => {
+      for (const name of readdirSync(dir)) {
+        const full = join(dir, name);
+        if (statSync(full).isDirectory()) walk(full);
+        else if (/\.(ts|tsx)$/.test(name)) files.push(full);
+      }
+    };
+    walk(join(process.cwd(), 'src/renderer'));
+    return files;
+  };
+  const naming = (pattern: RegExp): string[] => rendererFiles().filter((file) => pattern.test(readFileSync(file, 'utf8')))
+    .map((file) => file.replace(/\\/g, '/').replace(/^.*\/src\/renderer\//, ''));
+
+  it('main is told "a person\'s press" from one place, the store, and the store is asked from one place, the page\'s onOut', () => {
+    expect(naming(/OUT_BY_HAND|workbench-out'/)).toEqual(['hologram/gestureOs.ts']);
+    const store = read('src/renderer/hologram/gestureOs.ts');
+    expect(store).toMatch(/out: \(by: 'hand' \| 'sentence'\): Promise<GestureOsReply \| null> => ask\('arm', \(b\) => b\.resume\(by === 'hand' \? OUT_BY_HAND : OUT_BY_SENTENCE\)\)/);
+    // The sentence's api is still handed a resume with NOTHING: words never say OUT_BY_HAND.
+    expect(store).toMatch(/resume: \(\) => b\.resume\(\), pause: \(\) => b\.pause\(PAUSE_BY_SENTENCE\), check: b\.check \}/);
+    expect(naming(/gestureOs\.out\(/)).toEqual(['ui/HologramApp.tsx']);
+    const page = read('src/renderer/ui/HologramApp.tsx');
+    expect(page.match(/gestureOs\.out\(/g)?.length).toBe(1);
+    expect(page).toMatch(/onOut: \(by\) => \{ void gestureOs\.out\(by\)/);
+  });
+
+  it('OUT, Esc and F11 say "hand" only for a trusted event; a sentence, the palette or main says "sentence"', () => {
+    const page = read('src/renderer/ui/HologramApp.tsx');
+    expect(page).toContain("onClick={(event) => bench.toggle(event.nativeEvent.isTrusted ? 'hand' : 'sentence')}");
+    expect(page).toContain("benchOutBy(event.isTrusted ? 'hand' : 'sentence');\n      try { halt(); } finally { benchEscape(); }");
+    expect(page).toContain("if (effect.on) void goInside(); else comeOut('sentence');");
+    const bench = read('src/renderer/hologram/useWorkbench.ts');
+    expect(bench).toContain("else if (action.kind === 'leave') comeOut(event.isTrusted ? 'hand' : 'sentence');");
+    // Nowhere does the page or the Workbench say 'hand' without asking the event first.
+    for (const [file, source] of [['HologramApp', page], ['useWorkbench', bench]] as const) {
+      const said = [...source.matchAll(/(?:toggle|comeOut|benchOutBy|markOut)\('hand'\)/g)];
+      expect(said, file).toEqual([]);
+    }
+  });
+
+  it('main hears whose it was only after the globe is out and the window is back, and only for a way out someone chose', () => {
+    const bench = read('src/renderer/hologram/useWorkbench.ts');
+    const back = bench.slice(bench.indexOf('const putBack = useCallback'), bench.indexOf('const takeSound = useCallback'));
+    expect(back.indexOf('onOutRef.current?.(by)')).toBeGreaterThan(back.indexOf('ask({ on: false })'));
+    expect(back).toContain('if (by) onOutRef.current?.(by);');
+    // Going in (or turning back) forgets a way out under way; an Escape that only closed the options ring leaves no mark.
+    const going = bench.slice(bench.indexOf('const goInside = useCallback'), bench.indexOf('const cycleSound = useCallback'));
+    expect(going).toContain('leaveBy.current = null;');
+    expect(bench).toMatch(/outMark\.current = by;\s+queueMicrotask\(\(\) => \{ outMark\.current = null; \}\);/);
   });
 });

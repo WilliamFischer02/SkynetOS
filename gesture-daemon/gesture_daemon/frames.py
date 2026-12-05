@@ -29,6 +29,7 @@ from typing import Any
 import numpy as np
 
 from . import HAND_FRAME_VERSION
+from .wire_bounds import MAX_CHECK_TEXT, clamp_check_text, utf16_len
 
 N_JOINTS = 21
 #: Bones a hand has in `perception/lift.py` BONES: four to a finger, each finger hung on the wrist.
@@ -128,6 +129,14 @@ def _bool(v: Any, what: str) -> bool:
 def _str(v: Any, what: str) -> str:
     if not isinstance(v, str):
         raise WireError(f"{what}: not a string")
+    return v
+
+
+def _check_text(v: Any, what: str) -> str:
+    """A check line's words: a string no longer than SkynetOS takes (wire_bounds.MAX_CHECK_TEXT)."""
+    v = _str(v, what)
+    if utf16_len(v) > MAX_CHECK_TEXT:
+        raise WireError(f"{what}: longer than {MAX_CHECK_TEXT} UTF-16 code units")
     return v
 
 
@@ -519,9 +528,11 @@ class CheckLine:
     say: str | None = None          # optional on the wire: present when there is something to do
 
     def to_wire(self) -> dict:
-        out = {"n": int(self.n), "id": self.id, "state": self.state, "value": self.value}
+        # Cut to what SkynetOS's sanitiser takes (wire_bounds.MAX_CHECK_TEXT): one line past it would
+        # void the whole answer, and main would read a daemon that answered as one that did not.
+        out = {"n": int(self.n), "id": self.id, "state": self.state, "value": clamp_check_text(self.value)}
         if self.say is not None:
-            out["say"] = self.say
+            out["say"] = clamp_check_text(self.say)
         return out
 
     @classmethod
@@ -530,11 +541,11 @@ class CheckLine:
         n = _int(o["n"], "line.n")
         if not 1 <= n <= 10:
             raise WireError("line.n: not 1..10")
-        value = _str(o["value"], "line.value")
+        value = _check_text(o["value"], "line.value")
         if not value:
             raise WireError("line.value: empty; no tick without a figure")
         return cls(n, _enum(o["id"], CHECK_IDS, "line.id"), _enum(o["state"], CHECK_STATES, "line.state"), value,
-                   None if "say" not in o else _str(o["say"], "line.say"))
+                   None if "say" not in o else _check_text(o["say"], "line.say"))
 
 
 @dataclass

@@ -392,8 +392,13 @@ describe('the policy: what destroys, discards or grants authority asks first; op
       'agent:request', 'agent:roster', 'agent:send',
       'confirm:answer',
       // The console window's own (docs/12): a hand cannot press that window (the test below).
-      'console:addAgent', 'console:answerRequest', 'console:choose', 'console:groupPost', 'console:groupRemove', 'console:groupSave', 'console:openUrl',
-      'console:restart', 'console:send', 'console:setFolders', 'console:setMain', 'console:start', 'console:upload', 'console:write',
+      'console:addAgent', 'console:answerRequest', 'console:choose', 'console:groupPost', 'console:groupRemove', 'console:groupSave',
+      // 2026-12-05: JARVIS Voice's conversation, read by the console's pane alone (docs/07 § JARVIS Voice).
+      'console:jarvis', 'console:openUrl',
+      'console:restart', 'console:send', 'console:setFolders', 'console:setMain', 'console:start', 'console:upload',
+      // 2026-12-05: linking his vault's notes from the vault's cloud; APPLY and UNDO ask in the themed window themselves.
+      'console:vaultLinksApply', 'console:vaultLinksPlan', 'console:vaultLinksUndo',
+      'console:write',
       'gesture:addSample', 'gesture:dropSample', 'gesture:resetSamples', 'gesture:saveCalibration', 'gesture:setFrames',
       'gesture:setMode', 'gesture:setTravel', 'gesture:tune', 'group:read', 'phantom:propose', 'vision:events', 'vision:report', 'voice:captured', 'voice:levels', 'voice:mic'
     ]);
@@ -440,7 +445,11 @@ describe('the policy: what destroys, discards or grants authority asks first; op
 
   it('the console window: its pages are skipped because a hand cannot press it, and that is held to main', () => {
     const consolePages = everyPage.filter(consolePage).map(short).sort();
-    expect(consolePages).toEqual(['ui/ConsoleApp.tsx', 'ui/console/fix.tsx', 'ui/console/panes.tsx', 'ui/console/util.ts']);
+    // 2026-12-05: the CI rail, JARVIS Voice's conversation, the vault's cloud and the subagent bots joined them.
+    expect(consolePages).toEqual([
+      'ui/ConsoleApp.tsx', 'ui/console/ci-rail.tsx', 'ui/console/fix.tsx', 'ui/console/jarvis-pane.tsx', 'ui/console/panes.tsx',
+      'ui/console/util.ts', 'ui/console/vault-matrix.tsx', 'ui/console/workers.tsx'
+    ]);
     // WHY they may be skipped. Main hands the machine every window of this process but the board and
     // JARVIS as a surface no button goes down on, named by exclusion, so the console is one
     // (test/gesture-os-service.test.ts § the console window, which runs the real machine over it).

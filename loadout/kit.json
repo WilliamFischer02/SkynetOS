@@ -11,6 +11,14 @@
       "default": true
     },
     {
+      "id": "ci-wsl",
+      "kind": "prompt",
+      "title": "Tests and CI on his runners",
+      "description": "Test locally first; CI runs on the self-hosted WSL and Windows runners in Goob-Entertainment-Co, never GitHub-hosted in a private repo unless he agrees, never self-hosted in a public one. About 25 lines.",
+      "path": "prompts/ci-wsl.md",
+      "default": true
+    },
+    {
       "id": "skynet-kit",
       "kind": "plugin",
       "title": "Skills: skynet-kit",

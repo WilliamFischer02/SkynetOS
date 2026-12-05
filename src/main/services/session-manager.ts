@@ -1,10 +1,11 @@
 import { spawn } from 'node:child_process';
 import { randomBytes, randomUUID } from 'node:crypto';
-import { existsSync, statSync } from 'node:fs';
+import { existsSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { isAbsolute, join, resolve as resolvePath } from 'node:path';
 import { briefingModeOf, buildBriefing, claudeArgs } from './launch-args.js';
 import { confirmThemed } from './confirm-window.js';
 import { SENT_NOTE, TASK_HOLD, heldNote } from '@shared/agent-rest.js';
+import { NOTE_NOT_DELIVERED, agentsToReopen, launchModeFor, launchRoute, type OpenAgent } from '@shared/launch-route.js';
 import type { BoardNode, LaunchMode } from '@shared/types.js';
 import type { SessionInfo, SessionStartResult } from '@shared/ipc.js';
 import { primeStepsFor } from '@shared/prime-steps.js';
@@ -238,12 +239,25 @@ export async function startSession(
   if (node.kind !== 'agent.code') {
     return { ok: false, error: `${node.kind} IS NOT A CLAUDE CODE AGENT` };
   }
+  // Every launch that would have opened a Windows Terminal window opens in the console when the
+  // console can run here, and one agent has one session (packages/shared/launch-route.ts, 2026-12-05).
+  const canEmbed = embeddedAvailable().ok;
+  const toConsole = launchModeFor(node.launch, options.embedded === true, canEmbed) === 'embedded';
   // A console launch runs where William put this agent ON THIS MACHINE, when that is not where
-  // the board says (docs/12 § Folders). A board launch is the board's and is unchanged.
-  if (options.embedded) node = withMachineFolders(boardId, node);
+  // the board says (docs/12 § Folders).
+  if (toConsole) node = withMachineFolders(boardId, node);
 
   const existing = sessionForNode(boardId, node.id);
-  if (existing && !options.fresh && options.deliver && options.prompt?.trim() && isEmbeddedLive(existing.id)) {
+  const route = launchRoute({
+    nodeLaunch: node.launch,
+    embedded: options.embedded === true,
+    embeddedAvailable: canEmbed,
+    hasPrompt: Boolean(options.prompt?.trim()),
+    deliver: options.deliver === true,
+    running: !existing ? 'none' : existing.mode === 'embedded' ? 'console' : 'window'
+  });
+  // `route.do === 'deliver'` already means `options.deliver`; the guard is kept whole as test/workbench-seam.test.ts pins it.
+  if (route.do === 'deliver' && existing && options.deliver && options.prompt?.trim() && isEmbeddedLive(existing.id)) {
     /*
      * An embedded session CAN be handed a task: its input is ours to write to (docs/12). But only AT
      * REST, by the one rule (packages/shared/agent-rest.ts), which `deliverToAgent` asks with the
@@ -264,24 +278,14 @@ export async function startSession(
     // Held: the note says what for (`heldNote`; every one begins "HELD FOR THE RUNNING SESSION").
     return { ok: true, session: existing, focused: true, note: handed.state === 'sent' ? SENT_NOTE : heldNote(handed.why) };
   }
-  if (existing && !options.fresh) {
+  if (existing && route.do !== 'launch') {
     /*
-     * A running session cannot be handed a new task.
-     *
-     * The briefing reaches a session through a file its launch script reads, which happens once,
-     * at launch. There is no channel into a terminal that is already up — it is a real console
-     * with a real person's cursor in it, and typing into it from here would be both impossible
-     * and wrong. So say so, rather than reporting success and silently dropping the task on the
-     * floor. The caller's options are to wait, or to ask for a fresh session.
+     * Running already, and nothing new starts: not even for `fresh`, which chooses the conversation
+     * a NEW session opens and never licensed a second one beside a running one (2026-12-05: the
+     * secretary opened twice). A popout's terminal has no channel in from here, and a caller that
+     * may not hand a task over does not get one typed; either way it is said, never dropped quietly.
      */
-    return {
-      ok: true,
-      session: existing,
-      focused: true,
-      note: options.prompt
-        ? 'A SESSION IS ALREADY RUNNING FOR THIS CHIP — THE TASK WAS NOT DELIVERED. STOP IT FIRST, OR START A FRESH ONE.'
-        : 'A SESSION IS ALREADY RUNNING FOR THIS CHIP'
-    };
+    return { ok: true, session: existing, focused: true, note: route.do === 'already' ? route.note : NOTE_NOT_DELIVERED };
   }
 
   const target = resolveNodeTarget(node);
@@ -291,7 +295,7 @@ export async function startSession(
   const cwd = target.resolved ? win(target.resolved) : null;
   if (!cwd) return { ok: false, error: 'WORKING DIRECTORY DID NOT RESOLVE' };
 
-  const mode: LaunchMode = options.embedded ? 'embedded' : (node.launch ?? 'popout');
+  const mode: LaunchMode = route.do === 'launch' ? route.mode : launchModeFor(node.launch, options.embedded === true, canEmbed);
 
   if (mode === 'embedded') {
     // Built 2026-11-28 (services/agent-pty.ts). Said plainly when this machine cannot do it,
@@ -619,13 +623,24 @@ export function sweepSessions(): void {
   if (changed) notify();
 }
 
+/**
+ * The console sessions the database still had open at start: they were running when the last
+ * SkynetOS closed (or crashed), and `reopenAfterRestart` reopens them. Newest first.
+ */
+let openWhenLastClosed: OpenAgent[] = [];
+
 /** Re-adopt sessions the database says are live and whose processes really are. */
 export function restoreSessions(): number {
   let restored = 0;
+  openWhenLastClosed = [];
   for (const row of liveSessions()) {
     // An embedded session lived inside the SkynetOS that started it and went with it. A pid that
-    // happens to be alive now belongs to something else.
-    if (row.kind === 'embedded') { endSession(row.id, null, 'SkynetOS closed'); continue; }
+    // happens to be alive now belongs to something else. It is reopened (resumed) once the console is up.
+    if (row.kind === 'embedded') {
+      endSession(row.id, null, 'SkynetOS closed');
+      openWhenLastClosed.push({ boardId: row.board_id, nodeId: row.node_id });
+      continue;
+    }
     if (row.pid === null || !isProcessAlive(row.pid)) continue;
     tracked.set(row.id, {
       info: {
@@ -647,6 +662,60 @@ export function restoreSessions(): number {
   }
   if (restored) console.log(`[sessions] re-adopted ${restored} still-running session(s)`);
   return restored;
+}
+
+/**
+ * At close, before the console's terminals go: which agents were open in it. Written to `file`
+ * (in the app's data folder) so the next start reopens them even when their exit handlers ran during
+ * the close and the database calls them closed. Names only: a board id and a node id each.
+ */
+export function noteOpenAtClose(file: string): void {
+  const open = [...tracked.values()]
+    .map((t) => t.info)
+    .filter((s) => s.mode === 'embedded' && (s.state === 'running' || s.state === 'starting'))
+    .sort((a, b) => b.startedAt.localeCompare(a.startedAt))
+    .map((s) => ({ boardId: s.boardId, nodeId: s.nodeId }));
+  try {
+    if (open.length) writeFileSync(file, JSON.stringify({ at: new Date().toISOString(), open }, null, 2), 'utf8');
+    else if (existsSync(file)) rmSync(file, { force: true });
+  } catch (err) {
+    console.warn('[sessions] could not note the agents open at close:', (err as Error).message);
+  }
+}
+
+/**
+ * At start, once the console is up: reopen every agent that was open in it when SkynetOS last
+ * closed, RESUMING its conversation in its tab (William, 2026-12-05: they "should reattach themselves
+ * to skynetOS console on restart of the program"). One at a time, so a question one of them asks
+ * (a folder outside the dev roots) is asked alone. An agent no longer on the board, or already
+ * running, is skipped. The file is read once and removed. Returns one line per agent, for the log.
+ */
+export async function reopenAfterRestart(file: string): Promise<string[]> {
+  let fromFile: unknown = null;
+  try {
+    if (existsSync(file)) {
+      fromFile = JSON.parse(readFileSync(file, 'utf8')) as unknown;
+      rmSync(file, { force: true });
+    }
+  } catch (err) {
+    console.warn('[sessions] the list of agents open at the last close could not be read:', (err as Error).message);
+  }
+  const wanted = agentsToReopen(fromFile, openWhenLastClosed);
+  openWhenLastClosed = [];
+  const said: string[] = [];
+  for (const { boardId, nodeId } of wanted) {
+    const load = loadBoard(boardId);
+    const node = load.ok ? load.board.nodes.find((n) => n.id === nodeId) : undefined;
+    if (!node || node.kind !== 'agent.code') { said.push(`${boardId}/${nodeId}: no longer an agent on the board`); continue; }
+    if (sessionForNode(boardId, nodeId)) { said.push(`${node.name}: already running`); continue; }
+    try {
+      const result = await startSession(boardId, node, { embedded: true });
+      said.push(result.ok ? `${node.name}: reopened${result.session.resumed ? ', resuming its conversation' : ''}` : `${node.name}: not reopened — ${result.error}`);
+    } catch (err) {
+      said.push(`${node.name}: not reopened — ${(err as Error).message}`);
+    }
+  }
+  return said;
 }
 
 /**

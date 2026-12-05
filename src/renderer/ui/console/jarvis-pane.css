@@ -1,0 +1,35 @@
+/*
+ * The console's JARVIS pane (jarvis-pane.tsx): JARVIS Voice's conversation, read-only.
+ * The console's own pieces (.cx-head, .cx-chat, .cx-msg) in the console's colours; hard edges,
+ * whole-pixel sizes on --p, no blur, no rounding, no smooth motion.
+ */
+.jv-pane { flex: 1 1 auto; min-height: 0; min-width: 0; display: flex; flex-direction: column; }
+
+/* JARVIS's mark: a square of the hologram's ink in a frame of its line colour. */
+.jv-mark {
+  flex: 0 0 auto;
+  box-sizing: border-box;
+  width: calc(14 * var(--p));
+  height: calc(14 * var(--p));
+  border: calc(3 * var(--p)) solid var(--cx-line);
+  background: var(--cx-ink);
+}
+
+.jv-tag {
+  margin-left: calc(10 * var(--p));
+  padding: 0 calc(6 * var(--p));
+  border: var(--p) solid var(--cx-line);
+  color: var(--cx-dim);
+  font-size: var(--f);
+  line-height: calc(16 * var(--p));
+  vertical-align: middle;
+}
+.jv-pane.compact .jv-tag { margin-left: calc(6 * var(--p)); padding: 0 calc(4 * var(--p)); }
+
+/* JARVIS's lines carry the bright ink on their edge; William's stay the console's copper. */
+.jv-turn.assistant { border-left-color: var(--cx-bright); }
+.jv-turn.assistant .cx-msg-head { color: var(--cx-ink); }
+.jv-text { white-space: pre-wrap; overflow-wrap: anywhere; line-height: calc(16 * var(--p)); color: var(--cx-text); }
+
+.jv-day { padding: calc(2 * var(--p)) 0; border-bottom: var(--p) dashed var(--cx-line); }
+.jv-chat:focus-visible { outline: var(--p) solid var(--cx-ink); outline-offset: calc(-1 * var(--p)); }

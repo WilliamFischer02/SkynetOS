@@ -172,9 +172,14 @@ export function WorkbenchHud({ readout, layout, passes, map, sound, help, seam, 
         {soundWords.text}
       </button>
       {help ? <Help /> : null}
+      {/*
+        One line of keys is always here, and it names H. The wave-3 keys and the hands' line come with
+        the help (2026-12-05: with all three always on, the readout ran across the view; the help's
+        table has every key and every hand either way).
+      */}
       <div className="holo-bench-line holo-bench-keys" aria-controls="holo-bench-help">{KEYS_LINE}</div>
-      {inside ? <div className="holo-bench-line holo-bench-keys">{KEYS_LINE_2}</div> : null}
-      {inside && readout.hands.state !== 'switch-off' ? <div className="holo-bench-line holo-bench-keys">{HANDS_LINE}</div> : null}
+      {inside && help ? <div className="holo-bench-line holo-bench-keys">{KEYS_LINE_2}</div> : null}
+      {inside && help && readout.hands.state !== 'switch-off' ? <div className="holo-bench-line holo-bench-keys">{HANDS_LINE}</div> : null}
     </div>
   );
 }

@@ -10,6 +10,7 @@ import {
   gestureProblems,
   gestureView,
   isShowHand,
+  pausedLine,
   stopKeyOf,
   type CheckMark,
   type CheckRow
@@ -155,6 +156,9 @@ export function GesturePanel(props: GesturePanelProps): React.JSX.Element {
   const busy = snap.busy;
   // Main's own sentence about the state (a fault, what to do). Not repeated when the reply just said it.
   const standing = typeof status.say === 'string' && status.say.trim() && status.say.trim() !== snap.message?.text ? status.say.trim() : null;
+  // Why it left ARMED, when he did not ask (2026-12-05): the short line, then main's sentence for it unless it was just said.
+  const why = pausedLine(status);
+  const whySaid = why && why.say !== standing && why.say !== snap.message?.text ? why.say : null;
 
   return (
     <div className="holo-panel holo-gest-panel" role="dialog" aria-label="Gesture control of the desktop" data-phase={status.phase}>
@@ -197,6 +201,12 @@ export function GesturePanel(props: GesturePanelProps): React.JSX.Element {
       ) : null}
       {/* Main's own sentence, after the designed state: it has the particulars (which chord, which port). */}
       {standing ? <div className={`holo-gest-msg gt-${status.phase === 'fault' || problems.some((p) => p.named) ? 'fault' : 'bright'}`} role="status">{standing}</div> : null}
+      {why ? (
+        <div className="holo-gest-note gt-bright" data-paused-by={why.code} title={why.say}>
+          <span className="holo-gest-why">{why.text}</span>
+          {whySaid ? <span className="holo-gest-why-say">{whySaid}</span> : null}
+        </div>
+      ) : null}
 
       {/* With the switch off the indicator is not on screen, so the panel carries the state itself. */}
       {!on ? (

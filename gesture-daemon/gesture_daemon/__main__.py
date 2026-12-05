@@ -189,6 +189,40 @@ def _model_line(rt) -> str | None:
 # --------------------------------------------------------------------------- run
 
 
+def _claim_stdout() -> int | None:
+    """
+    Keep the process's real stdout for the ready line alone, and point fd 1 at stderr from here on.
+
+    fd 1 belongs to the whole process. The capture thread points it at stderr while the camera SDK
+    opens (sources/orbbec.py `_stdout_to_stderr`), and an open can outlast the 8 s `cmd_run` waits for
+    it; a ready line printed through fd 1 then went to stderr, and SkynetOS waited 20 s for a line it
+    never saw (2026-12-05). Taken before any thread starts, this copy is the only way to stdout, and
+    nothing but `_say_ready` holds it: whatever else writes to fd 1 (a model runtime loading, the SDK)
+    goes to stderr, and every save-and-restore of fd 1 restores stderr. Returns the copy, or None when
+    there is no stdout to copy.
+    """
+    try:
+        sys.stdout.flush()
+        fd = os.dup(1)
+    except (AttributeError, OSError, ValueError):
+        return None
+    try:
+        os.dup2(2, 1)
+    except OSError:
+        pass
+    return fd
+
+
+def _say_ready(fd: int | None, ready: dict) -> None:
+    """The one line this process says on stdout, then stdout is closed: there is nothing more to say there."""
+    line = json.dumps(ready) + "\n"
+    if fd is None:
+        print(line, end="", flush=True)
+        return
+    with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as out:
+        out.write(line)
+
+
 def _watch_stdin(on_closed) -> None:
     """Exit when stdin closes: the daemon never outlives the process that started it."""
 
@@ -205,7 +239,7 @@ def _watch_stdin(on_closed) -> None:
     threading.Thread(target=reader, name="stdin-watch", daemon=True).start()
 
 
-async def _serve(rt, token: str, port: int) -> int:
+async def _serve(rt, token: str, port: int, ready_fd: int | None = None) -> int:
     from .server import GestureServer
 
     loop = asyncio.get_running_loop()
@@ -235,15 +269,11 @@ async def _serve(rt, token: str, port: int) -> int:
         return 3
     log(f"listening on ws://127.0.0.1:{server.port}/v1 (source {rt.source.kind}, perception {rt.perception_name}"
         f"{', watch on UDP ' + str(rt.watch_port) if rt.watch is not None else ', no watch: ' + rt.watch_note})")
-    print(json.dumps({"ready": True, "port": server.port, "watch_port": rt.watch_port if rt.watch is not None else None,
-                      "daemon": __version__}), flush=True)
-    # That line is the only thing this process ever says on stdout. From here stdout IS stderr, so a
-    # native library that prints (the camera SDK does) can never be mistaken for a message from us.
-    try:
-        sys.stdout.flush()
-        os.dup2(2, 1)
-    except (OSError, ValueError):
-        pass
+    # The only thing this process ever says on stdout, through the copy `cmd_run` took before any
+    # thread started: fd 1 has been stderr since then, so a native library that prints (the camera
+    # SDK does) can never be mistaken for a message from us, and no thread can take this line away.
+    _say_ready(ready_fd, {"ready": True, "port": server.port, "watch_port": rt.watch_port if rt.watch is not None else None,
+                          "daemon": __version__})
     _watch_stdin(stdin_closed)
     await stop.wait()
     log(f"stopping: {reason['why']}")
@@ -280,6 +310,7 @@ def cmd_run(args: argparse.Namespace) -> int:
     from .server import valid_token
     from .sources import SourceError
 
+    ready_fd = _claim_stdout()                   # before anything can start a thread or print
     token = os.environ.get(TOKEN_ENV, "")
     if not valid_token(token):
         log(f"{TOKEN_ENV} must be set to 32 lowercase hex characters (16 random bytes). Refusing to start without it.")
@@ -314,7 +345,7 @@ def cmd_run(args: argparse.Namespace) -> int:
             log(f"the source is not open: {rt.pipeline.source_error or 'still trying'}")
         for note in rt.source.notes():
             log(note)
-        return asyncio.run(_serve(rt, token, args.port))
+        return asyncio.run(_serve(rt, token, args.port, ready_fd))
     except KeyboardInterrupt:
         return 0
     finally:

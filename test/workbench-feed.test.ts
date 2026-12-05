@@ -44,7 +44,7 @@ import { insideAfter, workbenchHasHands, type WorkbenchRequest } from '@shared/w
 import type { DaemonEvent, DaemonStartResult, DaemonState, GestureDaemon } from '../src/main/services/gesture-daemon.js';
 import type { GestureInjector, InjectorStatus } from '../src/main/services/gesture-inject.js';
 import { WIRE_VERSION } from '../src/inject/wire.js';
-import { SAY_IN_WORKBENCH, createGestureOs, type GestureOsDeps, type GestureOsService } from '../src/main/services/gesture-os.js';
+import { SAY_ARM_INSIDE, SAY_IN_WORKBENCH, createGestureOs, type GestureOsDeps, type GestureOsService } from '../src/main/services/gesture-os.js';
 import { WORKBENCH_RECHECK_MS, createWorkbenchFeed, type HandRoute, type WorkbenchFeedDeps } from '../src/main/services/workbench-hands.js';
 
 const FRAME = 1000 / 60;
@@ -561,7 +561,7 @@ class FakeDaemon implements GestureDaemon {
   start(): Promise<DaemonStartResult> { this.phase = 'ready'; return Promise.resolve({ ok: true, hello: HELLO }); }
   stop(): Promise<void> { this.phase = 'stopped'; return Promise.resolve(); }
   state(): DaemonState {
-    return { phase: this.phase, hello: this.phase === 'ready' ? HELLO : null, status: null, port: 7421, watchPort: null, version: '0.1.0', restarts: 0, say: null, stderrTail: [], counters: { messages: 0, frames: 0, parseFailures: 0, seqGaps: 0, handsDropped: 0 } };
+    return { phase: this.phase, hello: this.phase === 'ready' ? HELLO : null, status: null, port: 7421, watchPort: null, version: '0.1.0', restarts: 0, say: null, checkRefused: null, stderrTail: [], counters: { messages: 0, frames: 0, parseFailures: 0, seqGaps: 0, handsDropped: 0 } };
   }
   check(): Promise<DaemonCheck | null> { return Promise.resolve({ type: 'check', lines: LINES, took_ms: 900 }); }
   haptic(): boolean { return true; }
@@ -703,7 +703,9 @@ describe('while the Workbench has the hands, the desktop presses nothing and hol
     expect(rig.injector.batches[before]![0]).toMatchObject({ op: 'release' });
     expect(rig.injector.held).toEqual({ left: false, right: false, ctrl: false });
     expect(rig.svc.route()).toBe('workbench');
-    expect(rig.svc.status()).toMatchObject({ phase: 'paused', say: SAY_IN_WORKBENCH });
+    // 2026-12-05: armed going in, so it says a person's press that takes the globe out goes on on the desktop
+    // (test/gesture-os-service.test.ts, "ARM opens the Workbench"). Paused here all the same.
+    expect(rig.svc.status()).toMatchObject({ phase: 'paused', say: SAY_ARM_INSIDE });
 
     // Two seconds of the hand that was just clicking: open, pinch, hold, open, pinch again.
     const mark = rig.injector.batches.length;
@@ -723,9 +725,11 @@ describe('while the Workbench has the hands, the desktop presses nothing and hol
     await rig.on();
     rig.svc.setRoute('workbench');
     const arm = rig.svc.resume('hand');
-    expect(arm).toMatchObject({ ok: false, say: SAY_IN_WORKBENCH });
+    // 2026-12-05: ARM inside is taken as "go on on the desktop when I come out by my own press"; it arms nothing here.
+    expect(arm).toMatchObject({ ok: true, say: SAY_ARM_INSIDE, status: { phase: 'paused' } });
     const sentence = rig.svc.resume('sentence');
-    expect(sentence).toMatchObject({ ok: false, say: SAY_IN_WORKBENCH });
+    // Refused; with ARM pressed, it says the way that does arm (his own press out) rather than "stays paused".
+    expect(sentence).toMatchObject({ ok: false, say: SAY_ARM_INSIDE });
     // The show-hand motion (open, close, open), which a sentence's wait would arm on: nothing is waiting, nothing arms.
     rig.play(400, OPEN); rig.play(500, POSES.fist); rig.play(500, OPEN);
     expect(rig.svc.status().phase).toBe('paused');
@@ -771,7 +775,8 @@ describe('while the Workbench has the hands, the desktop presses nothing and hol
     rig.svc.setRoute('workbench');
     await rig.on();
     expect(rig.svc.status()).toMatchObject({ enabled: true, phase: 'paused' });
-    expect(rig.svc.resume('hand').ok).toBe(false);
+    // 2026-12-05: ARM inside arms nothing here (it is kept for the way out, by his press): still paused.
+    expect(rig.svc.resume('hand').status.phase).toBe('paused');
     rig.pinchAndHold();
     expect(rig.inputSince(0)).toEqual([]);
     // The Workbench needs the switch on and nothing armed: every frame reached the tap, on the service's one clock.
@@ -860,7 +865,8 @@ describe('while the Workbench has the hands, the desktop presses nothing and hol
     // The first thing the injector heard was a release, in the same turn, before a single sample left for the window.
     expect(rig.injector.batches[before]![0]).toMatchObject({ op: 'release' });
     expect(rig.injector.held).toEqual(NOTHING_HELD);
-    expect(rig.svc.status()).toMatchObject({ phase: 'paused', say: SAY_IN_WORKBENCH });
+    // 2026-12-05: armed going in, so its words say his own way out goes on on the desktop. Paused here all the same.
+    expect(rig.svc.status()).toMatchObject({ phase: 'paused', say: SAY_ARM_INSIDE });
     expect(sent).toEqual([]);
 
     // Three seconds of the hand that was just clicking: past three of the feed's looks at whether the window still
@@ -882,13 +888,14 @@ describe('while the Workbench has the hands, the desktop presses nothing and hol
 
     // Nothing arms the desktop from in here: not ARM, not a sentence, not a hand held up; and a request that is
     // not a word about the globe (the sound, the D key) changes nothing about who has the hands.
-    expect(rig.svc.resume('hand')).toMatchObject({ ok: false, say: SAY_IN_WORKBENCH });
-    expect(rig.svc.resume('sentence')).toMatchObject({ ok: false, say: SAY_IN_WORKBENCH });
+    // (2026-12-05: ARM is answered, and kept for his own way out; it arms nothing in here.)
+    expect(rig.svc.resume('hand')).toMatchObject({ ok: true, say: SAY_ARM_INSIDE, status: { phase: 'paused' } });
+    expect(rig.svc.resume('sentence')).toMatchObject({ ok: false, say: SAY_ARM_INSIDE });
     deliver(400, OPEN); deliver(500, POSES.fist); deliver(500, OPEN);
     page({ sound: 'full' });
     page({ display: 'next' });
     deliver(400, PINCH);
-    expect(rig.svc.status()).toMatchObject({ phase: 'paused', say: SAY_IN_WORKBENCH });
+    expect(rig.svc.status()).toMatchObject({ phase: 'paused', say: SAY_ARM_INSIDE });
     expect(feed.route()).toBe('workbench');
     expect(rig.inputSince(mark)).toEqual([]);
     expect(rig.inputs.slice(steps).some((input) => input.resume === true)).toBe(false);
@@ -962,7 +969,8 @@ describe('the two hooks in the gesture service are the whole of the change', () 
   const service = read('src/main/services/gesture-os.ts');
   it('each is marked WORKBENCH, and there are no others', () => {
     expect(service).toContain("paused: userPaused || route === 'workbench',");
-    expect(service).toContain("if (route === 'workbench') return refuse(SAY_IN_WORKBENCH);");
+    // 2026-12-05: the same refusal; its words say so when his own press out will arm the desktop (SAY_ARM_INSIDE).
+    expect(service).toContain("if (route === 'workbench') return refuse(carry ? SAY_ARM_INSIDE : SAY_IN_WORKBENCH);");
     expect(service).toMatch(/if \(deps\.onFrame\) \{\s+try \{ deps\.onFrame\(frame, at\);/);
     // The route is written in one method and nowhere else.
     expect(service.match(/route = 'workbench'/g)).toHaveLength(1);

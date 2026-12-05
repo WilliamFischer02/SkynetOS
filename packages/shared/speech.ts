@@ -20,6 +20,8 @@
  * No backend is ever a cloned voice of anyone but William.
  */
 
+import { isPhraseStyle, type PhraseStyle } from './cadence.js';
+
 export type SpeechBackend = 'sapi' | 'server' | 'voicestudio';
 
 /** The two backends that synthesise on a local server and fall back to `sapi`; `speechRoute` treats them alike. */
@@ -281,6 +283,18 @@ export interface ProfileLine {
   source: ProfileLineSource;
   /** `imported` only: the file it was converted from, as dropped in `import/`. Never modified. */
   original?: string;
+  /**
+   * How the line is said, when that is not what its last mark says (2026-12-05, cadence): the
+   * server takes a `question` line as the reference for a question. Optional; without it the
+   * server reads the transcript's last mark. Hand-set in profile.json.
+   */
+  style?: PhraseStyle;
+}
+
+/** The fine-tuned checkpoint the server loads for this profile (`speech-finetune.py apply`). Passed through untouched. */
+export interface ProfileFinetune {
+  ckpt: string;
+  [key: string]: unknown;
 }
 
 export interface VoiceProfile {
@@ -293,6 +307,8 @@ export interface VoiceProfile {
   trained: { at: string; model: string } | null;
   /** The server this profile was prepared for, so a mismatch is said rather than guessed. */
   server: string;
+  /** Written by tools/speech-finetune.py; kept as it is, so saving the profile never drops it. */
+  finetune?: ProfileFinetune;
 }
 
 export interface VoiceProfileSummary {
@@ -644,7 +660,8 @@ export function normaliseProfile(raw: unknown, name: string, server: string): Vo
       file,
       ms: file && typeof had?.ms === 'number' && had.ms >= 0 ? had.ms : 0,
       recordedAt: file && typeof had?.recordedAt === 'string' ? had.recordedAt : null,
-      source: 'scripted'
+      source: 'scripted',
+      ...(isPhraseStyle(had?.style) ? { style: had.style } : {})
     };
   });
   // Imported clips: kept when their converted WAV is named as the importer names it. A missing
@@ -660,7 +677,8 @@ export function normaliseProfile(raw: unknown, name: string, server: string): Vo
       ms: typeof had.ms === 'number' && had.ms >= 0 ? had.ms : 0,
       recordedAt: typeof had.recordedAt === 'string' ? had.recordedAt : null,
       source: 'imported',
-      ...(typeof had.original === 'string' ? { original: had.original } : {})
+      ...(typeof had.original === 'string' ? { original: had.original } : {}),
+      ...(isPhraseStyle(had.style) ? { style: had.style } : {})
     });
   }
   lines.sort((a, b) => (a.source === b.source ? 0 : a.source === 'scripted' ? -1 : 1));
@@ -668,13 +686,18 @@ export function normaliseProfile(raw: unknown, name: string, server: string): Vo
   const trained = trainedRaw && typeof trainedRaw === 'object' && typeof trainedRaw.at === 'string' && typeof trainedRaw.model === 'string'
     ? { at: trainedRaw.at, model: trainedRaw.model }
     : null;
+  // The fine-tune block (speech-finetune.py apply): dropping it here would unload William's
+  // fine-tuned voice the next time anything saved the profile (a transcript edit, a re-record).
+  const ft = (source as { finetune?: unknown }).finetune;
+  const finetune = ft && typeof ft === 'object' && !Array.isArray(ft) && typeof (ft as { ckpt?: unknown }).ckpt === 'string' ? (ft as ProfileFinetune) : null;
   return {
     name,
     createdAt: typeof source.createdAt === 'string' ? source.createdAt : fresh.createdAt,
     updatedAt: typeof source.updatedAt === 'string' ? source.updatedAt : fresh.updatedAt,
     lines,
     trained,
-    server: typeof source.server === 'string' ? source.server : server
+    server: typeof source.server === 'string' ? source.server : server,
+    ...(finetune ? { finetune } : {})
   };
 }
 

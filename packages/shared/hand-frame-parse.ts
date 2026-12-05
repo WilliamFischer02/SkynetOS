@@ -99,7 +99,7 @@ const IMAGE_MIN = -1;
 const IMAGE_MAX = 2;
 
 /**
- * No string field is longer than MAX_STRING, and no text frame longer than MAX_TEXT_CHARS. A full
+ * No string field is longer than MAX_STRING (a check line's words: MAX_CHECK_TEXT, below), and no text frame longer than MAX_TEXT_CHARS. A full
  * two-hand frame is about 4,000 characters; a quarter of a million is a flood, refused unparsed.
  */
 const MAX_STRING = 512;
@@ -110,6 +110,15 @@ const PROOF_SHAPE = /^[0-9a-f]{64}$/;
 
 /** The systems check has ten lines (docs/13 § Systems check); the daemon answers eight. */
 const MAX_CHECK_LINES = 16;
+
+/**
+ * A check line's `value` and `say` may be this long, in UTF-16 code units; every other string field
+ * is held to MAX_STRING. A check line is a sentence of measurements, asked for by main and answered
+ * once, so a flood is not its risk: on 2026-12-04 the real camera's line 3 came to about 525
+ * characters, and at 512 the whole answer was refused and read as a daemon that never answered.
+ * The daemon cuts a line to this before it sends it (gesture_daemon/wire_bounds.py mirrors it).
+ */
+export const MAX_CHECK_TEXT = 2048;
 
 const SPACES: readonly FrameSpace[] = ['camera', 'desk'];
 const SIDES: readonly HandSide[] = ['left', 'right', 'unknown'];
@@ -456,15 +465,18 @@ export function parseStatus(raw: unknown): DaemonStatus | null {
   }
 }
 
+const checkText = (value: unknown): string | undefined =>
+  typeof value === 'string' && value.length <= MAX_CHECK_TEXT ? value : undefined;
+
 function parseCheckLine(raw: unknown): CheckLine | undefined {
   const o = record(raw);
   if (!o) return undefined;
   const n = count(own(o, 'n'), 10);
   const id = oneOf(own(o, 'id'), CHECK_IDS);
   const state = oneOf(own(o, 'state'), CHECK_STATES);
-  const value = text(own(o, 'value'));
+  const value = checkText(own(o, 'value'));
   const rawSay = own(o, 'say');
-  const say = rawSay === undefined ? null : text(rawSay);
+  const say = rawSay === undefined ? null : checkText(rawSay);
   if (n === undefined || n < 1 || id === undefined || state === undefined || value === undefined || say === undefined) return undefined;
   return say === null ? { n, id, state, value } : { n, id, state, value, say };
 }
@@ -484,6 +496,42 @@ export function parseCheck(raw: unknown): DaemonCheck | null {
       lines.push(line);
     }
     return { type: 'check', lines, took_ms };
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Why `parseCheck` refused this answer, in words, so main can say so at once instead of waiting
+ * out its timer and calling the daemon silent. Null when it is not a check at all (including text
+ * that is not JSON, or longer than MAX_TEXT_CHARS), and when it is a check that parses. Names only
+ * what main knows: a line's position, and its name when the name is one of the ten. Never throws.
+ */
+export function checkRefusal(raw: unknown): string | null {
+  try {
+    let value = raw;
+    if (typeof value === 'string') {
+      if (value.length > MAX_TEXT_CHARS) return null;
+      value = JSON.parse(value) as unknown;
+    }
+    const o = record(value);
+    if (!o || own(o, 'type') !== 'check' || parseCheck(o)) return null;
+    const rawLines = own(o, 'lines');
+    if (!Array.isArray(rawLines)) return 'it has no list of lines';
+    if (rawLines.length > MAX_CHECK_LINES) return `it has ${rawLines.length} lines, more than the ${MAX_CHECK_LINES} allowed`;
+    for (let i = 0; i < rawLines.length; i++) {
+      const line = record(rawLines[i]);
+      const id = line ? oneOf(own(line, 'id'), CHECK_IDS) : undefined;
+      const where = id ? `line ${i + 1} (${id})` : `line ${i + 1}`;
+      for (const key of ['value', 'say'] as const) {
+        const words = line ? own(line, key) : undefined;
+        if (typeof words === 'string' && words.length > MAX_CHECK_TEXT) {
+          return `${where}: its ${key} is ${words.length} characters, over the ${MAX_CHECK_TEXT} allowed`;
+        }
+      }
+      if (!parseCheckLine(rawLines[i])) return `${where} is not a check line SkynetOS reads (its number, name, state or words)`;
+    }
+    return 'its took_ms is not a number of milliseconds';
   } catch {
     return null;
   }

@@ -363,6 +363,15 @@ export class SendWindow {
 
 export type CheckState = 'passing' | 'failing' | 'running' | 'none';
 
+/** One reviewer's latest review of a PR (`latestReviews`). */
+export interface PrReview {
+  /** APPROVED, CHANGES_REQUESTED, COMMENTED, DISMISSED, PENDING, as GitHub says it. */
+  state: string;
+  /** When it was submitted, ISO; '' when GitHub did not say. */
+  at: string;
+  by: string;
+}
+
 export interface PrRow {
   number: number;
   title: string;
@@ -379,6 +388,39 @@ export interface PrRow {
   total: number;
   /** What this PR is waiting on, in two or three words. */
   waiting: string;
+  /** When it was opened, ISO; '' when gh did not say. */
+  createdAt: string;
+  /** When it was merged, ISO; '' for an open PR. */
+  mergedAt: string;
+  /** Each reviewer's latest review. A repo with no required reviews gets no `review` decision from GitHub; these are what is left. */
+  reviews: PrReview[];
+  /** When it last left draft (its timeline's ReadyForReviewEvent), ISO; '' when it never did or that was not read. */
+  readyAt: string;
+  /** When it was last put back to draft (ConvertToDraftEvent), ISO; '' when it never was or that was not read. */
+  draftedAt: string;
+}
+
+/** One step of a job, as the jobs API gives it. */
+export interface JobStep {
+  number: number;
+  name: string;
+  /** queued, in_progress, completed … */
+  status: string;
+  /** success, failure, skipped … or '' while it runs. */
+  conclusion: string;
+}
+
+/** One job of a workflow run (`GET repos/{owner}/{repo}/actions/runs/{id}/jobs`). Self-hosted runners answer the same. */
+export interface JobRow {
+  id: number;
+  name: string;
+  status: string;
+  conclusion: string;
+  url: string;
+  startedAt: string;
+  completedAt: string;
+  /** In the order they run. Empty for a job no runner has taken yet. */
+  steps: JobStep[];
 }
 
 export interface RunRow {
@@ -392,7 +434,13 @@ export interface RunRow {
   /** success, failure, cancelled, skipped … or '' while it runs. */
   conclusion: string;
   createdAt: string;
+  /** When GitHub last changed it, ISO: for a finished run, about when it finished. */
+  updatedAt: string;
   state: CheckState;
+  /** Its jobs and their steps: read only for a run in progress or one finished in the last `CI_RECENT_MS`. */
+  jobs?: JobRow[];
+  /** Why its jobs could not be read, in words. */
+  jobsError?: string;
 }
 
 export interface CiSummary {
@@ -403,7 +451,39 @@ export interface CiSummary {
   error: string | null;
   prs: PrRow[];
   runs: RunRow[];
+  /** PRs merged in the last `MERGED_DAYS` days, newest first, at most `MAX_MERGED`. Absent when not read. */
+  merged?: PrRow[];
+  /** Why the merged PRs (and when each open PR left draft) could not be read, in words. */
+  mergedError?: string | null;
 }
+
+/** How long a read of a repository is good for: a minute, and ten seconds while a run is going. */
+export const CI_TTL_MS = 60_000;
+export const CI_ACTIVE_TTL_MS = 10_000;
+/** A run that finished this recently still has its jobs read, so the rail can show how it ended. */
+export const CI_RECENT_MS = 2 * 60_000;
+/** At most this many runs have their jobs read, and are drawn on the rail. */
+export const MAX_CI_RUNS_IN_VIEW = 3;
+export const MERGED_DAYS = 14;
+export const MAX_MERGED = 6;
+
+/** What `gh pr list` is asked for: everything `parsePrList` reads. */
+export const PR_LIST_FIELDS = 'number,title,headRefName,url,isDraft,author,createdAt,updatedAt,reviewDecision,latestReviews,statusCheckRollup';
+/** What `gh run list` is asked for: everything `parseRunList` reads. */
+export const RUN_LIST_FIELDS = 'databaseId,workflowName,displayTitle,headBranch,url,status,conclusion,createdAt,updatedAt';
+
+/**
+ * What `gh pr list` cannot say, in one GraphQL read: when each open PR last left draft or went back
+ * to it (the same twenty `gh pr list` reads: newest created first), and the PRs merged lately.
+ * Merged PRs are read by last update, not by search: GitHub's search API has a limit of its own that
+ * the review queue, reading twenty repositories at once, would run into.
+ */
+export const PR_EXTRAS_QUERY = 'query($owner: String!, $name: String!) { repository(owner: $owner, name: $name) { '
+  + 'open: pullRequests(states: OPEN, first: 20, orderBy: {field: CREATED_AT, direction: DESC}) { nodes { number '
+  + 'timelineItems(itemTypes: [READY_FOR_REVIEW_EVENT, CONVERT_TO_DRAFT_EVENT], last: 1) { nodes { __typename '
+  + '... on ReadyForReviewEvent { createdAt } ... on ConvertToDraftEvent { createdAt } } } } } '
+  + 'merged: pullRequests(states: MERGED, first: 10, orderBy: {field: UPDATED_AT, direction: DESC}) { nodes { '
+  + 'number title url headRefName createdAt updatedAt mergedAt author { login } } } } }';
 
 function rollup(checks: unknown): { state: CheckState; passed: number; total: number } {
   const list = Array.isArray(checks) ? (checks as Record<string, unknown>[]) : [];
@@ -431,12 +511,24 @@ function waitingOn(draft: boolean, review: string, checks: CheckState): string {
   return 'YOUR REVIEW';
 }
 
-/** `gh pr list --json number,title,headRefName,url,isDraft,author,updatedAt,reviewDecision,statusCheckRollup`. */
+/** A JSON object's fields, or none: what gh hands back is read, never trusted to have a shape. */
+function fields(value: unknown): Record<string, unknown> {
+  return value && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>) : {};
+}
+
+function parseReviews(value: unknown): PrReview[] {
+  if (!Array.isArray(value)) return [];
+  return value.map(fields)
+    .map((r) => ({ state: str(r['state']).toUpperCase(), at: str(r['submittedAt']), by: str(fields(r['author'])['login']) }))
+    .filter((r) => r.state !== '');
+}
+
+/** `gh pr list --json` with `PR_LIST_FIELDS`. */
 export function parsePrList(json: string): PrRow[] {
   let raw: unknown;
   try { raw = JSON.parse(json); } catch { return []; }
   if (!Array.isArray(raw)) return [];
-  return (raw as Record<string, unknown>[]).map((p) => {
+  return raw.map(fields).map((p) => {
     const { state, passed, total } = rollup(p['statusCheckRollup']);
     const draft = p['isDraft'] === true;
     const review = str(p['reviewDecision']).toLowerCase();
@@ -446,23 +538,28 @@ export function parsePrList(json: string): PrRow[] {
       branch: str(p['headRefName']),
       url: str(p['url']),
       draft,
-      author: str((p['author'] as Record<string, unknown> | undefined)?.['login']),
+      author: str(fields(p['author'])['login']),
       updatedAt: str(p['updatedAt']),
       review,
       checks: state,
       passed,
       total,
-      waiting: waitingOn(draft, review, state)
+      waiting: waitingOn(draft, review, state),
+      createdAt: str(p['createdAt']),
+      mergedAt: str(p['mergedAt']),
+      reviews: parseReviews(p['latestReviews']),
+      readyAt: '',
+      draftedAt: ''
     };
   }).filter((p) => p.number > 0);
 }
 
-/** `gh run list --json databaseId,workflowName,displayTitle,headBranch,url,status,conclusion,createdAt`. */
+/** `gh run list --json` with `RUN_LIST_FIELDS`. */
 export function parseRunList(json: string): RunRow[] {
   let raw: unknown;
   try { raw = JSON.parse(json); } catch { return []; }
   if (!Array.isArray(raw)) return [];
-  return (raw as Record<string, unknown>[]).map((r) => {
+  return raw.map(fields).map((r) => {
     const status = str(r['status']).toLowerCase();
     const conclusion = str(r['conclusion']).toLowerCase();
     const state: CheckState = status !== 'completed' ? 'running'
@@ -476,9 +573,118 @@ export function parseRunList(json: string): RunRow[] {
       status,
       conclusion,
       createdAt: str(r['createdAt']),
+      updatedAt: str(r['updatedAt']),
       state
     };
   }).filter((r) => r.id > 0);
+}
+
+/** `gh api repos/{owner}/{repo}/actions/runs/{id}/jobs`: each job, and its steps in the order they run. */
+export function parseJobs(json: string): JobRow[] {
+  let raw: unknown;
+  try { raw = JSON.parse(json); } catch { return []; }
+  const jobs = fields(raw)['jobs'];
+  if (!Array.isArray(jobs)) return [];
+  return jobs.map(fields).map((j) => ({
+    id: Number(j['id']) || 0,
+    name: clip(str(j['name']), 80),
+    status: str(j['status']).toLowerCase(),
+    conclusion: str(j['conclusion']).toLowerCase(),
+    url: str(j['html_url']),
+    startedAt: str(j['started_at']),
+    completedAt: str(j['completed_at']),
+    steps: (Array.isArray(j['steps']) ? j['steps'] : []).map(fields).map((s) => ({
+      number: Number(s['number']) || 0,
+      name: clip(str(s['name']), 80),
+      status: str(s['status']).toLowerCase(),
+      conclusion: str(s['conclusion']).toLowerCase()
+    })).filter((s) => s.name !== '').sort((a, b) => a.number - b.number)
+  })).filter((j) => j.id > 0);
+}
+
+export interface PrEvents { readyAt: string; draftedAt: string }
+
+/**
+ * The answer to `PR_EXTRAS_QUERY`: per open PR, when it last left or went back to draft; and the
+ * PRs merged in the last `MERGED_DAYS`, newest first, at most `MAX_MERGED`. Null when it cannot be read.
+ */
+export function parsePrExtras(json: string, now: number): { events: Map<number, PrEvents>; merged: PrRow[] } | null {
+  let raw: unknown;
+  try { raw = JSON.parse(json); } catch { return null; }
+  const repo = fields(fields(fields(raw)['data'])['repository']);
+  const open = fields(repo['open'])['nodes'];
+  const merged = fields(repo['merged'])['nodes'];
+  if (!Array.isArray(open) && !Array.isArray(merged)) return null;
+
+  const events = new Map<number, PrEvents>();
+  for (const node of Array.isArray(open) ? open.map(fields) : []) {
+    const number = Number(node['number']) || 0;
+    const items = fields(node['timelineItems'])['nodes'];
+    const last = Array.isArray(items) ? fields(items[items.length - 1]) : {};
+    const at = str(last['createdAt']);
+    if (!number || !at) continue;
+    if (last['__typename'] === 'ReadyForReviewEvent') events.set(number, { readyAt: at, draftedAt: '' });
+    else if (last['__typename'] === 'ConvertToDraftEvent') events.set(number, { readyAt: '', draftedAt: at });
+  }
+
+  const since = now - MERGED_DAYS * 24 * 60 * 60_000;
+  const rows: PrRow[] = (Array.isArray(merged) ? merged.map(fields) : []).map((m) => ({
+    number: Number(m['number']) || 0,
+    title: clip(str(m['title']), 160),
+    branch: str(m['headRefName']),
+    url: str(m['url']),
+    draft: false,
+    author: str(fields(m['author'])['login']),
+    updatedAt: str(m['updatedAt']),
+    review: '',
+    checks: 'none' as const,
+    passed: 0,
+    total: 0,
+    waiting: 'MERGED',
+    createdAt: str(m['createdAt']),
+    mergedAt: str(m['mergedAt']),
+    reviews: [],
+    readyAt: '',
+    draftedAt: ''
+  })).filter((p) => p.number > 0 && Date.parse(p.mergedAt) >= since)
+    .sort((a, b) => Date.parse(b.mergedAt) - Date.parse(a.mergedAt))
+    .slice(0, MAX_MERGED);
+  return { events, merged: rows };
+}
+
+/** The open PRs, with when each left or went back to draft laid on by number. */
+export function withPrEvents(prs: readonly PrRow[], events: ReadonlyMap<number, PrEvents>): PrRow[] {
+  return prs.map((p) => {
+    const e = events.get(p.number);
+    return e ? { ...p, readyAt: e.readyAt, draftedAt: e.draftedAt } : p;
+  });
+}
+
+/** Not completed: queued, in progress, waiting on an approval or a runner. */
+export function runIsGoing(run: RunRow): boolean {
+  return run.status !== 'completed';
+}
+
+/** Going, but not on a runner yet: no step has started. */
+export function runIsWaiting(run: RunRow): boolean {
+  return run.status === 'queued' || run.status === 'waiting' || run.status === 'requested' || run.status === 'pending';
+}
+
+/**
+ * The runs worth a closer look: every run still going (newest first), then those that finished in
+ * the last `CI_RECENT_MS` (newest first); at most `MAX_CI_RUNS_IN_VIEW`. These have their jobs read
+ * and are what the rail draws.
+ */
+export function runsInView(runs: readonly RunRow[], now: number): RunRow[] {
+  const newest = (a: RunRow, b: RunRow): number => (Date.parse(b.createdAt) || 0) - (Date.parse(a.createdAt) || 0);
+  const going = runs.filter(runIsGoing).sort(newest);
+  const ended = runs.filter((r) => !runIsGoing(r) && now - (Date.parse(r.updatedAt) || 0) <= CI_RECENT_MS).sort(newest);
+  return [...going, ...ended].slice(0, MAX_CI_RUNS_IN_VIEW);
+}
+
+/** How long a read is good for: short while a run is going, so the rail moves as its steps do. */
+export function ciTtl(summary: CiSummary): number {
+  return summary.runs.some(runIsGoing) ? CI_ACTIVE_TTL_MS : CI_TTL_MS;
 }
 
 /** Only GitHub's own pages are ever opened from the queue. */

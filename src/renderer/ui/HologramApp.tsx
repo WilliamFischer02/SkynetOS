@@ -164,8 +164,9 @@ export function HologramApp(): React.JSX.Element {
   // The Workbench (docs/14): inside the globe, fullscreen, and back. A view of this window, nothing more.
   // The session picker's setter, for the Workbench's "only this agent's files": a ref, because the picker is declared further down.
   const pickSession = useRef<(id: string | null) => void>(() => undefined);
-  const bench = useWorkbench({ renderer: rendererRef, legacy, note, perf, streamMode, filterSession: (id) => pickSession.current(id) });
-  const { goInside, comeOut, escape: benchEscape, said: benchSaid, sound: benchSound } = bench;
+  // onOut (2026-12-05): the globe is back out; main hears whose act it was, and a person's goes on armed on the desktop (docs/13).
+  const bench = useWorkbench({ renderer: rendererRef, legacy, note, perf, streamMode, filterSession: (id) => pickSession.current(id), onOut: (by) => { void gestureOs.out(by).then((reply) => { if (reply?.say) note(reply.say); }); } });
+  const { goInside, comeOut, escape: benchEscape, markOut: benchOutBy, said: benchSaid, sound: benchSound } = bench;
 
   // Gesture control of the desktop (docs/13): its status is followed in a store of its own
   // (../hologram/gestureOs.ts), so ten pushes a second re-render the indicator and not this page.
@@ -465,7 +466,8 @@ export function HologramApp(): React.JSX.Element {
       }
       case 'workbench':
         // "Go inside", "step out", the palette, or main saying the Workbench's display has gone.
-        if (effect.on) void goInside(); else comeOut();
+        // Out by a sentence (or the palette, or main): words, so main asks for a hand before the desktop goes on.
+        if (effect.on) void goInside(); else comeOut('sentence');
         return;
       case 'call':
         void (api as unknown as Record<string, () => Promise<unknown>>)[effect.channel]?.().catch((err: unknown) => note(message(err)));
@@ -519,6 +521,8 @@ export function HologramApp(): React.JSX.Element {
         actionsRef.current?.setScene(shown);
         setSessionInfo({ session: scene.session, sessions: scene.sessions ?? [], filter: scene.filter ?? null });
       }),
+      // The islands' relations (docs/14 § Islands and inks): the renderer checks the payload and refuses a bad one whole.
+      on('hologram:relations', (relations) => rendererRef.current?.setRelations(relations)),
       on('hologram:control', (control) => performRef.current(control)),
       on('dictate:state', (status) => setDictate(status)),
       // Main pushes the recorder's light on every change (fork H); the poll below is the backstop.
@@ -586,11 +590,13 @@ export function HologramApp(): React.JSX.Element {
       // In the Workbench, Escape is also the way out. The stop comes first, always; and a stop that
       // throws (an older main without the channel) must not leave him inside. With the options ring
       // open, what follows the stop is the ring closing, and he stays inside (useWorkbench `escape`).
+      // 2026-12-05: whose Escape it was, for main once the globe is out (a person's goes on armed on the desktop).
+      benchOutBy(event.isTrusted ? 'hand' : 'sentence');
       try { halt(); } finally { benchEscape(); }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [benchEscape, halt, panel]);
+  }, [benchEscape, benchOutBy, halt, panel]);
 
   const micOn = voice.enabled && voice.phase !== 'off';
   const micLabel = voice.phase === 'off' ? 'MIC' : voice.phase === 'unavailable' ? 'MIC ✕' : voice.phase === 'starting' ? 'MIC …' : 'MIC ●';
@@ -783,7 +789,7 @@ export function HologramApp(): React.JSX.Element {
           data-control="btn-workbench"
           className={bench.on ? 'btn holo-btn on' : 'btn holo-btn'}
           aria-pressed={bench.on}
-          onClick={bench.toggle}
+          onClick={(event) => bench.toggle(event.nativeEvent.isTrusted ? 'hand' : 'sentence')}
           title={bench.on
             ? 'Come back out of the globe (Esc, F11). Arrows look round, + and - resize the sphere, Enter selects, C is the context ring, D moves it to the next display.'
             : 'The Workbench: fill a display and go inside the globe (F11). Say "go inside"; "step out" comes back.'}

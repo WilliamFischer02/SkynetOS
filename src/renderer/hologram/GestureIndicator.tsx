@@ -163,7 +163,15 @@ export function GestureIndicator({ status, compact = false }: { status: GestureO
           ))}
         </span>
       </div>
-      <div className="holo-gest-detail">{view.detail}</div>
+      {/* Paused for a reason he did not give: why and when on the first row, what to do on the second (2026-12-05). */}
+      {view.paused ? (
+        <div className="holo-gest-detail" data-paused-by={status.pausedBy?.code}>
+          <span className="holo-gest-why">{view.paused}</span>
+          <span className="holo-gest-do">{view.detail}</span>
+        </div>
+      ) : (
+        <div className="holo-gest-detail">{view.detail}</div>
+      )}
       {/* Read out when the state changes, and only then: the sentence is the same for every frame of one state. */}
       <span className="holo-sr" role="status" aria-live="polite">{view.sentence}</span>
     </div>

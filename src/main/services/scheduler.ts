@@ -14,6 +14,7 @@ import {
   type SchedulerState,
   type TaskStatusView
 } from '@shared/schedule.js';
+import { SENT_NOTE, isHeldNote } from '@shared/agent-rest.js';
 import { listBoards, loadBoard } from './board-store.js';
 import { startSession } from './session-manager.js';
 import { writeJournalNote } from './journal.js';
@@ -119,10 +120,16 @@ async function execute(task: ScheduledTask, mode: RunMode, slot: string | null):
       const load = loadBoard(plan.boardId);
       const target = load.ok ? load.board.nodes.find((n) => n.id === plan.targetId) : undefined;
       if (!target) return { ok: false, message: `THE TARGET ${plan.targetId} IS NO LONGER ON THE BOARD` };
-      const started = await startSession(plan.boardId, target, { fresh: true, prompt: plan.prompt });
-      return started.ok
-        ? { ok: true, message: `started a fresh session on ${target.name}${started.note ? ` — ${started.note}` : ''}` }
-        : { ok: false, message: started.error };
+      /*
+       * In the console, and never a second session (packages/shared/launch-route.ts, 2026-12-05): an
+       * agent already running there is handed the brief, typed when it is next at rest; one that is
+       * not running starts fresh in its tab, opening on the brief.
+       */
+      const started = await startSession(plan.boardId, target, { fresh: true, deliver: true, prompt: plan.prompt });
+      if (!started.ok) return { ok: false, message: started.error };
+      if (!started.focused) return { ok: true, message: `started a fresh session on ${target.name}${started.note ? ` — ${started.note}` : ''}` };
+      const handed = started.note === SENT_NOTE || isHeldNote(started.note);
+      return { ok: handed, message: `${target.name} was already running — ${started.note ?? 'the brief was not delivered'}` };
     }
     case 'notify': {
       // A Windows toast (roadmap M8). Windows files toasts under an App User Model ID; the installer

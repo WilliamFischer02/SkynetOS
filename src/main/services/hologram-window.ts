@@ -19,6 +19,8 @@ import { insideAfter, nextWorkbenchDisplay, pickWorkbenchDisplay, readWorkbenchR
 import { getSettings, setHologramDesk as writeHologramDesk, setHologramEnabled as writeHologramEnabled, setHologramSize as writeHologramSize, setHologramWorkbenchDisplay as writeWorkbenchDisplay, setHologramWorkbenchSound as writeWorkbenchSound } from './settings.js';
 import { desktopMonitors, desktopStatus, haltPlan } from './desktop.js';
 import { stopSpeaking } from './speech.js';
+import { lastGlobeRelations } from './globe-relations.js';
+import { workbenchWorldLoaded } from './workbench-world.js';
 import { setVoiceEnabled } from './voice.js';
 import { prewarmAllClaude } from './headless-claude.js';
 
@@ -265,6 +267,11 @@ function create(): BrowserWindow {
     // A scene that arrived while the page was loading was dropped by `sendToHologram`; the globe
     // would otherwise stay empty until the next change, which may be minutes away.
     if (lastScene && !created.isDestroyed()) created.webContents.send('hologram:scene', lastScene);
+    // The same for the islands' relations: sent only when they change, so a fresh page needs the last.
+    const rel = lastGlobeRelations();
+    if (rel && !created.isDestroyed()) created.webContents.send('hologram:relations', rel);
+    // ONE LAND (docs/14 § Islands and inks): the map is this page's land outside too; a page that has loaded is sent it now.
+    workbenchWorldLoaded();
   });
   // The page going (a reload, another document, its process dying) takes what it said of its globe
   // with it: the page that comes up starts outside, and the hands go back (paused) until it says so.
@@ -563,7 +570,7 @@ export function hologramWindow(): BrowserWindow | undefined {
 }
 
 /** Push one event to the hologram window, if it is up. Levels, scene and controls come through here. */
-export function sendToHologram<T>(event: 'speech:levels' | 'voice:levels' | 'hologram:scene' | 'hologram:control', payload: T): boolean {
+export function sendToHologram<T>(event: 'speech:levels' | 'voice:levels' | 'hologram:scene' | 'hologram:relations' | 'hologram:control', payload: T): boolean {
   const target = hologramWindow();
   if (!target || target.webContents.isLoading()) return false;
   target.webContents.send(event, payload);

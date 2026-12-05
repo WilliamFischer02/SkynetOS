@@ -492,6 +492,12 @@ body.hologram-mode #root { height: 100vh; }
   line-height: var(--line-label);
   color: var(--gt-bright);
 }
+/* Paused for a reason he did not give (2026-12-05): why and when, one row, cut rather than wrapped; then what to do. */
+.holo-gest-why,
+.holo-gest-do { display: block; overflow: hidden; white-space: nowrap; text-overflow: clip; }
+.holo-gest-why { letter-spacing: var(--track-label); color: var(--gt-hot); }
+.holo-gest-panel .holo-gest-why { white-space: normal; overflow-wrap: anywhere; }
+.holo-root .holo-gest-why-say { display: block; color: var(--c-bright); overflow-wrap: anywhere; }
 
 /* ══════════════════════════════════ the stage ══════════════════════════════════ */
 
@@ -1158,17 +1164,57 @@ body.hologram-mode #root { height: 100vh; }
 .holo-root.workbench .holo-input-row { position: relative; z-index: 1; }
 .holo-root.workbench .holo-gest,
 .holo-root.workbench .holo-turn { z-index: 1; }
+/*
+ * Inside the Workbench the gesture indicator is ONE row (2026-12-05: as a 60-pixel panel across the
+ * whole display it sat over the view): lamp, word, why and what to do, the trace, L R CTRL, in that
+ * order. Still always on screen while the switch is on, still the same colours and lamp, never timed.
+ * The whole sentence is its tooltip and the screen reader's, as before.
+ */
+.holo-root.workbench .holo-gest {
+  flex-direction: row;
+  align-items: center;
+  gap: var(--s-5);
+  height: calc(32 * var(--p));
+  padding-top: var(--s-3);
+  padding-bottom: var(--s-3);
+}
+.holo-root.workbench .holo-gest-top { display: contents; }
+.holo-root.workbench .holo-gest-fill { display: none; }
+.holo-root.workbench .holo-gest-lamp { order: 1; }
+.holo-root.workbench .holo-gest-label { order: 2; }
+.holo-root.workbench .holo-gest-detail {
+  order: 3;
+  flex: 1 1 0;
+  min-width: 0;
+  display: block;
+  height: var(--line-label);
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.holo-root.workbench .holo-gest-why,
+.holo-root.workbench .holo-gest-do { display: inline; }
+.holo-root.workbench .holo-gest-why { margin-right: var(--s-5); }
+.holo-root.workbench .holo-gest-trace { order: 4; }
+.holo-root.workbench .holo-gest-held { order: 5; }
 
 /*
  * The Workbench's readout (../hologram/WorkbenchHud.tsx): the stage's bottom-left corner, on the
  * field so the dither behind does not eat it, with the strip's accent down its left edge. Words
  * only: where the camera is, what the ray is on, what is selected and what is known about it.
  */
+/*
+ * Its own area (2026-12-05, William: "the ui is sort of blocking the screen ... make the elements sit
+ * in their own areas and not block eachother"): never wider than the stage less the strip the HUD
+ * keeps on the right (`--hud-reserve`, set by matrix-front.ts from `hudReserve`, 0 with no HUD), and
+ * never more than about half the view, so the globe's middle and the matrix stay clear. A line wraps
+ * to two rows at most instead of running across the view.
+ */
 .holo-bench {
   position: absolute;
   left: 0;
   bottom: 0;
-  max-width: 100%;
+  max-width: min(calc(100% - var(--hud-reserve, 0px)), max(46%, 36ch));
   box-sizing: border-box;
   display: flex;
   flex-direction: column;
@@ -1181,7 +1227,13 @@ body.hologram-mode #root { height: 100vh; }
   letter-spacing: var(--track-label);
   pointer-events: none;
 }
-.holo-bench-line { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.holo-bench-line {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
 .holo-bench-state { color: var(--c-bright); }
 .holo-bench-selected { color: var(--c-hot); }
 .holo-bench-keys { color: var(--c-mid); }

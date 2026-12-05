@@ -30,6 +30,7 @@ import { createAgentQueue, type DeliverResult, type Delivery, type QueueVerdict,
 import { withWorkbenchHooks } from './claude-hooks.js';
 import { createConsoleHooks } from './console-hooks.js';
 import { processAlive, purgeHookSettings, removeHookSettings, writeHookSettings } from './launch-settings.js';
+import { noteVaultRead } from './vault-graph.js';
 import { which } from './which.js';
 
 /**
@@ -299,6 +300,12 @@ function onHook(sessionId: string, payload: HookPayload & Record<string, unknown
     }
     // What is held for it is looked at now that a turn has ended; whether it is typed is the rule's to say, then.
     queue.poke(sessionId);
+  }
+  // A note an agent has read grows its dot in the vault's cloud (services/vault-graph.ts: cheap, never
+  // throws, and ignores a path in no vault). A forged hook can make a dot bigger, and nothing else.
+  if (payload.hook_event_name === 'PostToolUse' && payload.tool_name === 'Read') {
+    const path = (payload.tool_input as { file_path?: unknown } | null | undefined)?.file_path;
+    if (typeof path === 'string' && path.length <= 1024) noteVaultRead(path);
   }
 }
 

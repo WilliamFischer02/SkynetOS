@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import type { CheckLine } from '../packages/shared/hand-frame.js';
 import type { IndicatorReason, IndicatorState, OsIndicator } from '../packages/shared/gesture-os.js';
-import { GESTURE_OS_OFF, type GestureOsFault, type GestureOsPhase, type GestureOsReply, type GestureOsStatus } from '../packages/shared/gesture-os-status.js';
+import { GESTURE_OS_OFF, GESTURE_OS_TEARDOWN_FAULTS, type GestureOsFault, type GestureOsPhase, type GestureOsReply, type GestureOsStatus } from '../packages/shared/gesture-os-status.js';
 import {
   APERTURE_FULL,
   CHECK_ORDER,
@@ -615,6 +615,37 @@ describe('the live figures: as measured, or said to be missing', () => {
     expect(value(GESTURE_OS_OFF, 'stop-key')).toBe('REGISTERED WHEN SWITCHED ON');
     expect(tone(GESTURE_OS_OFF, 'stop-key')).toBe('quiet');
     expect(gestureFaults(status({ enabled: false, phase: 'paused', stopKey: null }))).toEqual([]);
+  });
+
+  it('a fault main met by taking everything down: the stop key and injector it let go are not two more faults (2026-12-05)', () => {
+    // Two faults are met with everything else still up; every other one, main meets by tearing down.
+    const torn = GESTURE_OS_TEARDOWN_FAULTS as readonly string[];
+    expect(torn.every((f) => (FAULTS as string[]).includes(f))).toBe(true);
+    expect(FAULTS.filter((f) => !torn.includes(f)).sort()).toEqual(['camera-missing', 'daemon-lost']);
+    // What main published on William's machine when the daemon never said ready: the key unregistered
+    // and the injector closed by the teardown. Read as refused and silent, they were two false faults.
+    for (const fault of FAULTS.filter((f) => torn.includes(f) && f !== 'no-stop-key')) {
+      const s = on('fault', null, { fault, daemon: null, injector: null, stopKey: null });
+      expect(gestureFaults(s), fault).toEqual([fault]);
+      expect(gestureProblems(s).map((x) => x.id), fault).toEqual([fault]);
+      expect(value(s, 'stop-key'), fault).toBe('LET GO WITH THE FAULT');
+      expect(tone(s, 'stop-key'), fault).toBe('quiet');
+      expect(value(s, 'input'), fault).toBe('NOT RUNNING');
+      expect(tone(s, 'input'), fault).toBe('quiet');
+      expect(gestureView(s).detail, fault).toBe(FAULT_WORDS[fault].brief);
+    }
+    // The stop key's own fault still reads as refused.
+    const refused = on('fault', null, { fault: 'no-stop-key', daemon: null, injector: null, stopKey: null });
+    expect(gestureFaults(refused)).toEqual(['no-stop-key']);
+    expect(value(refused, 'stop-key')).toBe('NONE: WINDOWS REFUSED IT · NOTHING ARMS');
+    expect(tone(refused, 'stop-key')).toBe('fault');
+    // In a fault met with everything up, a missing key IS refused and a missing report IS a silence.
+    for (const fault of FAULTS.filter((f) => !torn.includes(f))) {
+      const s = on('fault', null, { fault, injector: null, stopKey: null });
+      expect(gestureFaults(s), fault).toEqual([fault, 'no-stop-key']);
+      expect(value(s, 'stop-key'), fault).toBe('NONE: WINDOWS REFUSED IT · NOTHING ARMS');
+      expect(value(s, 'input'), fault).toBe('THE INJECTOR IS NOT ANSWERING');
+    }
   });
 });
 

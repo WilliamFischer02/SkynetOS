@@ -1,5 +1,5 @@
 import { execFile } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { appendFileSync, mkdirSync, readFileSync, renameSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { app, globalShortcut, screen } from 'electron';
 import type { CheckLine, DaemonHello, FrameWatch, HandFrame } from '@shared/hand-frame.js';
@@ -11,11 +11,15 @@ import {
   type GestureOsFault,
   type GestureOsPhase,
   type GestureOsReply,
-  type GestureOsStatus
+  type GestureOsStatus,
+  type GestureOsTeardownFault,
+  type GesturePauseCode,
+  type GesturePausedBy
 } from '@shared/gesture-os-status.js';
 import { armingBlocker, calibrationLine, firstFailure, inputPathLine, mergeCheck, type StoredDeskCalibration } from '@shared/gesture-os-check.js';
 import { createLatencyWindow } from '@shared/gesture-os-measure.js';
 import { createShowHand, type ShowHand } from '@shared/gesture-os-show-hand.js';
+import { OUT_BY_HAND, OUT_BY_SENTENCE, PAUSE_BY_SENTENCE } from '@shared/gesture-os-words.js';
 import { gestureOsConfig, resolveGestureHome, stopKeyProblem, type GestureOsConfig } from '@shared/gesture-os-settings.js';
 import type { DisplayRect, HeldState, InjectReport, OsCommand, ReleaseReason } from '@shared/os-command.js';
 import { WIRE_VERSION } from '../../inject/wire.js';
@@ -110,10 +114,56 @@ export const SAY_NO_INDICATOR =
 // WORKBENCH (docs/14 § Presence): said while the Workbench has the hands, and the answer to every ask to arm meanwhile.
 export const SAY_IN_WORKBENCH =
   'Your hands are in the Workbench. The desktop is paused while you are inside the globe, and it stays paused when you come out.';
+/*
+ * ARM OPENS THE WORKBENCH, AND COMING OUT GOES ON ON THE DESKTOP (2026-12-05). William: "I think ARM
+ * should open the workbench, and if the user leaves the workbench gesture control continues for the out
+ * of workbench experience as the cursor control / desktop control etc".
+ */
+export const SAY_ARM_WORKBENCH =
+  'Into the Workbench: your hands drive the globe, and the desktop stays paused while you are inside. Come out with OUT, Esc or F11 and they drive the desktop. If the globe does not open, press ARM again after a few seconds to arm the desktop.';
+export const SAY_ARM_INSIDE = 'Your hands are in the Workbench. Come out with OUT, Esc or F11 and they drive the desktop.';
+export const SAY_OUT_OF_WORKBENCH =
+  'You came out of the Workbench, and the desktop is paused: gestures go on there only when you come out with OUT, Esc or F11 yourself. Press ARM to start again.';
+export const sayOutRefused = (why: string): string => `You came out of the Workbench, and the desktop did not arm: ${why}`;
+/** After a person's press takes the globe out, this long for the JARVIS window to say so (`workbenchOut`). */
+export const WORKBENCH_OUT_MS = 5000;
+/** ARM asked for the Workbench and the globe has not gone in this long after: the next ARM arms the desktop, as before. */
+export const WORKBENCH_OPEN_MS = 4000;
+/**
+ * How long ARM's ask makes the globe's going in "by ARM" (a JARVIS window opened cold, loaded and laid out
+ * is slower than WORKBENCH_OPEN_MS). Going in later than this, by F11 or "go inside", carries nothing.
+ */
+export const WORKBENCH_ASK_LIVES_MS = 15000;
 export const sayStopKeyTaken = (accelerator: string): string =>
   `The emergency stop key ${accelerator} could not be registered: another program holds it, or it is not a chord Windows will take. Gestures are not armed without a stop key. Set gesture.os.stopKey in settings.json to another chord with Ctrl in it.`;
 export const sayTestSource = (source: string): string =>
   `The daemon is running on its ${source} source. That is for tests, and it never drives the real mouse.`;
+
+/*
+ * WHY IT PAUSED (2026-12-05). William's first real session: "it turned itself off two times, or at least
+ * I wasn't aware of how I turned the program off". Every way out of ARMED that is not his own press on
+ * PAUSE now says which it was, at the time, in `status.pausedBy`, and keeps saying it until he arms again
+ * (gesture-os-status.ts `GesturePauseCode`). These are the sentences for the ways that had none.
+ */
+export const SAY_DAEMON_STOPPED = 'The gesture daemon stopped. Gestures are paused.';
+export const SAY_CAMERA_GONE = 'The depth camera left the USB bus, so gestures were paused. They stay paused when it comes back: press ARM.';
+export const SAY_CHECK_PAUSED = 'A systems check ran, and a check pauses gestures first. Press ARM to go on.';
+export const SAY_VOICE_PAUSED =
+  'A sentence paused gestures ("pause gestures", "hands off", "stop"), or a stop for JARVIS did (Esc, STOP, or a voice turn that timed out). Press ARM to go on.';
+export const SAY_TURN_STOP_PAUSED =
+  'A stop for JARVIS paused gestures too: Esc, STOP, "Jarvis, stop", or a voice turn that timed out after a minute. Press ARM to go on.';
+export const SAY_GESTURE_PRESS =
+  'PAUSE was pressed a moment after a click your hand made, with the real mouse untouched: your hand most likely pressed it. Press ARM to go on.';
+export const SAY_CLOCK_PAUSED = 'The clock ran backwards, so the gesture machine let go of everything and paused. Press ARM to go on.';
+export const SAY_EMERGENCY_STOPPED = 'The emergency stop key was pressed, which lets go of everything and latches.';
+/** Added to a pause that came a moment after a click a hand made: that click most likely did it. */
+export const SAY_AFTER_HAND_CLICK = 'It came a moment after a click your hand made, with the real mouse untouched, so that click most likely did it.';
+/**
+ * A pause this soon after a left-button up that a HAND made, with no real-mouse event since, is put down
+ * to that click: a minimise, a close, a taskbar button, PAUSE itself. A click reaches its window on the
+ * button-up, and the window's answer reaches main within a few milliseconds; a second is generous.
+ */
+export const HAND_CLICK_MS = 1000;
 
 /**
  * HANDS LEFT OUT, where the windows can see them. Two counts, of different hands: the ones the
@@ -203,6 +253,13 @@ export interface GestureOsDeps {
    */
   onFrame?(frame: HandFrame, atMs: number): void;
   /**
+   * ARM OPENS THE WORKBENCH (2026-12-05, William). Ask the JARVIS window, already on screen, to take
+   * its globe inside. True: asked (the route changes to `workbench` when the window has gone in, by the
+   * Workbench's own road, services/workbench-hands.ts). False: it could not be asked. Absent, or null:
+   * nobody wired it, and ARM arms the desktop as it always did.
+   */
+  openWorkbench?(): boolean | null;
+  /**
    * Tests and the measurement script only: let a synthetic or replayed source arm. The app never
    * sets it, so a scripted hand can never reach the real mouse.
    */
@@ -229,7 +286,23 @@ export interface GestureOsService {
    * `code` is not in `GestureOsReply` (packages/shared/gesture-os-status.ts) yet; it rides on the reply.
    */
   resume(by?: 'hand' | 'sentence'): GestureOsReply;
-  pause(): GestureOsReply;
+  /**
+   * LEAVING THE WORKBENCH CONTINUES ON THE DESKTOP (2026-12-05). The JARVIS window has put its globe
+   * back, and says who took it out. `hand`: a person's own press (OUT clicked, Esc, F11, each one the
+   * browser vouches for): the desktop is armed now by the same road as a press on ARM (`armNow`, every
+   * check made again), or it stays paused and says why. `sentence`: words took it out, and words arm
+   * nothing: the show-hand wait opens, and the hand that is shown arms the desktop. Either only when the
+   * hands had gone in armed, or by ARM, and the globe came out a moment ago (WORKBENCH_OUT_MS), with
+   * nothing in between that pauses: a hidden window, a display change, a stop, a fault, PAUSE.
+   */
+  workbenchOut(by: 'hand' | 'sentence'): GestureOsReply;
+  /**
+   * Pause. `press` (the default): PAUSE was pressed, his own ask, so `pausedBy` is cleared; unless the
+   * press came a moment after a click a HAND made with the real mouse untouched, which is
+   * `gesture-press`. `voice`: a sentence or a stop for JARVIS. `turn-stop`: the turn engine's stop (Esc,
+   * STOP, its watchdog). Either of those two, from ARMED, is recorded in `pausedBy`.
+   */
+  pause(by?: 'press' | 'voice' | 'turn-stop'): GestureOsReply;
   rearm(): GestureOsReply;
   check(): Promise<GestureOsReply>;
   /** At launch: bring it up when the file says on. It ends paused whatever the file says (S2). */
@@ -250,7 +323,8 @@ export interface GestureOsService {
    * WORKBENCH (docs/14 § Presence): who has the hands. `workbench`: whatever the desktop machine
    * holds is let go of FIRST, it is paused, and it is kept paused (nothing arms it) for as long as
    * the route stands, so a tap inside the globe is never also a click. `desktop`: the route is given
-   * back and the machine is left PAUSED; leaving the globe never arms it.
+   * back and the machine is left PAUSED. The route alone never arms it: a person's press that took the
+   * globe out does, through `workbenchOut` (2026-12-05).
    */
   setRoute(route: 'desktop' | 'workbench'): void;
   route(): 'desktop' | 'workbench';
@@ -362,7 +436,8 @@ export function createGestureOs(deps: GestureOsDeps): GestureOsService {
   let questionFault = false;
   let agentFault = false;
   /** A sentence asked to arm: until when a hand may be shown, and what is watching for it. */
-  let showHand: { until: number; watch: ShowHand } | null = null;
+  /** `to`: what the hand that is shown arms. The desktop when a sentence took the globe out; else ARM's own road (`armByHand`). */
+  let showHand: { until: number; watch: ShowHand; to?: 'desktop' } | null = null;
   let armAfterStep = false;
   /** When each wait for a hand was opened, and until when voice arming is refused for having asked too often. */
   let askedAt: number[] = [];
@@ -371,6 +446,21 @@ export function createGestureOs(deps: GestureOsDeps): GestureOsService {
   /** WORKBENCH: who has the hands. While it is `workbench` the machine's `paused` fact is true and nothing arms. */
   let route: 'desktop' | 'workbench' = 'desktop';
   let tapFault = false;
+  /** Why it last left ARMED when that was not his press on PAUSE. Cleared only by arming, or by the switch. */
+  let pausedBy: GesturePausedBy | null = null;
+  /** The last of those written to the log: each is logged once, at the push that first carries it. */
+  let loggedPause: GesturePausedBy | null = null;
+  /** When the machine last let a left button come UP (a click, a drop, a tap judged late), on `clock()`. */
+  let lastHandUpAt: number | null = null;
+  /**
+   * WORKBENCH, 2026-12-05. `carry`: the hands went into the globe armed, or by ARM, so a person's press
+   * that takes the globe out goes on on the desktop. `outFrom`: when the globe came out with that set;
+   * `workbenchOut` may arm until WORKBENCH_OUT_MS after it. `workbenchAskedAt`: when ARM last asked for
+   * the globe and it has not gone in since. Every pause that is not the Workbench's own drops all three.
+   */
+  let carry = false;
+  let outFrom: number | null = null;
+  let workbenchAskedAt: number | null = null;
 
   // ── what the daemon has been told ─────────────────────────────────────────────────────────────
   /** The daemon is connected and has said hello; and that hello (a later one replaces it). */
@@ -601,19 +691,67 @@ export function createGestureOs(deps: GestureOsDeps): GestureOsService {
       stopKey: stopKey?.registered ? stopKey.accelerator : null,
       fault: svc === 'fault' ? faultCode : softFault()?.code ?? null,
       pinch: { on: machineConfig().pinchOn, off: machineConfig().pinchOff },
-      say: sayNow()
+      say: sayNow(),
+      pausedBy: pausedBy ? { ...pausedBy } : null
     };
   };
 
   const keyNow = (): string => {
     const indicator = svc === 'off' ? null : lastOut?.indicator ?? null;
-    return `${phaseNow()}|${indicator?.state ?? ''}|${indicator?.reason ?? ''}|${showHand ? 'show-hand' : ''}`;
+    return `${phaseNow()}|${indicator?.state ?? ''}|${indicator?.reason ?? ''}|${showHand ? 'show-hand' : ''}|${pausedBy ? `${pausedBy.code}@${pausedBy.at}` : ''}`;
+  };
+
+  // ── why it paused ─────────────────────────────────────────────────────────────────────────────
+
+  /**
+   * Did a HAND's click land a moment ago? The machine let a left button come up within HAND_CLICK_MS,
+   * and the injector's hook has seen no real-mouse event since (`physicalAt` is on this clock).
+   */
+  const afterHandClick = (): boolean => {
+    if (lastHandUpAt === null || clock() - lastHandUpAt > HAND_CLICK_MS) return false;
+    const physical = lastReport?.physicalAt ?? null;
+    return !(typeof physical === 'number' && physical >= lastHandUpAt);
+  };
+
+  /** Write down why, whatever the phase: for a caller that has already established it was armed. */
+  const notePause = (code: GesturePauseCode, say: string): void => {
+    const hand = code === 'gesture-press' || afterHandClick();
+    const said = hand && code !== 'gesture-press' ? `${say} ${SAY_AFTER_HAND_CLICK}` : say;
+    // Logged at the push that carries it (`publishNow`), so the release is the first thing done (S1).
+    pausedBy = { code, say: said, at: deps.now(), afterHandClick: hand };
+  };
+
+  /**
+   * Gestures are about to leave ARMED, and not by his press on PAUSE: say why, and keep saying it until
+   * he arms again. Called BEFORE anything changes, because it asks whether it is armed NOW. Not armed,
+   * nothing is written: the reason it last left ARMED still stands, and that is the one he needs.
+   */
+  const pauseFor = (code: GesturePauseCode, say: string): void => {
+    // Armed or not (inside the globe it is paused): anything that pauses but the Workbench itself means
+    // coming out of the globe goes on nowhere. Hands that were to go on are as good as armed: say why not.
+    const carried = carrying();
+    if (code !== 'workbench') dropCarry();
+    if (phaseNow() === 'armed' || (carried && code !== 'workbench')) notePause(code, say);
+  };
+
+  /** Would a person's press that takes the globe out arm the desktop? */
+  const carrying = (): boolean => carry || outFrom !== null;
+
+  /** WORKBENCH, 2026-12-05: nothing is carried out of the globe onto the desktop any more. */
+  const dropCarry = (): void => {
+    carry = false;
+    outFrom = null;
+    workbenchAskedAt = null;
   };
 
   const publishNow = (): void => {
     lastPublishAt = clock();
     lastKey = keyNow();
     dirty = false;
+    if (pausedBy && pausedBy !== loggedPause) {
+      loggedPause = pausedBy;
+      deps.log(`paused (${pausedBy.code})${pausedBy.afterHandClick ? ', a moment after a click a hand made' : ''}: ${pausedBy.say}`);
+    }
     try { deps.publish(status()); } catch (err) { deps.log(`a status listener threw: ${(err as Error).message}`); }
   };
 
@@ -652,6 +790,8 @@ export function createGestureOs(deps: GestureOsDeps): GestureOsService {
     const messages = daemon ? daemon.state().counters.messages : daemonMessages;
     const alive = frame === null && messages !== daemonMessages;
     daemonMessages = messages;
+    // Read before the step: the machine's own latch (the clock) is the one way out of ARMED this file does not take itself.
+    const armedBefore = phaseNow() === 'armed';
     let out: OsStepOutput;
     try {
       out = machine.step({ atMs: at, frame, report: freshReport(at), facts: facts(), ...(alive ? { alive: true } : {}), ...(resume ? { resume: true } : {}), ...(rearm ? { rearm: true } : {}) });
@@ -662,10 +802,16 @@ export function createGestureOs(deps: GestureOsDeps): GestureOsService {
       machine = (deps.createMachine ?? createOsControl)(machineConfig());
       userPaused = true;
       note = `The gesture machine hit an error and was restarted, paused: ${(err as Error).message}`;
+      // `lastOut` is still the step before: armed then, this is why it is not now.
+      pauseFor('machine-error', note);
       lastOut = null;
       publishNow();
       return [];
     }
+    // A left button the machine let come up: a click a hand made (or a drop). What it lands on is the
+    // hand's doing, and a pause that follows at once is put down to it (`afterHandClick`).
+    if (out.commands.some((c) => c.op === 'button' && c.button === 'left' && !c.down) || (lastOut?.held.left === true && !out.held.left)) lastHandUpAt = at;
+    if (armedBefore && out.indicator.state === 'paused' && out.indicator.reason === 'clock') notePause('clock', SAY_CLOCK_PAUSED);
     if (out.commands.length) {
       // ONE ordered batch. A 0 is "not sent" (the helper is not ready): the machine is then shown
       // no report until a new one arrives, so it lets go of whatever it believed it had pressed.
@@ -707,10 +853,12 @@ export function createGestureOs(deps: GestureOsDeps): GestureOsService {
       publishNow();
     }
     if (armAfterStep) {
-      // The hand was shown. Armed by the same road as a press on ARM, with every check made again now.
+      // The hand was shown. Armed by the same road as a press on ARM, with every check made again now:
+      // into the Workbench (2026-12-05), or the desktop when a sentence took the globe out.
       armAfterStep = false;
+      const to = showHand?.to;
       showHand = null;
-      const armed = armNow();
+      const armed = to === 'desktop' ? armNow() : armByHand();
       if (!armed.ok) note = armed.say;
       publishNow();
     }
@@ -836,7 +984,9 @@ export function createGestureOs(deps: GestureOsDeps): GestureOsService {
         // Found while hands were driving: they stop driving. A pointer is not moved about with a
         // button down that nobody pressed. (Paused already, the machine itself says `release` again
         // every 250 ms for as long as the report disagrees with it.)
-        if (phaseNow() === 'armed') {
+        const armedNow = phaseNow() === 'armed';
+        pauseFor('held-unasked', sayOwed(stray));
+        if (armedNow) {
           userPaused = true;
           pendingResume = false;
           letGo('paused');
@@ -928,6 +1078,8 @@ export function createGestureOs(deps: GestureOsDeps): GestureOsService {
   const onDaemonEvent = (event: DaemonEvent): void => {
     switch (event.kind) {
       case 'down':
+        // Asked before `daemonUp` changes: a daemon that is down is a fault, not ARMED.
+        pauseFor('daemon-lost', event.restarting ? SAY_DAEMON_RESTARTING : SAY_DAEMON_STOPPED);
         daemonUp = false;
         // The daemon PROCESS is gone (it exited, its socket closed, it is being started again). Let go
         // NOW, and PAUSE: this is not a gap in frames. A gap is the machine's to read (silence lets go
@@ -946,6 +1098,8 @@ export function createGestureOs(deps: GestureOsDeps): GestureOsService {
         publishNow();
         break;
       case 'ready':
+        // Armed still, only when its going was never heard: then this is where it stops.
+        if (event.restarted) pauseFor('daemon-restarted', SAY_DAEMON_BACK);
         daemonUp = true;
         daemonHello = event.hello;
         if (event.restarted) {
@@ -969,6 +1123,8 @@ export function createGestureOs(deps: GestureOsDeps): GestureOsService {
         if (svc === 'up' || svc === 'checking') void enterFault(event.say, 'daemon-silent', 'not-starting');
         break;
       case 'hello':
+        // Asked before the hello is taken: a camera that is not on the bus is a fault, not ARMED.
+        if (event.hello.source === 'orbbec' && event.hello.device === null) pauseFor('camera-gone', SAY_CAMERA_GONE);
         daemonHello = event.hello;
         // The camera left the bus, or came back. Gone while armed: let go and pause; it is not
         // resumed by the camera returning, only by a person.
@@ -1020,7 +1176,11 @@ export function createGestureOs(deps: GestureOsDeps): GestureOsService {
       answer?.lines ?? null,
       inputPathNow(),
       calibrationLine(stored, state?.hello?.device ?? null),
-      state?.phase === 'ready' ? 'The daemon did not answer the systems check in time.' : SAY_DAEMON_DOWN
+      state?.phase !== 'ready'
+        ? SAY_DAEMON_DOWN
+        : state.checkRefused
+          ? `The daemon answered the systems check, and SkynetOS could not read the answer: ${state.checkRefused}.`
+          : 'The daemon did not answer the systems check in time.'
     );
   };
 
@@ -1032,6 +1192,7 @@ export function createGestureOs(deps: GestureOsDeps): GestureOsService {
    */
   const tearDown = async (reason: ReleaseReason, viaMachine: boolean): Promise<void> => {
     run += 1;
+    dropCarry();
     if (viaMachine) letGo(reason);
     else sendRelease(reason);
     if (ticker !== null) deps.clearTicker(ticker);
@@ -1070,7 +1231,9 @@ export function createGestureOs(deps: GestureOsDeps): GestureOsService {
     ]);
   };
 
-  const enterFault = async (why: string, reason: ReleaseReason, code: GestureOsFault): Promise<void> => {
+  // Only a fault the panel knows main meets by tearing down (GESTURE_OS_TEARDOWN_FAULTS): it reads the
+  // null stop key and injector this leaves as "let go", not as two more faults.
+  const enterFault = async (why: string, reason: ReleaseReason, code: GestureOsTeardownFault): Promise<void> => {
     await tearDown(reason, false);
     svc = 'fault';
     fault = why;
@@ -1106,6 +1269,10 @@ export function createGestureOs(deps: GestureOsDeps): GestureOsService {
     userPaused = false;
     pendingResume = false;
     pendingRearm = false;
+    // Nor by anything else: a start is paused because every start is (S2), and the indicator says so.
+    pausedBy = null;
+    lastHandUpAt = null;
+    dropCarry();
     latency.clear();
 
     // A new machine at every switch-on. It is born paused (S2); nothing below passes `resume`.
@@ -1192,6 +1359,8 @@ export function createGestureOs(deps: GestureOsDeps): GestureOsService {
   };
 
   function emergencyStop(): void {
+    // Shown as STOPPED while it latches; written down so that after RE-ARM, still paused, it says why.
+    pauseFor('emergency-stop', SAY_EMERGENCY_STOPPED);
     // Latched here as well as in the machine: it outlives the machine, and only `rearm` clears it.
     stopLatched = true;
     pendingResume = false;
@@ -1214,7 +1383,8 @@ export function createGestureOs(deps: GestureOsDeps): GestureOsService {
       if (svc === 'starting' || svc === 'checking') return refuse(SAY_STARTING);
       if (svc === 'fault') return refuse(fault ?? SAY_NOT_ARMED);
       // WORKBENCH: nothing arms the desktop while the Workbench has the hands: not ARM, not a sentence, not a shown hand.
-      if (route === 'workbench') return refuse(SAY_IN_WORKBENCH);
+      // (2026-12-05: when his own way out will go on on the desktop, the refusal says that instead of "stays paused".)
+      if (route === 'workbench') return refuse(carry ? SAY_ARM_INSIDE : SAY_IN_WORKBENCH);
       if (stopLatched) return refuse(SAY_STOPPED);
       // Belt and braces: the bring-up already refuses to start without one (fault `no-stop-key`).
       if (!stopKey || stopKey.problem) return refuse(stopKey?.problem ?? SAY_NOT_ARMED);
@@ -1262,8 +1432,69 @@ export function createGestureOs(deps: GestureOsDeps): GestureOsService {
     step(null);
     const indicator = lastOut?.indicator;
     if (!indicator || indicator.state === 'paused' || indicator.state === 'stopped') return refuse(SAY_NOT_ARMED);
+    // Armed again: why it last stopped is history now. (Refused, it stands: it is still the answer.)
+    pausedBy = null;
+    dropCarry();
+    deps.log('armed');
     publishNow();
     return reply(true, null);
+  };
+
+  /**
+   * ARM, A PERSON'S (2026-12-05, William: "ARM should open the workbench"). Every check `armNow` makes,
+   * then the JARVIS window is asked to take its globe inside. The desktop stays paused: the route becomes
+   * `workbench` when the window has gone in, and a person's press that takes it out arms the desktop
+   * (`workbenchOut`). The desktop is armed directly, as ARM always did, when nobody wired the window's
+   * side, when it could not be asked, or when the globe was asked for and did not open in WORKBENCH_OPEN_MS.
+   */
+  const armByHand = (): GestureOsReply => {
+    // An ask long gone (WORKBENCH_ASK_LIVES_MS) is forgotten, and this ARM asks afresh.
+    if (workbenchAskedAt !== null && clock() - workbenchAskedAt >= WORKBENCH_ASK_LIVES_MS) workbenchAskedAt = null;
+    const stale = workbenchAskedAt !== null && clock() - workbenchAskedAt >= WORKBENCH_OPEN_MS;
+    if (!deps.openWorkbench || stale) {
+      if (stale) deps.log('ARM: the Workbench was asked for and did not open; the desktop is armed instead');
+      workbenchAskedAt = null;
+      return armNow();
+    }
+    const refused = armRefusal();
+    if (refused) return refused;
+    let asked: boolean | null = null;
+    try { asked = deps.openWorkbench(); } catch (err) { deps.log(`the Workbench could not be asked for: ${(err as Error).message}`); asked = false; }
+    if (asked !== true) return armNow();
+    workbenchAskedAt ??= clock();
+    // His ARM: whatever paused the desktop before is history; the desktop is paused now for the Workbench, and says so.
+    pausedBy = null;
+    note = SAY_ARM_WORKBENCH;
+    deps.log('ARM: into the Workbench');
+    publishNow();
+    return { ...reply(true, SAY_ARM_WORKBENCH), code: 'workbench' };
+  };
+
+  /**
+   * Words asked to arm (or a click automation may have made): nothing arms yet. One hand must open, close
+   * and open again in front of the screen, within ten seconds (packages/shared/gesture-os-show-hand.ts).
+   * And asking is rationed: a loudspeaker on a loop must not hold the wait open until a hand happens by.
+   * `to`: `desktop` when a sentence took the globe out; else the hand shown goes ARM's road (`armByHand`).
+   */
+  const askShowHand = (to?: 'desktop'): GestureOsReply => {
+    const refused = armRefusal();
+    if (refused) return refused;
+    const asked = clock();
+    askedAt = askedAt.filter((at) => asked - at < SHOW_HAND_ASK_WINDOW_MS);
+    if (asked < askLockedUntil || askedAt.length >= SHOW_HAND_MAX_ASKS) {
+      if (asked >= askLockedUntil) askLockedUntil = asked + SHOW_HAND_ASK_WINDOW_MS;
+      showHand = null;
+      note = SAY_ASKED_TOO_OFTEN;
+      publishNow();
+      return { ...reply(false, SAY_ASKED_TOO_OFTEN), code: 'asked-too-often' } as GestureOsReply;
+    }
+    askedAt.push(asked);
+    wakeDaemon();
+    showHand = { until: clock() + SHOW_HAND_WAIT_MS, watch: createShowHand(), ...(to ? { to } : {}) };
+    note = null;
+    publishNow();
+    // Taken, not done: `code` is what the window side goes by; `say` is the motion that is asked for.
+    return { ...reply(true, SAY_SHOW_HAND), code: 'show-hand' } as GestureOsReply;
   };
 
   return {
@@ -1291,46 +1522,73 @@ export function createGestureOs(deps: GestureOsDeps): GestureOsService {
       fault = null;
       faultCode = null;
       checkLines = null;
+      // Switched off by him: there is nothing paused to explain.
+      pausedBy = null;
       note = written.ok ? null : written.error ?? 'The gesture setting could not be saved; it is off for now.';
       publishNow();
       return reply(written.ok, note);
     },
 
     resume(by = 'hand') {
-      // A press on ARM, and the desktop helper has not been clicking: armed now (every check is in `armNow`).
+      // A press on ARM, and the desktop helper has not been clicking: into the Workbench, or armed now
+      // (every check is in `armNow`, and `armByHand` makes them all before it asks for the globe).
       if (by === 'hand' && !automationRecent()) {
         showHand = null;
-        return armNow();
+        // Already inside: ARM says the hands go on on the desktop when he comes out himself.
+        if (route === 'workbench' && svc === 'up' && !stopLatched) {
+          carry = true;
+          note = SAY_ARM_INSIDE;
+          publishNow();
+          return reply(true, SAY_ARM_INSIDE);
+        }
+        return armByHand();
       }
-      const refused = armRefusal();
-      if (refused) return refused;
-      // Words, or a click that automation may have made: nothing arms yet. One hand must open, close
-      // and open again in front of the screen, within ten seconds (packages/shared/gesture-os-show-hand.ts).
-      // And asking is rationed: a loudspeaker on a loop must not hold the wait open until a hand happens by.
-      const asked = clock();
-      askedAt = askedAt.filter((at) => asked - at < SHOW_HAND_ASK_WINDOW_MS);
-      if (asked < askLockedUntil || askedAt.length >= SHOW_HAND_MAX_ASKS) {
-        if (asked >= askLockedUntil) askLockedUntil = asked + SHOW_HAND_ASK_WINDOW_MS;
-        showHand = null;
-        note = SAY_ASKED_TOO_OFTEN;
-        publishNow();
-        return { ...reply(false, SAY_ASKED_TOO_OFTEN), code: 'asked-too-often' } as GestureOsReply;
-      }
-      askedAt.push(asked);
-      wakeDaemon();
-      showHand = { until: clock() + SHOW_HAND_WAIT_MS, watch: createShowHand() };
-      note = null;
-      publishNow();
-      // Taken, not done: `code` is what the window side goes by; `say` is the motion that is asked for.
-      return { ...reply(true, SAY_SHOW_HAND), code: 'show-hand' } as GestureOsReply;
+      return askShowHand();
     },
 
-    pause() {
+    workbenchOut(by) {
+      const from = outFrom;
+      outFrom = null;
+      // Nothing went in armed or by ARM, or it came out too long ago, or something paused it since:
+      // nothing goes on, and there is nothing to say (he may simply have looked inside and come out).
+      if (from === null || route !== 'desktop' || svc !== 'up' || clock() - from > WORKBENCH_OUT_MS) return reply(true, null);
+      if (by === 'hand' && !automationRecent()) {
+        const armed = armNow();
+        if (armed.ok) return armed;
+        // Paused, and why: the check that refused, in its own words.
+        pausedBy = { code: 'workbench-out', say: sayOutRefused(armed.say ?? SAY_NOT_ARMED), at: deps.now(), afterHandClick: false };
+        publishNow();
+        return { ...armed, status: status() };
+      }
+      // Words took it out, and words arm nothing: the hand that is shown arms the desktop.
+      return askShowHand('desktop');
+    },
+
+    pause(by = 'press') {
+      // Why, while it is still armed. His own press on PAUSE needs no reason shown, unless a hand made
+      // that press: then it was not his ask, and it says so. Already paused, the reason it last left
+      // ARMED stands: pressing PAUSE again does not unsay it.
+      let pressed = false;
+      // Paused, by anybody, inside the globe or out: coming out of it goes on nowhere. Hands that were
+      // to go on onto the desktop are as good as armed here.
+      const carried = carrying();
+      dropCarry();
+      if (phaseNow() === 'armed' || carried) {
+        if (by === 'voice') notePause('voice', SAY_VOICE_PAUSED);
+        else if (by === 'turn-stop') notePause('turn-stop', SAY_TURN_STOP_PAUSED);
+        else if (afterHandClick()) notePause('gesture-press', SAY_GESTURE_PRESS);
+        else {
+          pausedBy = null;
+          pressed = true;
+        }
+      }
       showHand = null;
       userPaused = true;
       pendingResume = false;
       note = null;
       letGo('paused');
+      // After the release, which is the first thing done (S1).
+      if (pressed) deps.log('left ARMED: PAUSE was pressed');
       publishNow();
       return reply(true, null);
     },
@@ -1373,6 +1631,7 @@ export function createGestureOs(deps: GestureOsDeps): GestureOsService {
         return reply(phaseNow() === 'paused' || phaseNow() === 'stopped', sayNow());
       }
       // A check drives nothing, so nothing is driven while it runs: pause first, and stay paused.
+      pauseFor('check', SAY_CHECK_PAUSED);
       userPaused = true;
       pendingResume = false;
       note = null;
@@ -1409,8 +1668,16 @@ export function createGestureOs(deps: GestureOsDeps): GestureOsService {
 
     indicatorHidden() {
       // Closed or minimised while hands could move the mouse: let go first, pause, and say why.
-      // Not armed, nothing is driven and nothing needs saying: the window may be put away.
-      if (phaseNow() !== 'armed') return;
+      // Not armed, nothing is driven and nothing needs saying: the window may be put away. (Inside the
+      // globe it is paused; then this is the Workbench closing, and nothing goes on onto the desktop,
+      // which is said when hands were to.)
+      const armed = phaseNow() === 'armed';
+      const before = pausedBy;
+      pauseFor('indicator-hidden', SAY_INDICATOR_GONE);
+      if (!armed) {
+        if (pausedBy !== before) publishNow();
+        return;
+      }
       userPaused = true;
       pendingResume = false;
       letGo('paused');
@@ -1419,8 +1686,9 @@ export function createGestureOs(deps: GestureOsDeps): GestureOsService {
     },
 
     displayChanged() {
-      if (!injector && !machine) return;
       const wasArmed = phaseNow() === 'armed';
+      pauseFor('displays-changed', SAY_DISPLAYS);
+      if (!injector && !machine) return;
       // The pixel a button went down on may not exist any more: let go first, then pause.
       sendRelease('display-changed');
       userPaused = true;
@@ -1442,23 +1710,38 @@ export function createGestureOs(deps: GestureOsDeps): GestureOsService {
 
     active: () => injector !== null || daemon !== null,
 
-    // WORKBENCH (docs/14 § Presence). The only two lines of policy: let go and pause on the way in; stay paused on the way out.
+    // WORKBENCH (docs/14 § Presence). The only two lines of policy: let go and pause on the way in; stay paused on the
+    // way out. 2026-12-05: hands that went in armed, or by ARM, go on onto the desktop when a PERSON's press takes the
+    // globe out; that arrives as `workbenchOut`, after this, and arms through `armNow`. The route alone arms nothing.
     setRoute(next) {
       if (next === route) return;
       if (next === 'workbench') {
+        // Armed going in, or asked for by ARM: coming out by his own press goes on on the desktop.
+        // An ARM's ask counts for WORKBENCH_ASK_LIVES_MS: F11 long after an ask that never went in carries nothing.
+        if (phaseNow() === 'armed' || (workbenchAskedAt !== null && clock() - workbenchAskedAt < WORKBENCH_ASK_LIVES_MS)) carry = true;
+        workbenchAskedAt = null;
+        outFrom = null;
         // Paused FIRST, so the step inside `letGo` is one in which the machine lets go; then the route.
+        pauseFor('workbench', carry ? SAY_ARM_INSIDE : SAY_IN_WORKBENCH);
         showHand = null;
         userPaused = true;
         pendingResume = false;
         letGo('paused');
         route = 'workbench';
-        note = SAY_IN_WORKBENCH;
+        note = carry ? SAY_ARM_INSIDE : SAY_IN_WORKBENCH;
       } else {
-        // Back to the desktop: PAUSED, never armed. Only a person's ARM, asked afterwards, arms it.
+        // Back to the desktop: PAUSED, never armed by the route. A person's press that took the globe out
+        // (`workbenchOut`), or ARM, asked afterwards, arms it.
         route = 'desktop';
         userPaused = true;
         pendingResume = false;
-        if (note === SAY_IN_WORKBENCH) note = null;
+        if (note === SAY_IN_WORKBENCH || note === SAY_ARM_INSIDE || note === SAY_ARM_WORKBENCH) note = null;
+        if (carry) {
+          // Paused, and why, until the JARVIS window says whose press it was (WORKBENCH_OUT_MS).
+          outFrom = clock();
+          carry = false;
+          pausedBy = { code: 'workbench', say: SAY_OUT_OF_WORKBENCH, at: deps.now(), afterHandClick: false };
+        }
         step(null);
       }
       publishNow();
@@ -1486,6 +1769,12 @@ export interface GestureOsHandlers {
   agentSurfaces?(): { x: number; y: number; width: number; height: number }[];
   /** A plan, a replay or dictation is running, or ended within the last `withinMs`. */
   automationRecent?(withinMs: number): boolean;
+  /**
+   * 2026-12-05, ARM opens the Workbench: ask the JARVIS window (on screen already) to take its globe
+   * inside, the road "go inside" takes (`hologram:control`, op `workbench`, on). True when asked. Not
+   * handed in: ARM arms the desktop as it always did.
+   */
+  openWorkbench?(): boolean;
 }
 let handlers: GestureOsHandlers | null = null;
 export function setGestureOsHandlers(next: GestureOsHandlers): void { handlers = next; }
@@ -1636,15 +1925,45 @@ function electronDeps(): GestureOsDeps {
     // WORKBENCH: whoever index.ts handed in (services/workbench-hands.ts), or nobody.
     onFrame: (frame, atMs) => { if (frameTap) frameTap(frame, atMs); },
     showIndicator: () => handlers?.showIndicator?.() === true,
+    // Null until index.ts hands one in: ARM then arms the desktop, as before.
+    openWorkbench: () => (handlers?.openWorkbench ? handlers.openWorkbench() === true : null),
     now: Date.now,
     perfNow: () => performance.now(),
     setTimer: (fn, ms) => setTimeout(fn, ms),
     clearTimer: (handle) => clearTimeout(handle as NodeJS.Timeout),
     setTicker: (fn, ms) => setInterval(fn, ms),
     clearTicker: (handle) => clearInterval(handle as NodeJS.Timeout),
-    log: (line) => console.warn(`[gesture-os] ${line}`),
+    log: (line) => {
+      console.warn(`[gesture-os] ${line}`);
+      appendGestureLog(line);
+    },
     expectedWire: WIRE_VERSION
   };
+}
+
+/** The most the gesture log grows to before it is moved to `.1` (the one before is dropped): two files, half a megabyte. */
+export const GESTURE_LOG_MAX_BYTES = 256 * 1024;
+
+/**
+ * `userData/gesture/gesture-os.log`: one line per thing worth knowing afterwards, stamped with the local
+ * time. 2026-12-05: gestures left ARMED twice in his first real session and nothing anywhere said why,
+ * because main's console goes nowhere when SkynetOS is started from a shortcut (tools/boot.mjs). Every
+ * arm, every pause and why, every error the service meets, now leaves a line. Never throws: a log that
+ * cannot be written is not a reason to stop anything.
+ */
+function appendGestureLog(line: string): void {
+  try {
+    const dir = join(app.getPath('userData'), 'gesture');
+    const file = join(dir, 'gesture-os.log');
+    mkdirSync(dir, { recursive: true });
+    try {
+      if (statSync(file).size > GESTURE_LOG_MAX_BYTES) renameSync(file, `${file}.1`);
+    } catch { /* not there yet */ }
+    const at = new Date();
+    const pad = (n: number, w = 2): string => String(n).padStart(w, '0');
+    const stamp = `${at.getFullYear()}-${pad(at.getMonth() + 1)}-${pad(at.getDate())} ${pad(at.getHours())}:${pad(at.getMinutes())}:${pad(at.getSeconds())}.${pad(at.getMilliseconds(), 3)}`;
+    appendFileSync(file, `${stamp} ${line.replace(/[\r\n]+/g, ' ')}\n`, 'utf8');
+  } catch { /* the console line above stands */ }
 }
 
 let service: GestureOsService | null = null;
@@ -1665,8 +1984,14 @@ export function setGestureOsEnabled(on: boolean): Promise<GestureOsReply> { retu
  * `gestureOs:resume`. Only the literal `'hand'` (the ARM button, the palette entry) arms at once;
  * anything else, nothing at all included, is treated as a sentence and opens the show-hand wait.
  */
-export function resumeGestureOs(by?: unknown): GestureOsReply { return theService().resume(by === 'hand' ? 'hand' : 'sentence'); }
-export function pauseGestureOs(): GestureOsReply { return theService().pause(); }
+export function resumeGestureOs(by?: unknown): GestureOsReply {
+  // 2026-12-05: the JARVIS window says its globe was taken out, and by whom (OUT_BY_HAND, OUT_BY_SENTENCE).
+  if (by === OUT_BY_HAND) return theService().workbenchOut('hand');
+  if (by === OUT_BY_SENTENCE) return theService().workbenchOut('sentence');
+  return theService().resume(by === 'hand' ? 'hand' : 'sentence');
+}
+/** `by`: `PAUSE_BY_SENTENCE` when words paused it (the status says so); anything else is his own press, as before. */
+export function pauseGestureOs(by?: unknown): GestureOsReply { return theService().pause(by === PAUSE_BY_SENTENCE ? 'voice' : 'press'); }
 export function rearmGestureOs(): GestureOsReply { return theService().rearm(); }
 export function checkGestureOs(): Promise<GestureOsReply> { return theService().check(); }
 
@@ -1694,8 +2019,19 @@ export const gestureVoiceApi = {
   status: (): GestureOsStatus => theService().status(),
   // A sentence: never armed at once. "Show me your hand."
   resume: (): GestureOsReply => theService().resume('sentence'),
-  pause: (): GestureOsReply => theService().pause(),
+  // A sentence, or a stop for JARVIS handed this: shown afterwards as why it left ARMED (`pausedBy`).
+  pause: (): GestureOsReply => theService().pause('voice'),
   check: (): Promise<GestureOsReply> => theService().check()
+};
+
+/**
+ * The same, for the turn engine's stop (index.ts `halt`: Esc, STOP, "Jarvis, stop" mid-turn, and a
+ * voice turn's one-minute watchdog). Its pause is shown as `turn-stop`, not as a sentence: a watchdog
+ * that fires while he is gesturing is the one pause of these he cannot have asked for.
+ */
+export const gestureTurnStopApi = {
+  ...gestureVoiceApi,
+  pause: (): GestureOsReply => theService().pause('turn-stop')
 };
 
 /*

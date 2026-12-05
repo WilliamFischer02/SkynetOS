@@ -92,6 +92,30 @@ endpoint's one reply is a constant with no decision in it (docs/07 § The consol
 node, and the console shows it the next time it reads. A node whose folder does not resolve on this
 machine is listed BROKEN with the resolver's reason (prime directive 1).
 
+**Every launch opens in the console, and one agent has one session (2026-12-05).** William: "I
+don't have agent terminal windows launching independently that I have to hunt down and close then
+reopen in the console - and ensuring multiples of the windows don't accidentally open either". The
+secretary had opened twice, each time in a Windows Terminal window: its 21:30 nudge and its 06:45
+card were scheduled runs, and every scheduled run, summons and PROMPT → NODE build asked for a FRESH
+session in the node's own mode (`popout` on every agent of his) beside whatever was running. Now
+(`packages/shared/launch-route.ts`, asked by `startSession` for every caller): a launch that would
+have opened a window opens in the console whenever the console's terminal can run here; an elevated
+launch still gets its own window (the console is unelevated); and a run for an agent that is already
+running starts nothing new. The scheduler, a summons and PROMPT → NODE hand their task to the running
+console session, typed when it is next at rest (agent-rest.ts); an agent's `session:start` and mail
+do not hand a task over, and say it was not delivered. A click on the board shows the console with
+that tab in front; an agent starting another agent does not take the screen. `fresh` now only
+chooses which conversation a NEW session opens.
+
+**Reopened after a restart (2026-12-05).** A console session lives in a terminal SkynetOS holds, so
+it ends when SkynetOS closes; its conversation was saved as it went. At the close SkynetOS writes
+which agents were open (`open-at-close.json` in the data folder: board and node ids only), and at the
+next start, once the console is up, it reopens each one, resuming its own conversation, one at a time
+(`reopenAfterRestart`). Rows the database still had open count too, which covers a crash and a close
+by a SkynetOS older than this. A turn that was in flight at the close is lost; the agent waits in its
+tab for the next word. NOT BUILT: an agent that keeps running while SkynetOS is closed. That wants a
+session host of its own that outlives the app (§ What is NOT built yet).
+
 ---
 
 ## State
@@ -148,6 +172,26 @@ with the recorded hook order, `test/review3-typing-state.test.ts` for what leave
 A permission request carries no id of its own (Claude Code's hooks reference), so it is tied to
 the one announced call of its tool with its input; a question or a plan is its own call. While the
 screen is seen asking, no hook leaves NEEDS YOU.
+
+### Subagents and test runs (2026-12-05)
+
+William: "a little claude worker bot types on a computer for each deployed agent ... When the agent
+completes their work they should get a simple little checkmark animation and disappear. And along
+the agents tabs a little worker icon should appear next to an agents name for each subagent". Two
+more hooks are asked for, `SubagentStart` and `SubagentStop` (Claude Code 2.1.337 sends both with
+`agent_id` and `agent_type`), and the status carries three fields beside the phase, **never
+changing it**:
+
+| Field | From | What the console draws |
+|---|---|---|
+| `workers` | `SubagentStart` adds one (`agent_id`, checked against `[A-Za-z0-9_@.:-]{1,128}`; its label is the `description` of the oldest `Agent`/`Task` call announced in the last 2 minutes with the same `subagent_type`, kept from that call's `PreToolUse` as a `spawns` entry); `SubagentStop` marks it done. At most 24; a done one is dropped 10 s after it stopped; the process ending drops them all | A head beside the tab's name for each one still working (six, then `+N`); in the agent's window, a band of desks, one bot each, typing in three frames until its stop, then a tick drawn on its screen in two strokes while it hops, held, and gone 1.8 s after the stop (`src/renderer/ui/console/workers.tsx`) |
+| `tests` | `PreToolUse` of `Bash`/`PowerShell` whose command, quotes stripped and split at `&&` `\|\|` `;` `\|`, has a segment that starts with a test runner (vitest, jest, playwright, pytest, unittest, cargo test, go test, ctest, gradle test/check, dotnet test, node --test, make test, npm/pnpm/yarn/bun test or verify: `packages/shared/test-runs.ts`) is `running`; that call's own `PostToolUse` (matched by `tool_use_id`) reads the counts from the end of its output (`readTestSummary`); `PostToolUseFailure` without counts is `failed`; an interrupt, a background run or the process ending is `unknown` | The test bar on the right edge of the agent's window (§ Views of one agent) |
+
+The command itself is never kept: only the runner's name. These fields are display only, and a
+forged hook can draw a bot or a bar and nothing more: nothing is typed, approved or refused because
+of them. Tests: `test/agent-workers.test.ts`, `test/test-runs.test.ts`,
+`test/console-workers.test.ts` (the art: one 16 x 11 grid for every frame, palette letters only, at
+most six colours a frame, whole-pixel runs). Not yet seen with a live session's subagents.
 
 ## Typing into a session (2026-11-30; default deny since review 4, the same day)
 
@@ -375,8 +419,8 @@ falls back to the Hands.
 
 ### Views of one agent
 
-CHAT · TERMINAL · PR · CI · KIT, above the prompt box. A desk opens on TERMINAL, a small screen on
-CHAT.
+CHAT · TERMINAL · KIT, above the prompt box. A desk opens on TERMINAL, a small screen on CHAT.
+(PR · CI was a fourth until 2026-12-05; it is now the rail on the stage's right edge, below.)
 
 - **CHAT** is the clean conversation: what he sent, what the agent did (the last four tool steps
   of each run, as one line each: `Bash · npm test`), each permission request, and each turn's
@@ -385,15 +429,126 @@ CHAT.
   it has everything he needs to follow along and not every word: text the agent wrote between
   tool calls is only in TERMINAL. A prompt from another agent or a group is labelled with who it
   is from.
-- **PR · CI**: the agent's open pull requests (what each is waiting on: YOUR REVIEW, CHECKS
-  RUNNING, CHECKS FAILING, CHANGES REQUESTED, READY TO MERGE, DRAFT; a bar of checks passed) and
-  its last eight workflow runs, read with William's own `gh` in the agent's folder, cached a
-  minute, refreshed every 30 s while shown. Read-only: the console opens a PR on GitHub, it does
-  not approve or merge one. **QUEUE** in the top bar is the same for every agent at once, three
-  repositories at a time: what is waiting on him, and what is red.
+- **The rail** (2026-12-05, `src/renderer/ui/console/ci-rail.tsx`, pure logic in
+  `packages/shared/ci-rail.ts`, `test/ci-rail.test.ts`), beside whichever view is open. William:
+  "the Pr - Ci shouldn't be a tab ... a vertical progress bar along the right edge of a window for
+  the open agent ... the progress bar for CI tests should tuck and untuck itself". Two parts:
+  - **The test bar**, 10 px-units wide: green passed, red failed, yellow running (and a marching
+    yellow band for a local run that has no counts yet: nothing is invented). Its groups split the
+    height equally, top to bottom: the agent's own last local run (`tests`, § Subagents and test
+    runs), then its repo's going or just-finished workflow runs, newest first, at most 3. CI's unit
+    is a STEP (GitHub reports no single tests; a job with no steps counts as one), read from
+    `gh api repos/{repo}/actions/runs/{id}/jobs`. It comes out the moment anything runs and tucks
+    20 s after the last thing ended, sliding in five whole-pixel steps over 200 ms, no fade. A run
+    queued with no runner counts as running and says NO RUNNER HAS TAKEN IT YET: an offline WSL
+    runner shows.
+  - **The PR queue**, 232 units wide, foldable to a 16-unit strip: the repo's open PRs as READY TO
+    MERGE, UNREVIEWED, CHANGES REQUESTED or DRAFT, each longest-waiting first, then the PRs merged
+    in the last 14 days (at most 6), newest first. Each carries the date its state began, labelled
+    with what it is (APPROVED, CHANGES REQUESTED, READY FOR REVIEW, OPENED, MERGED), so a fallback
+    is still true. The state is GitHub's review decision where the repo has one, else each
+    reviewer's latest review (changes requested beats approved); his repos return none. Checks are
+    shown apart from the state: the card's left edge and a CHECKS FAILING/RUNNING line.
+  Read with William's own `gh` in the agent's folder: PRs (one `gh pr list` and one GraphQL query
+  for draft events and merged PRs) at most once a minute; runs every 10 s while one is going, else
+  cached as before; a finished run's jobs kept by run id. Owner and name are checked before they go
+  into an API path and are passed with `-f`. On a phone, the bar alone, with the open-PR count over
+  it. Switching agents shows that agent's last answer while a fresh one is read. Read-only: the
+  console opens a PR on GitHub, it does not approve or merge one. **QUEUE** in the top bar is the
+  same for every agent at once, three repositories at a time: what is waiting on him, and what is
+  red; choosing an agent there opens it, with the rail showing its repo. *Not yet seen on screen*:
+  the layout in the stage row, the slide, the band's edges at `--ui-scale` 2 and 3, the phone, and
+  the GraphQL and jobs calls from inside Electron main (the same arguments were run from the CLI
+  against AE-Phantom_Suite, TruthQuestRetro and SkynetOS).
+- **The vault's cloud, under CHAT** (2026-12-05, `src/renderer/ui/console/vault-matrix.tsx`; pure
+  in `packages/shared/vault-graph.ts` and `vault-raster.ts`, main in `src/main/services/vault-graph.ts`;
+  `test/vault-graph.test.ts`, `test/vault-raster.test.ts`). William: "a dot matrix ... to pop up in
+  the window with the chat for that agent, where the dot matrix represents all the files and their
+  interconnections / references to eachother, and their dots are scaled based on frequency of
+  accessing that file". For an agent whose folder is in an Obsidian vault (OBSIDIUS), and nothing
+  for any other: every note a dot, every resolved link a line (wikilinks, aliases, headings, embeds,
+  relative .md links; code ignored; ambiguous and unresolved links counted, not drawn), turning in a
+  deterministic 3D layout (linked notes in a force-directed core, unlinked ones on an outer shell,
+  so a new note moves little). A dot's SIZE is its opens plus reads: opens from Obsidian's
+  `workspace.json` (a lower bound, polled every 30 s), reads from the console's own sessions
+  (`noteVaultRead` on every `Read` hook, in agent-pty.ts). A whole-pixel canvas in the console's
+  palette. **Clarity** (2026-12-05; William: "make unconnected or exterior dots half opacity and
+  smaller, vary the scale of all dots to a higher degree ... lowers opacity at the parts of the dot
+  matrix closest to user ... and farthest from the user ... with the innermost dots remaining closes
+  to 100 opacity"; `packages/shared/vault-raster.ts`, `test/vault-clarity.test.ts`; the same raster
+  draws the JARVIS window's matrix and the Workbench's HUD):
+  - *Size:* a whole-pixel diameter, 1 for a note never used, then 2 up to the largest (7 at the
+    desk, 5 compact) on a log scale of the count, so counts of 1, 2, 3, 4, 6 and 12 are six sizes.
+    The old area scale made them three.
+  - *Depth:* a dot in the middle band of the cloud's depth (within 0.3 of its radius) is at full,
+    falling by a smoothstep to 40% at its very front and back. It is measured against the cloud's own
+    radius, so it changes as the cloud turns and is the same at every turn. Links follow it, at half
+    their pixels where their middle is under 75%.
+  - *Outside the core:* a note with no link (the halo) and the outermost fifth of the linked notes,
+    by distance from the centre, are drawn at half that visibility and smaller (70% across, never
+    down to one pixel if used). This applies only when at least ten notes link, because a cloud that
+    is all halo has no core to set them against. His vault: 189 linked notes, 121 set apart as
+    unconnected, 37 as exterior. This repo's markdown: 3 linked, none set apart.
+  - *How visibility becomes pixels:* the step of the dot's own ramp (ink, dim, line for a note; dim,
+    line in the cloud; copper, copper-dark for a file) whose brightness, read from the palette itself,
+    is nearest, either whole or at half its pixels by an ordered dither anchored to the dot (5 pixels
+    across and up). Never a blended colour.
+  - *Never dimmed:* the note in focus, the chosen note, the notes linked to the focus and an
+    unreadable note.
+
+  Arrows pick, Enter opens (today: shows the path; the console opens GitHub pages only),
+  drag turns. The scan is read-only and never writes in the vault: at most 5,000 notes, 256 KB
+  each, dot-folders and node_modules skipped, cached by mtime and size (his vault: 256 notes and 270
+  links, 1.5 s first and 19 ms after). **OneDrive:** a note that may be cloud-only is never read (a
+  stat, then one attribute check for the doubtful ones), so nothing is downloaded; it is drawn as a
+  cloud dot with its own links unknown. Counts persist in `userData/vault-access.json`. *Not yet
+  seen on screen.*
+  **LINK NOTES** (2026-12-05, built; pure `packages/shared/vault-links.ts`, main
+  `src/main/services/vault-links.ts`, `test/vault-links.test.ts`, `test/vault-links-service.test.ts`).
+  William: "automatically create references / interconnections in all my obsidian files", and, asked
+  how, "Add the managed blocks and links". A button in the cloud's header, on the desk only, opens a
+  preview under the cloud: a dry run (`console:vaultLinksPlan`) that writes nothing in the vault,
+  then the totals and each note to be written, with its new links in the words around them and its
+  block's topics. Two kinds of edit, both idempotent (a second run over the first's output proposes
+  nothing): in the text, the first plain mention of another note's title or alias becomes
+  `[[Title]]` or `[[Title|as written]]` (never in frontmatter, code, links, URLs, HTML, math,
+  headings, callout titles, tables, comments, tags or `::` lines; titles of at least two uncommon
+  words, or one of five letters or more in its own case; never a title two notes share; at most 5
+  per note, the most related first); and at the very end, a block of its most related notes, each
+  with why (mentioned here, mentions this note, shared tags, similar words), as a `[!related]+`
+  callout between two `%% skynet:related … %%` lines, replaced in place on a later run. How many
+  (William, 2026-12-05: "5-10 topics per note adjusted to importance / how recent the note and how
+  often its visited"): at most 5 + round(5 × importance), never a floor; importance is 0.4 × visits
+  (opens and agents' reads, `vault-access.json`) + 0.4 × recency (his last edit, or his last visit
+  when later; SkynetOS's own writes never count) + 0.2 × backlinks, each a rank within the vault. A
+  block keeps the cap of its last write while the new one is within one of it. A topic related by
+  shared tags alone needs a rare one (on at most max(3, 2% of the notes)) or two worth a score of 1
+  together. Each row of the preview says its cap and why ("UP TO 7 TOPICS: OPENED 14×, EDITED 3
+  DAYS AGO, 6 BACKLINKS"), and the totals count the notes at each cap. A block he
+  typed into is left alone; a link he took out, or a block he deleted, is not put back. Line endings,
+  BOM, trailing newline and frontmatter are kept byte for byte. APPLY (`console:vaultLinksApply`)
+  and UNDO LAST RUN (`console:vaultLinksUndo`) each ask in the themed confirmation window with the
+  counts; what they check and keep is docs/07's row "Link the notes of a vault". After either, the
+  cloud reads the vault again. Plugin files (Kanban, Excalidraw), templates and conflict copies are
+  never written and never a topic. His vault's dry run (2026-12-05, counts only): 256 notes, 191 to
+  write, 15 links in the text and 1,127 topics in 191 new blocks (646 of them on shared tags alone),
+  caps 5 for 25 notes, 6 for 93, 7 for 73 and none higher, as no visits are counted on this PC yet
+  (no `vault-access.json`), 175 of the 191 blocks full; 19 needing nothing, 45 conflict copies and 1
+  cloud-only note skipped, 2.0 s, nothing in the vault changed. (With a fixed 8 it was 1,411 topics,
+  892 on tags alone: the drop is the cap; the tag rule moves this vault by a dozen.) *Not yet seen on
+  screen, and not yet applied: he presses APPLY himself.*
 - **KIT**: the loadout's switches for this agent, and four buttons that type Claude Code's own
   screens into the session (`/mcp` for connectors, `/plugin`, `/status`, `/compact`) and switch to
   TERMINAL, where they are driven like any other terminal screen, from the desk or a phone.
+
+### JARVIS VOICE in the rail (2026-12-05)
+
+William: "I want jarvis voice added as a viewable agent in the console so I can see its own work, if
+it does have access to a unified chat / console". It has no Claude Code session and no terminal:
+each reply is a headless `claude -p` call (docs/11 § Conversation). What it has is its spoken
+conversation, so that is what the entry under the main agent shows: read-only, live, at the PC only
+(`console:jarvis`, docs/07; a paired device sees no entry). He speaks to it through the JARVIS
+window, as before.
 
 ### Model and effort
 
@@ -470,6 +625,7 @@ NOT SENT once that is known; it used to read SENT before the delivery had been t
 |---|---|
 | `kit.json` | The items: id, kind (`prompt`, `plugin`, `mcp`), path, whether it is on by default, and for which stacks |
 | `prompts/core.md` | 24 lines every agent gets: how to end a turn so the console's one-message view is useful, this machine, other agents |
+| `prompts/ci-wsl.md` | (2026-12-05) "Tests and CI on his runners", on by default for every agent: test locally first; CI in the private repos of `Goob-Entertainment-Co` runs on the self-hosted runners on his desktop (three Linux in WSL, three Windows) through the `fromJSON(vars.CI_RUNS_ON \|\| ...)` lines; never GitHub-hosted in a private repo unless he agrees (it is billed), never self-hosted in a public one. William: "so they write their tests for that and not for GitHub actions which costs money (unless absolutely necessary)" |
 | `prompts/<stack>.md` | Six stack packs (Fabric mods, C++/CMake, Electron, web, Adobe CEP, Python), each at most 36 lines, on by default only for repos on that stack |
 | `plugins/skynet-kit/` | Nine skills: verify-before-done, orient-in-repo, debug-systematically, ship-a-pr, watch-ci, review-a-diff, write-tests-that-fail-first, handoff-notes, work-with-other-agents. Only their one-line descriptions cost context until one is used |
 | `repos.json` | A survey of the repos under C:/dev on 2026-11-28: stack, build and test commands. It decides which stack packs a repo gets |
@@ -669,6 +825,8 @@ a real session; a misread layout will show in step 2 or in 6b, as refusals with 
 | **Voice for groups** | JARVIS's console sentences reach one agent; there is no "tell the mods group …" |
 | **A group member's failure to reply** | A member that ends its turn with nothing posts "(finished without a reply)"; one that never ends its turn posts nothing, and its own tab says why; one whose reply cannot be read from its transcript is said so in the thread, with nothing quoted (§ Group chats) |
 | **The loadout on a popout launch** | Only console (embedded) launches get the kit and the comms server |
+| **Agents that outlive SkynetOS** | Asked for 2026-12-05: agents keep running when the console and the program close, show as windows of their own meanwhile, and come back into the console when it starts. Needs a session host: a process of its own that holds the terminals (and the hook endpoint) and that the console and those windows both view. Until then they end with the app and are reopened, resumed, at the next start (§ The shape of it) |
+| **Absorbing a session started by hand** | A `claude` he starts in a terminal of his own is not seen by the console. Planned with the session host |
 
 ## Still open
 

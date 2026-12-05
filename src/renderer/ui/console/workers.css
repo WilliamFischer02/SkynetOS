@@ -1,0 +1,55 @@
+/*
+ * The worker bots (console/workers.tsx). Whole-pixel sizes only: a bot is 16 x 11 art pixels drawn at
+ * 3 screen pixels each, a tab's head 5 x 4 at 2, both times the chrome's own scale (--p). No fades and
+ * no easing: frames step, as the LEDs do (docs/02 § Anti-mush).
+ */
+
+.cx-worker-marks {
+  display: inline-flex;
+  align-items: center;
+  gap: calc(2 * var(--p));
+  margin-left: calc(6 * var(--p));
+  vertical-align: middle;
+}
+.cx-worker-head { width: calc(10 * var(--p)); height: calc(8 * var(--p)); display: block; }
+.cx-worker-more { color: var(--cx-copper); }
+
+.cx-bench {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: var(--pad);
+  padding: calc(4 * var(--p)) var(--pad);
+  border-bottom: var(--p) solid var(--cx-line);
+  background: var(--cx-panel);
+  text-transform: uppercase;
+  min-width: 0;
+}
+.cx-bench-label { flex: 0 0 auto; color: var(--cx-copper); }
+.cx-bench-desks {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  gap: calc(10 * var(--p));
+  overflow-x: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--cx-line) transparent;
+}
+.cx-desk {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: flex-end;
+  gap: calc(4 * var(--p));
+  max-width: calc(220 * var(--p));
+}
+.cx-desk-bot { width: calc(48 * var(--p)); height: calc(33 * var(--p)); display: block; flex: 0 0 auto; }
+.cx-desk-text { display: flex; flex-direction: column; min-width: 0; padding-bottom: calc(2 * var(--p)); }
+.cx-desk-name { color: var(--cx-text); text-transform: none; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cx-desk-sub { color: var(--cx-dim); white-space: nowrap; }
+.cx-desk.done .cx-desk-sub { color: var(--cx-ok); }
+
+/* On a phone the band is one line of small bots, no words. */
+@media (max-width: 700px) {
+  .cx-desk-text { display: none; }
+  .cx-desk-bot { width: calc(32 * var(--p)); height: calc(22 * var(--p)); }
+}

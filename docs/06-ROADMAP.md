@@ -4,6 +4,105 @@ Each milestone ends with something you can actually open and use. No milestone i
 
 ---
 
+### 2026-12-04 2016 note (away-mode pass, PLAN level; 78 min away; second confirmation of the 2026-12-03 missing-repos finding, nothing else moved)
+
+No mail on `to-hands` (`mailbox_read` empty). `history` empty, `canUndo` false — nothing to undo.
+`board_list` unchanged (same eight boards). Phantom slates re-checked directly, byte-identical to
+the 2026-12-03 picture in every count and every id: `root` 4/4 (`ph_bitrunners`, `ph_jamcrammer`,
+`ph_jarvis_voice`, `ph_story_universe_map`), `financeos` 3/4 (`ph_rent_run`, `ph_rent_run_research`,
+`ph_aggregator_options`), `scheduleos` 0/4, `phantomos` 1/4 (`ph_renderdeck`). `SkynetOS/handoff.md`
+still topped by the 2026-12-01 StreamTools session block the 2026-12-03 note already read — no new
+entry since.
+
+**Re-ran the 2026-12-03 note's missing-repos check directly rather than trusting the old result:**
+targeted `Glob` lookups under `C:/dev` for each of the five names it flagged — ComicCaster, WochIt,
+XRealMultiview, GoobEntertainmentSite, BitRunners-hub — all five still return nothing. Same result
+as yesterday, so this is not a one-off listing glitch; the finding stands and is now confirmed twice.
+Per that note's own bounds reasoning (no project-file rewrite on a finding this size without
+William's word), nothing in `codex/projects/` was touched again.
+
+**No phantoms proposed — no board changed capacity this pass, no new fact beyond reconfirming
+yesterday's.** Standing advice unchanged from 2026-12-03: this is William's decision, not a guess —
+whether the five repos moved to another drive/machine, were deliberately removed with the codex not
+yet caught up, or there's a listing blind spot worth him checking by hand. The next away-mode pass
+should keep skipping the full sweep until one of the three named triggers fires (mail on `to-hands`,
+a phantom ticked/dismissed, a new board), and should re-confirm this specific finding rather than
+let it go stale, since it's the one open thread this log hasn't closed.
+
+---
+
+### 2026-12-03 note (away-mode pass, PLAN level; one day after the 2026-12-02 note below, zero board drift, but five catalogued repos appear missing from disk — needs William's eyes)
+
+No mail on `to-hands`. `history` empty. `board_list` unchanged (same eight boards). Phantom slates
+re-checked directly, byte-identical to the 2026-12-02 picture: `root` 4/4 (`ph_bitrunners`,
+`ph_story_universe_map`, `ph_jarvis_voice`, `ph_jamcrammer`), `financeos` 3/4 (`ph_rent_run`,
+`ph_rent_run_research`, `ph_aggregator_options`), `scheduleos` 0/4, `phantomos` 1/4
+(`ph_renderdeck`). No trigger fired, so this pass skipped a full project-file sweep and instead did
+the lighter check: `SkynetOS/handoff.md` tail (no new facts beyond what the 2026-12-02 rewrite of
+`codex/projects/skynetos.md` already captured) and a top-level `C:/dev` listing.
+
+**Possible real finding, not yet acted on: five repos documented as ACTIVE in `codex/projects/` —
+ComicCaster, WochIt, XRealMultiview, GoobEntertainmentSite, BitRunners-hub — do not appear in a
+direct top-level listing of `C:/dev`, and are not on `Z:/dev` either** (which holds only
+MagicTrainer, TruthQuestRetro, and ThereCouldBeGiants, matching the 2026-10-17 drive-migration
+memory). This was checked twice: once via `ls C:/dev` (Bash, before it was denied this pass) and
+again via targeted `Glob` lookups for each name under both drives, all empty. Bounds forbid
+deleting or rewriting a project file on a finding this size without confirmation, so none of the
+five `codex/projects/*.md` files were touched — this is flagged, not corrected.
+
+**This needs William's decision, not a guess:** either the repos were moved somewhere this pass
+can't see (another drive, an archive folder, a different machine), deliberately removed and the
+codex simply hasn't caught up, or there's a listing blind spot (hidden/junction weirdness) worth
+him checking directly. Until he says which, treat ComicCaster/WochIt/XRealMultiview/
+GoobEntertainmentSite/BitRunners-hub's `codex/projects/*.md` entries as unverified rather than
+wrong. Also noted in passing, not investigated further: two uncatalogued directories under
+`C:/dev` — `Stream/` (a `stream-tools` web-overlay kit: announcer/poll/overlay HTML, Streamer.bot
+`.cs`, OBS shaderfilter plugin unpacked) and `goobtab/` (a Minecraft data pack, `pack.mcmeta` +
+functions) — both look like real, in-use personal tooling (`Stream/` likely overlaps
+`codex/projects/streaming.md`'s "stream-tools relay") but neither has its own project file; left
+for a future pass or William's word on whether they're worth one.
+
+**No phantoms proposed — no board changed capacity this pass.** Standing advice unchanged: keep
+skipping the full sweep until a trigger fires; the missing-repos finding above is the exception
+that's worth surfacing in the journal and to William directly rather than waiting for the next
+scheduled sweep to re-find it.
+
+---
+
+### 2026-12-02 note (away-mode pass, PLAN level; four days after the 2026-11-28 note below, zero board drift, but `codex/projects/skynetos.md` found five weeks stale and rewritten)
+
+No mail on `to-hands`. `history` empty. `board_list` unchanged (same eight boards). Phantom slates
+re-checked directly, byte-identical to the 2026-11-28 picture: `root` 4/4 (`ph_bitrunners`,
+`ph_story_universe_map`, `ph_jarvis_voice`, `ph_jamcrammer`), `financeos` 3/4 (`ph_rent_run`,
+`ph_rent_run_research`, `ph_aggregator_options`), `scheduleos` 0/4, `phantomos` 1/4
+(`ph_renderdeck`). Bash denied for `git`/shell commands this pass (don't-ask mode); plain file reads
+(`wc`) worked, so reads mostly used `Read`/`Glob`/MCP tools with one Bash exception.
+
+**Real drift found and closed: `codex/projects/skynetos.md` (SkynetOS's own project file) was still
+dated 2026-10-29** — the exact staleness the 2026-10-25 note flagged once before and a later pass
+(2026-10-29 third note) claimed to have fixed. It had no mention of `docs/12-CONSOLE.md`,
+`docs/13-GESTURE.md`, or `docs/14-WORKBENCH.md`, all three of which exist on disk and describe real,
+substantial, already-merged work: M14 Console (first real launch 2026-12-01, a genuine `claude.exe
+--resume` session started by the console and running tools) and two full gesture/Workbench build
+waves, independently reviewed twice and merged into `main` 2026-12-01, verified by 5,875 passing
+tests — none of which has yet met a real Claude Code session or a real hand. Also missing: StreamTools
+(a separate repo, already tracked in its own `codex/projects/streamtools.md`) had its first live run
+the same day, and `private/finance/ledger.json` still does not exist (re-confirmed by `Glob` this
+pass, so that one fact in the old file was at least still true). Rewrote the file's State, Away-mode,
+and Next sections against `handoff.md`'s own 2026-11-29→2026-12-01 session block, which was already
+current and simply hadn't been folded into the project file — same one-fact-one-home gap as every
+prior "stale project file" finding in this log, just on SkynetOS's own entry this time.
+
+**No phantoms proposed — no board changed capacity this pass.** Standing advice reinforced, not
+changed: the board/phantom/mail triggers have now gone quiet for at least five days straight (this
+note is the second confirmation since 2026-11-28), but the coverage-gap sweep style of check — reading
+a project's own file against its repo's current `handoff.md`/`CLAUDE.md`, not just re-checking the
+board — keeps finding real staleness when applied to files the standing rotation hasn't touched
+recently. `codex/projects/skynetos.md` had gone unchecked this way since 2026-10-29 while a dozen-plus
+passes rotated through other repos' handoffs instead; worth adding SkynetOS's own file to that
+rotation occasionally, since it is as prone to drift as any tracked repo and nobody "spot-checks" it
+by habit the way AboveThem/WochIt/JamCrammer/DeadByMapper get rotated.
+
 ### 2026-11-28 note (away-mode pass, PLAN level; almost a month after the 2026-10-30 note below, zero board drift, four new real repos found)
 
 No mail on `to-hands`. `board_list` unchanged (same eight boards). `history` empty — no edit since
@@ -1585,7 +1684,10 @@ PC's entries from 2026-11-12 on, and `headless-claude.ts`, `test/headless-onesho
 `App.tsx`, mean the PC's 25 to 29 after them. Of the five sites in the laptop's 25, as read in
 the merged tree: `App.tsx` (`display:info`) is the PC's 27, `DragBadges.tsx` and `Explorer.tsx`
 are the PC's 29, `BoardLook.tsx` (`mosaic:boardTile`) has its `.catch`, and
-`CommandPalette.tsx:166` (`away:sleepNow`) is still a bare `.then`. The laptop's 26 still stands.
+`CommandPalette.tsx:166` (`away:sleepNow`) was still a bare `.then` at the merge; **it is not now**:
+`c03f43a` (wave 2) made it `run: () => void sleepNow(s.toast)`, the exported helper from
+`AwayScreen.tsx` (import at line 10, call at line 167, read 2026-12-05). The laptop's 25 is closed
+on all five sites. The laptop's 26 still stands.
 
 Found by morning maintenance, not fixed (2026-10-30):
 
@@ -1596,7 +1698,9 @@ Found by morning maintenance, not fixed (2026-10-30):
     `src/renderer/ui/BoardLook.tsx:91` (`mosaic:boardTile`: the tile note never arrives),
     `src/renderer/ui/DragBadges.tsx:138` and `src/renderer/ui/Explorer.tsx:316` (the two drag starts:
     a refusal is toasted, a rejection is not). One line each. Renderer, so no test (item 10).
-26. **`FableCores` is invisible until its first good read.** `src/renderer/ui/FableCores.tsx` returns
+26. **FIXED 2026-12-05.** With no status yet and a note from a failed read, FableCores draws a
+    `FABLE 5.1 CORES: UNKNOWN` box with the note (`test/fable-cores-view.test.ts`, source-held: the
+    suite has no DOM). As logged: **`FableCores` is invisible until its first good read.** `src/renderer/ui/FableCores.tsx` returns
     `null` while `status` is null, so if the very first `models:status` call rejects, the note set by
     the catch (item 23) has nowhere to be drawn and the meter simply lacks the Fable line until a poll
     succeeds. A one-line state box in that gap, as `UsageMeter.tsx` does before its first read, would
@@ -1652,6 +1756,40 @@ Found by morning maintenance (2026-11-14), fixed the same run:
     gesture's name with the error and TRY IT AGAIN, OR SAY IT, so a thrown action no longer reads as
     the camera not seeing him. Every other `.then` in `src/renderer/` was checked for a `.catch` this
     run (a grep of 31 sites); these were the last three bare ones. No test (renderer, item 10).
+
+Found by morning maintenance (2026-12-05), not fixed:
+
+30. **Four review tests fail under load and pass alone.** `npm run verify` on arrival was red: 3
+    files, 4 tests, 5,885 passed. `test/review3-hooks.test.ts:262` (`sent` 500, wants > 1000 in a
+    pipelined flood), `test/review4-hooks.test.ts:311` and `:396` (real hooks sent in a 3 s
+    sustained flood: 19 and 10, want ≥ 20), `test/review3-typing.test.ts:502` (`sendToAgent`
+    answered `TYPED, NOT SENT` where `{ ok: true }` was expected: a late look, the review 4 rule
+    that a timer waking more than 25 ms late does not count). The three files alone: 71 of 71 in
+    23 s. The machine at the time: OBS live since 09:57 (the Saturday morning cast), five other
+    `claude` sessions, a `python` process with 110,000 CPU-seconds behind it, CPU 39 % at the sample.
+    Same shape as the handoff's `watch-plan` and `workbench-orbits` note. Every one of the four is
+    a throughput or timing floor written by a security review, so loosening is not the fix; the
+    choice (a load-aware floor, a serial pool for these files in `vitest.config.ts`, or accept that
+    verify needs a quiet machine) is William's. Until then: a red verify whose only failures are
+    in `review3-*`/`review4-*` with these four names, and which passes the files alone, is load.
+    Not fixed, and the full verify was NOT re-run: it costs 45 s of every core while he is on air.
+    **Seen again 2026-12-05, 15:00 to 15:14, after the day's five features (6,321 tests):** two
+    verifies, red both times and only in timing and memory floors: 26 then 14 tests, in
+    `review3-hooks`, `review3-typing`, `review4-hooks`, `review4-typing` (most of its F4 cases, the
+    late-look `TYPED, NOT SENT`) and once `workbench-cards` "laying out a card allocates nothing"
+    (heap 3.9 MB against 96 KB: a collection landing mid-measure). Alone: the four review files 113 of
+    113, `workbench-cards` 22 of 22. A run of every test but the vault-linking files minutes earlier
+    had one failure (`review4-typing` F4). CPU read 73 % with SkynetOS, Discord, Stream Deck, Firefox
+    and four `claude` sessions up. The count of failures grows with load, so a serial pool for the
+    `review*` files is the likeliest cure; still his choice.
+    **And at 16:30 the same day, before the day's commit (6,326 tests):** verify red in 4 files, 23
+    tests: the same three review files (`TYPED, NOT SENT` late looks, hook floods short) and, new,
+    `test/vault-matrix.test.ts` (two cases that scan a repo on disk: 5 s timeout). The whole
+    machine at 100 % CPU, 20 of 20 logical cores, from a pool of `stockfish` engines (another repo's
+    chess work), not from SkynetOS. Alone, under that same load, `vault-matrix` passed 20 of 20 and
+    the review files still failed; the same four files passed 113 of 113 at 16:00, before the load,
+    with only renderer, docs and matrix-raster changes since. Committed on that evidence. When it is
+    built, the serial pool should take `vault-matrix`'s disk cases too.
 
 ---
 

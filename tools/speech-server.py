@@ -7,9 +7,17 @@ Binds 127.0.0.1 only. Two routes, the contract `src/main/services/speech.ts` spe
 
     GET  /health                -> {"ok": true, "engine": "f5-tts", "device": "cuda", "profiles": [...]}
     GET  /warm                  -> loads the base model now
-    GET  /profile/<name>        -> which checkpoint the profile speaks with, and its reference clip
-    POST /synthesize            <- {"text": "...", "profile": "william", "nfe_step": 32, "cfg_strength": 2.0}
+    GET  /profile/<name>        -> which checkpoint the profile speaks with, and its reference clip(s)
+    POST /synthesize            <- {"text": "...", "profile": "william", "nfe_step": 32, "cfg_strength": 2.0,
+                                    "speed": 1.0, "style": "question"}
                                 -> audio/wav (16-bit PCM, the model's sample rate)
+
+`speed` and `style` are optional (2026-12-05, cadence; packages/shared/cadence.ts). `speed` is F5's
+own (below 1 is slower), clamped to 0.7–1.4. `style` (statement, question, exclaim) asks for a
+reference line of that kind from the profile: a line's `style` field in profile.json, or else its
+transcript's last mark. It is used when its score is within STYLE_MARGIN of the best line's, and
+its pace is evened out to the best line's so a reply does not change speed with its reference.
+A request without them is answered exactly as before.
 
 A profile is a folder under %LOCALAPPDATA%/SkynetOS/voice-profiles/<name>/ with profile.json and
 line-*.wav files that William recorded or imported. This server reads them as the REFERENCE for
@@ -28,6 +36,7 @@ from __future__ import annotations
 import argparse
 import io
 import json
+import math
 import os
 import sys
 import threading
@@ -36,7 +45,19 @@ import wave
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-MAX_CHARS = 400
+# SkynetOS caps a line at 400 characters as written; spelled out ("4.2" -> "four point two") it may
+# be longer, and main caps what it sends at 800.
+MAX_CHARS = 800
+STYLES = ("statement", "question", "exclaim")
+# A styled reference is taken when it scores within this of the best line. On the jarvis profile
+# (2026-12-05) the best question line scores 5.21 against the best line's 5.23; the margin admits
+# the four 5.4-6.1 s question lines and nothing shorter.
+STYLE_MARGIN = 0.75
+SPEED_MIN = 0.7
+SPEED_MAX = 1.4
+# How far a styled reference's pace may be evened out to the best line's.
+PACE_RATIO_MIN = 0.85
+PACE_RATIO_MAX = 1.18
 REF_MIN_S = 2.0
 REF_MAX_S = 15.0
 # The band F5-TTS clones best from: long enough to carry the timbre, short enough that the
@@ -85,14 +106,14 @@ def read_manifest(folder: Path) -> dict | None:
 
 
 def clip_stats(path: Path) -> dict:
-    """Seconds, clipping ratio, loudness stability and trailing silence of a 16-bit PCM WAV."""
+    """Seconds, clipping ratio, loudness stability, and leading and trailing silence of a 16-bit PCM WAV."""
     key = (str(path), path.stat().st_mtime)
     cached = _ref_scores.get(key)
     if cached:
         return cached
     import numpy as np  # noqa: WPS433
 
-    stats = {"seconds": 0.0, "clip": 1.0, "rms_cv": 9.0, "tail": 0.0}
+    stats = {"seconds": 0.0, "clip": 1.0, "rms_cv": 9.0, "tail": 0.0, "lead": 0.0}
     try:
         with wave.open(str(path), "rb") as w:
             sr = w.getframerate() or 16000
@@ -120,6 +141,12 @@ def clip_stats(path: Path) -> dict:
                     break
                 quiet += 1
             stats["tail"] = quiet * frame / sr
+            quiet = 0
+            for v in rms:
+                if v > 0.01:
+                    break
+                quiet += 1
+            stats["lead"] = quiet * frame / sr
     except Exception:
         pass
     _ref_scores[key] = stats
@@ -145,13 +172,24 @@ def score_reference(stats: dict, text: str) -> float:
     return dur * 3.0 + steadiness * 1.5 + ends_well - clip_penalty * 2.0
 
 
-def pick_reference(folder: Path, exclude: set[str] | None = None) -> tuple[Path, str] | None:
-    """The best line with a transcript inside the reference window, by `score_reference`."""
+def line_style(line: dict) -> str:
+    """How a profile line is said: its own `style` field, or else its transcript's last mark."""
+    style = line.get("style")
+    if style in STYLES:
+        return style
+    mark = str(line.get("text") or "").rstrip().rstrip("\"'”’)]")[-1:]
+    return "question" if mark == "?" else "exclaim" if mark == "!" else "statement"
+
+
+def reference_candidates(folder: Path, exclude: set[str] | None = None) -> list[dict]:
+    """Every line with a transcript inside the reference window, scored by `score_reference`, best first."""
     data = read_manifest(folder)
     if not data:
-        return None
-    best: tuple[float, Path, str] | None = None
+        return []
+    out: list[dict] = []
     for line in data.get("lines", []):
+        if not isinstance(line, dict):
+            continue
         file = line.get("file")
         text = " ".join(str(line.get("text") or "").split())
         if not file or not text or (exclude and file in exclude):
@@ -163,10 +201,76 @@ def pick_reference(folder: Path, exclude: set[str] | None = None) -> tuple[Path,
         secs = stats["seconds"]
         if secs < REF_MIN_S or secs > REF_MAX_S:
             continue
-        score = score_reference(stats, text)
-        if best is None or score > best[0]:
-            best = (score, path, text)
-    return (best[1], best[2]) if best else None
+        out.append({"score": score_reference(stats, text), "path": path, "text": text, "style": line_style(line), "stats": stats})
+    # Stable: of two equal scores the first line wins, as it always has.
+    out.sort(key=lambda c: -c["score"])
+    return out
+
+
+def pace(candidate: dict) -> float:
+    """Seconds of voice per byte of transcript: the rate F5 assumes the line it makes will run at."""
+    st = candidate["stats"]
+    voiced = max(0.1, st["seconds"] - st.get("lead", 0.0) - st["tail"])
+    return voiced / (len(candidate["text"].encode("utf-8")) + 1)
+
+
+def choose_reference(folder: Path, exclude: set[str] | None = None, style: str | None = None) -> dict | None:
+    """
+    The best line; for a style, the best line of that style when it scores within STYLE_MARGIN of
+    the best, with `pace_ratio`: how much to scale F5's speed so the line it makes runs at the best
+    line's pace, not its own reference's.
+    """
+    cands = reference_candidates(folder, exclude)
+    if not cands:
+        return None
+    best = cands[0]
+    if style in STYLES and best["style"] != style:
+        styled = next((c for c in cands if c["style"] == style), None)
+        if styled is not None and styled["score"] >= best["score"] - STYLE_MARGIN:
+            ratio = pace(styled) / pace(best)
+            return dict(styled, pace_ratio=min(PACE_RATIO_MAX, max(PACE_RATIO_MIN, ratio)))
+    return dict(best, pace_ratio=1.0)
+
+
+def pick_reference(folder: Path, exclude: set[str] | None = None, style: str | None = None) -> tuple[Path, str] | None:
+    """The best line with a transcript inside the reference window (of a style, when asked and good enough)."""
+    chosen = choose_reference(folder, exclude, style)
+    return (chosen["path"], chosen["text"]) if chosen else None
+
+
+def parse_synth_request(req: object) -> dict:
+    """The /synthesize body, checked and clamped. Raises ValueError with the message for a 400."""
+    if not isinstance(req, dict):
+        raise ValueError("BODY MUST BE A JSON OBJECT")
+    text = " ".join(str(req.get("text", "")).split())[:MAX_CHARS]
+    profile = str(req.get("profile", "")).strip()
+    if not text:
+        raise ValueError("NOTHING TO SAY")
+    if not profile or any(c in profile for c in "/\\.."):
+        raise ValueError("NAME A PROFILE")
+    try:
+        nfe = int(req.get("nfe_step") or DEFAULT_NFE)
+        cfg = float(req.get("cfg_strength") or DEFAULT_CFG)
+    except (TypeError, ValueError):
+        raise ValueError("nfe_step MUST BE A WHOLE NUMBER AND cfg_strength A NUMBER") from None
+    speed = 1.0
+    if req.get("speed") is not None:
+        try:
+            speed = float(req.get("speed"))
+        except (TypeError, ValueError):
+            raise ValueError("speed MUST BE A NUMBER") from None
+        if not math.isfinite(speed):
+            raise ValueError("speed MUST BE A NUMBER")
+    style = req.get("style")
+    return {
+        "text": text,
+        "profile": profile,
+        "nfe": max(8, min(128, nfe)),
+        "cfg": max(0.5, min(5.0, cfg)),
+        "speed": max(SPEED_MIN, min(SPEED_MAX, speed)),
+        # An unknown style is not an error: a newer SkynetOS may know more than this server.
+        "style": style if style in STYLES else None,
+    }
 
 
 def padded_reference(path: Path) -> Path:
@@ -282,7 +386,7 @@ def model_for(folder: Path) -> tuple[object, str]:
     return load_model(), "F5TTS_v1_Base"
 
 
-def synthesize(text: str, ref: Path, ref_text: str, folder: Path, nfe_step: int = DEFAULT_NFE, cfg_strength: float = DEFAULT_CFG) -> tuple[bytes, str]:
+def synthesize(text: str, ref: Path, ref_text: str, folder: Path, nfe_step: int = DEFAULT_NFE, cfg_strength: float = DEFAULT_CFG, speed: float = 1.0) -> tuple[bytes, str]:
     import numpy as np  # noqa: WPS433
 
     model, name = model_for(folder)
@@ -290,7 +394,7 @@ def synthesize(text: str, ref: Path, ref_text: str, folder: Path, nfe_step: int 
     with _lock:
         wav, sr, _spec = model.infer(
             ref_file=str(ref_path), ref_text=ref_text, gen_text=text, remove_silence=True,
-            nfe_step=nfe_step, cfg_strength=cfg_strength,
+            nfe_step=nfe_step, cfg_strength=cfg_strength, speed=speed,
         )
     samples = np.asarray(wav, dtype=np.float32)
     if samples.ndim > 1:
@@ -343,6 +447,11 @@ class Handler(BaseHTTPRequestHandler):
             ft = finetune_of(folder)
             ref = pick_reference(folder)
             loaded = bool(ft and ft["ckpt"] in _tuned)
+            references = {}
+            for style in STYLES:
+                chosen = choose_reference(folder, style=style)
+                if chosen:
+                    references[style] = {"file": chosen["path"].name, "score": round(chosen["score"], 3), "paceRatio": round(chosen["pace_ratio"], 3)}
             self._json(200, {
                 "ok": True,
                 "profile": name,
@@ -351,7 +460,8 @@ class Handler(BaseHTTPRequestHandler):
                 "finetuneLoaded": loaded,
                 "finetuneError": _tuned_failed.get(ft["ckpt"]) if ft else None,
                 "reference": {"file": ref[0].name, "text": ref[1], **clip_stats(ref[0])} if ref else None,
-                "defaults": {"nfe_step": DEFAULT_NFE, "cfg_strength": DEFAULT_CFG},
+                "references": references,
+                "defaults": {"nfe_step": DEFAULT_NFE, "cfg_strength": DEFAULT_CFG, "speed": 1.0},
             })
             return
         if self.path != "/health":
@@ -370,31 +480,22 @@ class Handler(BaseHTTPRequestHandler):
         except Exception:
             self._json(400, {"ok": False, "error": "BODY IS NOT JSON"})
             return
-        text = " ".join(str(req.get("text", "")).split())[:MAX_CHARS]
-        profile = str(req.get("profile", "")).strip()
-        if not text:
-            self._json(400, {"ok": False, "error": "NOTHING TO SAY"})
+        try:
+            r = parse_synth_request(req)
+        except ValueError as err:
+            self._json(400, {"ok": False, "error": str(err)})
             return
-        if not profile or any(c in profile for c in "/\\.."):
-            self._json(400, {"ok": False, "error": "NAME A PROFILE"})
-            return
+        text, profile, nfe, cfg = r["text"], r["profile"], r["nfe"], r["cfg"]
         folder = self.profiles / profile
-        ref = pick_reference(folder)
+        ref = choose_reference(folder, style=r["style"])
         if not ref:
             self._json(409, {"ok": False, "error": f"PROFILE {profile} HAS NO LINE WITH A TRANSCRIPT BETWEEN 2 AND 15 S — RECORD OR IMPORT ONE"})
             return
-        try:
-            nfe = int(req.get("nfe_step") or DEFAULT_NFE)
-            cfg = float(req.get("cfg_strength") or DEFAULT_CFG)
-        except (TypeError, ValueError):
-            self._json(400, {"ok": False, "error": "nfe_step MUST BE A WHOLE NUMBER AND cfg_strength A NUMBER"})
-            return
-        nfe = max(8, min(128, nfe))
-        cfg = max(0.5, min(5.0, cfg))
+        speed = max(SPEED_MIN, min(SPEED_MAX, r["speed"] * ref["pace_ratio"]))
         try:
             t0 = time.time()
-            data, model_name = synthesize(text, ref[0], ref[1], folder, nfe_step=nfe, cfg_strength=cfg)
-            log(f"synthesised {len(text)} chars with {ref[0].name} on {model_name} (nfe {nfe}, cfg {cfg}) in {time.time() - t0:.1f}s")
+            data, model_name = synthesize(text, ref["path"], ref["text"], folder, nfe_step=nfe, cfg_strength=cfg, speed=speed)
+            log(f"synthesised {len(text)} chars with {ref['path'].name} ({ref['style']}) on {model_name} (nfe {nfe}, cfg {cfg}, speed {speed:.2f}) in {time.time() - t0:.1f}s")
         except Exception as err:  # the caller falls back to Windows' voice
             log(f"synthesis failed: {err}")
             self._json(500, {"ok": False, "error": f"SYNTHESIS FAILED — {err}"})

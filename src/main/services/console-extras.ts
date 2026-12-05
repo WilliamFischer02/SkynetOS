@@ -22,8 +22,22 @@ import {
   isUploadId,
   liveCommands,
   normaliseGroup,
+  CI_TTL_MS,
+  PR_EXTRAS_QUERY,
+  PR_LIST_FIELDS,
+  RUN_LIST_FIELDS,
+  ciTtl,
+  parseJobs,
+  parsePrExtras,
   parsePrList,
   parseRunList,
+  runIsGoing,
+  runIsWaiting,
+  runsInView,
+  withPrEvents,
+  type JobRow,
+  type PrRow,
+  type RunRow,
   safeUploadName,
   splitAgentKey,
   type AccessRequest,
@@ -71,11 +85,23 @@ export function consoleEnv(): ConsoleEnv {
 
 /* ───────────────────────────── the PR and CI queue ───────────────────────────── */
 
-const CI_TTL_MS = 60_000;
 const ciCache = new Map<string, CiSummary>();
 const ciInFlight = new Map<string, Promise<CiSummary>>();
 /** owner/name per folder. A folder's remote does not change under us; an empty answer is retried. */
 const repoNames = new Map<string, string>();
+
+/**
+ * The pull-request half of a read, per folder: re-read at most once a minute (`CI_TTL_MS`) even
+ * while a run is going and the run half is re-read every ten seconds. PRs do not move with a run's
+ * steps, and three `gh` calls every ten seconds would be most of GitHub's hourly allowance.
+ */
+interface PrRead { at: number; ok: boolean; err: string; prs: PrRow[]; merged?: PrRow[]; mergedError: string | null }
+const prReads = new Map<string, PrRead>();
+/** A finished run's jobs do not change. Kept by run AND last update, so a re-run of the same run is read again. */
+const finishedJobs = new Map<string, JobRow[]>();
+const MAX_FINISHED_JOBS = 60;
+/** What a repository's name may be before it goes into an API path or a query variable. */
+const REPO_NAME = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/;
 
 function gh(args: string[], cwd: string): Promise<{ ok: boolean; out: string; err: string }> {
   return new Promise((resolve) => {
@@ -90,44 +116,109 @@ function ciError(err: string): string {
   const e = err.toLowerCase();
   if (e.includes('not a git repository')) return 'NOT A GIT REPOSITORY';
   if (e.includes('no git remotes') || e.includes('none of the git remotes')) return 'NO GITHUB REMOTE';
-  if (e.includes('auth') || e.includes('gh auth login')) return 'GITHUB CLI NOT SIGNED IN — RUN gh auth login ON THE PC';
+  // `\bauth\b`, not `auth`: a GraphQL error about a field called `author` is not a sign-in problem.
+  if (/\bauth\b|gh auth login|authenticat|bad credentials|http 401|not logged in/.test(e)) return 'GITHUB CLI NOT SIGNED IN — RUN gh auth login ON THE PC';
   if (e.includes('could not resolve') || e.includes('dial tcp') || e.includes('timeout') || e.includes('etimedout')) return 'GITHUB NOT REACHABLE';
   return (err.split('\n')[0] ?? 'GITHUB DID NOT ANSWER').toUpperCase().slice(0, 140);
 }
 
-async function fetchCi(cwd: string): Promise<CiSummary> {
-  const base: CiSummary = { repo: repoNames.get(cwd) ?? null, fetchedAt: Date.now(), error: null, prs: [], runs: [] };
-  if (!existsSync(cwd)) return { ...base, error: 'FOLDER NOT ON THIS MACHINE' };
-  if (!base.repo) {
-    const view = await gh(['repo', 'view', '--json', 'nameWithOwner', '--jq', '.nameWithOwner'], cwd);
-    if (!view.ok || !view.out.trim()) return { ...base, error: ciError(view.err || 'no repository') };
-    base.repo = view.out.trim();
-    repoNames.set(cwd, base.repo);
-  }
-  const [prs, runs] = await Promise.all([
-    gh(['pr', 'list', '--state', 'open', '--limit', '20', '--json', 'number,title,headRefName,url,isDraft,author,updatedAt,reviewDecision,statusCheckRollup'], cwd),
-    gh(['run', 'list', '--limit', '8', '--json', 'databaseId,workflowName,displayTitle,headBranch,url,status,conclusion,createdAt'], cwd)
+/**
+ * Open PRs (`gh pr list`), and in one GraphQL read (`PR_EXTRAS_QUERY`) what `gh pr list` cannot
+ * say: when each left draft or went back to it, and the PRs merged in the last two weeks. When that
+ * second read fails the open PRs are still shown, dated by when they were opened, and `mergedError`
+ * says why the merged ones are missing.
+ */
+async function readPrs(cwd: string, repo: string): Promise<PrRead> {
+  const [owner, name] = repo.split('/');
+  const [open, extras] = await Promise.all([
+    gh(['pr', 'list', '--state', 'open', '--limit', '20', '--json', PR_LIST_FIELDS], cwd),
+    REPO_NAME.test(repo) && owner && name
+      // `-f`, never `-F`: a raw string, with none of gh's type guessing or `@file` reading.
+      ? gh(['api', 'graphql', '-f', `query=${PR_EXTRAS_QUERY}`, '-f', `owner=${owner}`, '-f', `name=${name}`], cwd)
+      : Promise.resolve({ ok: false, out: '', err: 'NOT A GITHUB REPOSITORY NAME' })
   ]);
+  const extra = extras.ok ? parsePrExtras(extras.out, Date.now()) : null;
+  const prs = open.ok ? parsePrList(open.out) : [];
   return {
-    ...base,
-    fetchedAt: Date.now(),
-    error: !prs.ok && !runs.ok ? ciError(prs.err || runs.err) : null,
-    prs: prs.ok ? parsePrList(prs.out) : [],
-    runs: runs.ok ? parseRunList(runs.out) : []
+    at: Date.now(),
+    ok: open.ok,
+    err: open.err,
+    prs: extra ? withPrEvents(prs, extra.events) : prs,
+    ...(extra ? { merged: extra.merged } : {}),
+    mergedError: extra ? null : ciError(extras.err || 'GITHUB DID NOT SAY WHAT WAS MERGED')
   };
 }
 
-/** One agent's open pull requests and recent workflow runs, read with William's own `gh`. Read-only. */
+/**
+ * One run's jobs and their steps (`GET repos/{owner}/{repo}/actions/runs/{id}/jobs`; a self-hosted
+ * runner's jobs answer the same). A run still waiting for a runner has no steps to read, so it is
+ * not asked; a finished run's jobs are read once.
+ */
+async function readJobs(cwd: string, repo: string, run: RunRow): Promise<RunRow> {
+  if (runIsWaiting(run)) return run;
+  const finished = !runIsGoing(run);
+  const key = `${repo}#${run.id}@${run.updatedAt}`;
+  const kept = finished ? finishedJobs.get(key) : undefined;
+  if (kept) return { ...run, jobs: kept };
+  const res = await gh(['api', `repos/${repo}/actions/runs/${run.id}/jobs?per_page=50`], cwd);
+  if (!res.ok) return { ...run, jobsError: ciError(res.err) };
+  const jobs = parseJobs(res.out);
+  if (finished) {
+    finishedJobs.set(key, jobs);
+    if (finishedJobs.size > MAX_FINISHED_JOBS) { const oldest = finishedJobs.keys().next().value; if (oldest !== undefined) finishedJobs.delete(oldest); }
+  }
+  return { ...run, jobs };
+}
+
+async function fetchCi(cwd: string, force: boolean): Promise<CiSummary> {
+  const base: CiSummary = { repo: repoNames.get(cwd) ?? null, fetchedAt: Date.now(), error: null, prs: [], runs: [] };
+  if (!existsSync(cwd)) return { ...base, error: 'FOLDER NOT ON THIS MACHINE' };
+  let repo = base.repo;
+  if (!repo) {
+    const view = await gh(['repo', 'view', '--json', 'nameWithOwner', '--jq', '.nameWithOwner'], cwd);
+    if (!view.ok || !view.out.trim()) return { ...base, error: ciError(view.err || 'no repository') };
+    repo = view.out.trim();
+    repoNames.set(cwd, repo);
+  }
+  const kept = prReads.get(cwd);
+  const fresh = kept && !force && Date.now() - kept.at < CI_TTL_MS ? kept : null;
+  const [pr, runs] = await Promise.all([
+    fresh ? Promise.resolve(fresh) : readPrs(cwd, repo).then((read) => { prReads.set(cwd, read); return read; }),
+    gh(['run', 'list', '--limit', '8', '--json', RUN_LIST_FIELDS], cwd)
+  ]);
+  let rows = runs.ok ? parseRunList(runs.out) : [];
+  // The runs on the rail (going, or just finished; at most three) have their jobs read, in parallel.
+  if (REPO_NAME.test(repo)) {
+    const look = new Set(runsInView(rows, Date.now()).map((r) => r.id));
+    rows = await Promise.all(rows.map((r) => (look.has(r.id) ? readJobs(cwd, repo, r) : Promise.resolve(r))));
+  }
+  return {
+    ...base,
+    repo,
+    fetchedAt: Date.now(),
+    error: !pr.ok && !runs.ok ? ciError(pr.err || runs.err) : null,
+    prs: pr.ok ? pr.prs : [],
+    runs: rows,
+    ...(pr.merged ? { merged: pr.merged } : {}),
+    mergedError: pr.mergedError
+  };
+}
+
+/**
+ * One agent's pull requests (open, and merged lately) and recent workflow runs (with the jobs and
+ * steps of those going or just finished), read with William's own `gh`. Read-only. Cached a minute,
+ * ten seconds while a run is going (`ciTtl`).
+ */
 export function ciFor(agent: ConsoleAgent | undefined, force: boolean): Promise<CiSummary> {
   if (!agent || !agent.cwd || !agent.resolves) {
     return Promise.resolve({ repo: null, fetchedAt: Date.now(), error: agent?.problem ?? 'NO FOLDER', prs: [], runs: [] });
   }
   const cwd = agent.cwd;
   const hit = ciCache.get(cwd);
-  if (hit && !force && Date.now() - hit.fetchedAt < CI_TTL_MS) return Promise.resolve(hit);
+  if (hit && !force && Date.now() - hit.fetchedAt < ciTtl(hit)) return Promise.resolve(hit);
   const running = ciInFlight.get(cwd);
   if (running) return running;
-  const job = fetchCi(cwd)
+  const job = fetchCi(cwd, force)
     .catch((err: Error): CiSummary => ({ repo: null, fetchedAt: Date.now(), error: ciError(err.message), prs: [], runs: [] }))
     .then((summary) => { ciCache.set(cwd, summary); ciInFlight.delete(cwd); return summary; });
   ciInFlight.set(cwd, job);

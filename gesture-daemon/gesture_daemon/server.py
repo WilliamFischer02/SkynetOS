@@ -37,6 +37,7 @@ import http
 import logging
 import re
 import sys
+import time
 from collections import deque
 from urllib.parse import parse_qs, urlsplit
 
@@ -44,7 +45,15 @@ from websockets.asyncio.server import ServerConnection, serve
 from websockets.exceptions import ConnectionClosed
 
 from . import HAND_FRAME_VERSION, __version__, clock
-from .frames import NONCE_RE, DaemonHello, DaemonPong, encode, parse_request, peer_proof
+from .frames import NONCE_RE, CheckLine, DaemonCheck, DaemonHello, DaemonPong, encode, parse_request, peer_proof
+
+SAY_CHECK_STOPPED = "The daemon's systems check stopped with an error. Check again; if it repeats, the daemon's log has it"
+
+
+def check_stopped(e: Exception, took_ms: float) -> DaemonCheck:
+    """The answer to a check that raised: line 1 fails and says what stopped it. Always encodable (one clamped line)."""
+    return DaemonCheck(lines=[CheckLine(1, "sidecar", "fail", f"the systems check stopped with {type(e).__name__}: {e}",
+                                        SAY_CHECK_STOPPED)], took_ms=took_ms)
 
 #: The library's own logger writes tracebacks for a handshake that fails. Ours says nothing: a
 #: refusal is counted, and nothing a stranger sends ends up as a line in the daemon's log.
@@ -225,17 +234,23 @@ class GestureServer:
             task.add_done_callback(self._tasks.discard)
 
     async def _run_check(self, connection: ServerConnection) -> None:
+        """
+        Every check is answered, never left to main to wait out: one that cannot run, or whose
+        answer cannot be encoded, is a failed line 1 saying what stopped it (`check_stopped`), not a
+        silence main would read as a daemon that is not there (2026-12-04).
+        """
         from .check import run_check  # noqa: WPS433
 
         assert self._check_lock is not None
         async with self._check_lock:
+            t0 = time.perf_counter()
             try:
-                result = await asyncio.to_thread(run_check, self._rt)
+                text = encode(await asyncio.to_thread(run_check, self._rt))
             except Exception as e:
                 print(f"[gesture-daemon] systems check failed to run: {type(e).__name__}: {e}", file=sys.stderr)
-                return
+                text = encode(check_stopped(e, (time.perf_counter() - t0) * 1000.0))
             if self._client is connection:
-                self._enqueue(encode(result), None)
+                self._enqueue(text, None)
 
     # ------------------------------------------------------------------ out
 

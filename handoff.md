@@ -1,3 +1,139 @@
+## Session 2026-12-05 (U2 agent SkynetOS, William present by console): eleven features built, none seen live
+
+**State.** Everything below is built, typechecked clean (`npm run typecheck` 0 errors) and unit tested,
+and the production bundle compiles (`npx electron-vite build --outDir <scratch>`: main, preload,
+renderer, exit 0; the real `out/` was left alone because his copy runs from it). **Nothing was
+launched, nothing committed.** `npm run verify` is RED only in timing and memory floors (docs/06
+Known issues item 30, extended today: 26 then 14 failures in `review3-*`, `review4-*`, and once
+`workbench-cards`' heap test; each file alone passes, 113/113 and 22/22). His running copy (electron
+pid 10484, started 13:20:57 by the desktop shortcut) predates all of it: **a full quit and relaunch
+is needed** (main, preload and renderer all changed); the speech server is SkynetOS's child and
+restarts with it.
+
+**Built today** (reasons and rejections: the 2026-12-05 entries at the end of docs/DECISIONS.md):
+- **Console.** Worker bots for subagents and a test-run mark on tabs (`ui/console/workers.tsx`).
+  PR · CI is no longer a view: a right-edge CI rail that tucks (`ui/console/ci-rail.tsx`) plus the
+  per-repo queue. The vault's dot cloud under CHAT (`vault-matrix.tsx`, channel `console:vault`).
+  A JARVIS VOICE entry in the rail, read-only (`jarvis-pane.tsx`, `console:jarvis`, console only).
+  The `ci-wsl` loadout pack: self-hosted runners first, never GitHub-hosted in a private repo
+  without asking, never self-hosted on a public repo.
+- **Vault linking** (`packages/shared/vault-links.ts`, `src/main/services/vault-links.ts`; LINK NOTES
+  in the vault cloud's header, console window only, never remote or agent). Preview, APPLY, UNDO
+  LAST RUN, each write asked in the themed window. A `[!related]+` block of 5 to 10 topics by
+  importance (visits, recency, backlinks), plus at most 5 links in the text. Read-only dry run on
+  his vault: 191 notes to write, 1,127 topics, caps 5 to 7 only (visits not yet counted here).
+  **Never applied to his vault. He presses APPLY himself.** Refused while Obsidian runs on this PC.
+- **JARVIS window.** A dot matrix of the focused agent's, repo's or vault's markdown in the bottom
+  right (`hologram/matrix-front.ts`, channel `vault:matrix`, board and JARVIS windows only). Inside
+  the Workbench it and a voice globe are pinned to the view (`packages/shared/workbench-hud.ts`).
+  Globe islands, bridges and ocean (`packages/shared/workbench-islands.ts`, `hologram/islands-layer.ts`,
+  `services/globe-relations.ts`, event `hologram:relations`). Six satellite inks, trail length by
+  crowd (`satelliteTrail`), planets draw a full track. **No shader has been compiled on a real GPU;
+  docs/14 § Proof's rest picture will differ at trail, track and island pixels (re-baseline).**
+- **JARVIS sight and voice.** AGENTS and TODAY blocks in its context, and it no longer promises what
+  it cannot do (`packages/shared/jarvis-sight.ts`; brief `codex/briefs/jarvis-voice-limits.md`).
+  Pronunciation by respelling and his lexicon at `%APPDATA%/SkynetOS/voice/lexicon.json`
+  (`pronounce.ts`); cadence by phrases with real pauses (`cadence.ts`); server fields `speed` and
+  `style`, `MAX_CHARS` 800. `normaliseProfile` no longer drops his `finetune` block. **Not heard.**
+- **Gesture.** Every pause he did not ask for carries `pausedBy`, shown on the panel and indicator and
+  logged to `userData/gesture/gesture-os.log`. ARM opens the Workbench (4 s fallback to arming the
+  desktop); a trusted OUT, Esc or F11 arms the desktop through every check; words go through the
+  show-hand wait. The slow click was not found in the code (0 to 19 ms on replays); the 250 ms gate
+  for a folding fist was kept.
+
+**After his first restart (15:20), two fixes from what he saw, built and not yet seen:** the chrome
+inside the Workbench keeps its own areas (`hudReserve` / `--hud-reserve`, the readout's width, the
+one-row gesture indicator; DECISIONS "each piece of the chrome keeps its own area"); and ONE LAND:
+the world map's folders, cut into islands with bridges, on the outside of the globe in the normal
+view and the inside in the Workbench (`workbench-land.ts`, `land-layer.ts`; the pin-only islands
+are removed; main now sends the map while the JARVIS window is open). Typecheck 0; every test file
+passes (5,817 + the 19 review files alone, 487); production build compiles. Needs a second restart.
+Two small fixes beside them: roadmap 26 (FableCores draws `UNKNOWN` and the error when its first
+read fails; `test/fable-cores-view.test.ts`), and the console's 1 s tab clock now sleeps while the
+window is hidden (`startVisibleInterval` in ConsoleApp.tsx; display only). And the dot matrix
+clarity pass (DECISIONS "the dot matrix's clarity"): depth dimming front and back, faint smaller
+unconnected and exterior dots, a log size scale up to 9 px; in vault-raster.ts, so the console,
+the JARVIS corner and the HUD all have it. His vault has no counts yet, so its dots stay 1 px
+until SkynetOS has watched it. Committed locally 2026-12-05 at his word; not pushed (the repo is
+PUBLIC: ask before pushing the codex notes).
+
+**For William after the restart, in order:** listen to JARVIS (names, pauses, whether a question
+rises); press ARM and see the Workbench open, then leave by OUT and see the cursor arm; look at the
+matrix in the JARVIS window's corner and the islands on the globe; in the console, LINK NOTES,
+read the preview, then APPLY with Obsidian closed if he likes it (UNDO LAST RUN is there). Optional:
+a 30 s `tools/gesture-live.py 30 --record` of real two-finger taps, with gestures switched OFF.
+
+**Open, his to decide:** migrate the 4 private org repos still on GitHub-hosted runners (via their
+agents); what "admin" means for JARVIS-CHESS; Z:/dev in devRoots; a serial pool for the `review*`
+tests (item 30); commit (nothing is committed; standing permission exists for ordinary commits).
+**Not done:** the cost check in the `watch-ci` and `ship-a-pr` skills (the auto-mode classifier gave
+no verdict; not retried).
+
+**Landmines, new.** `hologram:relations` (an event) and `vault:matrix` (a channel, in
+`ARMED_EXEMPT`) are new; the tests that count channels, callers and events pass with them.
+The icon sprite's fragment now writes grey (`scene.ts`) so it is never read as an ink: any new
+writer into the intensity pass must keep red at or below green and blue. Vault linking keeps its
+run records (before copies, hashes, caps) under `userData/vault-links/`: deleting them loses undo.
+A world-layer label that falls in the HUD's corner sits under the matrix.
+
+## Morning maintenance 2026-12-05
+
+The MORNING MAINTENANCE task for the 08:00 slot. The session's `claude` process started 09:58 by
+the process list, and the first verify at 10:01, while OBS had been live since 09:57 (the Saturday
+morning cast on his card). Unattended, per `codex/briefs/morning-maintenance.md`. Nothing committed,
+nothing deleted, no board file touched, no dependency added, no code touched. No mail on `to-hands`,
+no `codex/face-brief.md` on disk. Stopped at the brief's first gate.
+
+**Verify on arrival: RED.** 263 files: 259 passed, 3 failed, 1 skipped; 5,892 tests: 5,885 passed,
+4 failed, 3 skipped; exit 1. The four: `test/review3-hooks.test.ts:262` (pipelined flood sent 500,
+wants > 1000), `test/review4-hooks.test.ts:311` and `:396` (real hooks through a sustained flood:
+19 and 10, want ≥ 20), `test/review3-typing.test.ts:502` (`TYPED, NOT SENT` where `ok: true` was
+expected: the late-look rule). **The three files alone: 71 of 71, green, 23 s.** So it is load, not
+a regression: the floors are throughput and timing, OBS was streaming, five other `claude` sessions
+were up, a `python` process had 110,000 CPU-seconds, CPU read 39 % at the sample. Same shape as the
+`watch-plan` / `workbench-orbits` landmine. Logged as docs/06 "Known issues" **item 30**, with the
+three choices (load-aware floor, a serial pool for the review files, or verify wants a quiet
+machine), all William's: never loosen a review's test unattended.
+
+**Not done, by the brief's rule (red verify = the only job):** no improvements, no roadmap step.
+The full verify was **not re-run** during the stream; it takes every core for 45 s. His to run after
+13:00, or tomorrow's 08:00 run does it.
+
+**Found in the survey before the verify came back, left alone, for tomorrow's run:**
+- **Roadmap merge note corrected (the one roadmap edit):** `CommandPalette.tsx:166` is no longer a
+  bare `.then`; `c03f43a` made it `void sleepNow(s.toast)` (import line 10, call line 167). The
+  laptop's item 25 is closed on all five sites; the landmine line in the 2026-11-30 block below is
+  stale on that point.
+- **Laptop's item 26 is still open and is the smallest roadmap step going:** `FableCores.tsx:85`
+  `if (!status) return null;` throws away the `note` the catch sets when the FIRST `models:status`
+  read rejects. Draw `note` in a `cores offline` box when `status` is null and `note` is set, about
+  six lines; renderer, so no test (item 10).
+- **`codex/index.md` is 160 lines against its 150 and lists two files twice:**
+  `projects/galactic-immersion-mod.md` at lines 83 (PC, 2026-11-05) and 92 (laptop, 2026-11-28),
+  with states that disagree; `projects/jamcrammer.md` at 78 (GoobOS) and 132 (Personal tooling).
+  Each file's merged frontmatter already carries both machines' write-ups. One line each, in the
+  first position, with the frontmatter's status, takes the index to about 151. Codex edit, no code.
+- Display clocks that tick while hidden, not on `useVisibleInterval`: `RemotePanel.tsx:36` (1 s,
+  only while a pairing code is shown), `ConsoleApp.tsx:122` (1 s, always), `TurnStrip.tsx:52`
+  (500 ms, only while timed). Cheap; the console's is the one that always runs.
+
+---
+
+## Session (2026-12-01 afternoon, U3 JARVIS-PRIME, William present, stream at 20:00): StreamTools built and started
+
+**Read first:** `codex/projects/streamtools.md` (state, decisions, landmines) and `C:/dev/StreamTools/SPEC.md` (the contract). Not SkynetOS code: a new repo at `C:/dev/StreamTools`, git initialised, **nothing committed, no remote**.
+
+- **What exists.** `StreamTools.exe` (tray launcher, C#, built with the Windows csc) starts the hub `node hub/server.js` on 127.0.0.1:8790 and opens the app window. Six modules: modes, footage, vod, clipper, react, calibrate; an app shell in `ui/`. Zero dependencies. `npm test`: 179 pass.
+- **How it was built.** PM wrote the core (hub, OBS client, HTTP, launcher) and `SPEC.md`, then seven Opus agents by file ownership. A user interrupt stopped all of them 25 minutes in; they cannot be resumed, so seven fresh agents finished from the files on disk. Each report was checked by re-running its tests here.
+- **Proven live at 16:42:** obs-websocket auth to his OBS 33; the Stream-mode switch (relay 8791 and ChessOverlay 8765 started by the hub, OBS maximised on the middle monitor, Stream Manager top and Spotify bottom of the vertical monitor, Streamer.bot minimised); Streamer.bot chat feed connected; services survive a hub restart; calibrate found mic `AT2020 [MICROPHONE]`, `SPOTIFY AUDIO`, `GAME AUDIO`, `a6300 [WEBCAM]`.
+- **Fixed after the first live run:** Streamer.bot draws its window after the 15 s wait, so a 90 s late-window watch now minimises it; the Stream Manager window is titled "Twitch", so placed windows are remembered by handle for Arrange and the next switch (`hub/modules/modes/index.js`, `state/modes.json` `windows`).
+- **Not yet run against the real thing:** a calibration run, a recording through footage, the clipper on a live stream, yt-dlp against Twitch, Google sign-in and any upload, the OBS React setup route, the Resolve Lua script, the Fusion templates.
+- **Changed on his machine:** `Startup/StreamTools.lnk` (`--minimized`) and a Desktop shortcut created; `%APPDATA%/StreamTools` and `Z:/StreamTools` created (test media left under `Z:/StreamTools/_test`); yt-dlp installed by him via winget. Nothing of his was edited or deleted.
+- **My mistake, once:** a screenshot script clicked the React MODE button on a test hub and opened OBS. Nothing else launched.
+- **C: drive.** Read-only survey done: about 12.5 GB of junk, about 92 GB movable to Z: (the 2026-11-11 script was never applied), about 45 GB of VoiceStudio/OmniVoice. William: "you have permission to delete and move the files you referenced later tonight at like midnight if you are active then". Show him the list once more before running `private/disk/c-reclaim-2026-11-11.ps1 -Phase junk -Apply`; the moves stop his CI runners and need the Claude desktop app closed.
+- **Network fault found 17:00, and a correction.** Twitch chat stuck on connecting, a game server unreachable, Google not loading, winget and npm refused: Surfshark VPN had been connected for seven days (WireGuard, Salt Lake City) and was disconnected at 16:53:56; every test passed from then on and the PC is seen as Charter again. My earlier line that agent sessions are blocked from Twitch was wrong, and the 2026-11-29 note below about a session network policy refusing npm, Gradle and Google hosts is probably the same VPN. Also seen: the Ethernet link (Intel I226-V) dropped seven times on 2026-11-29 and is negotiating 100 Mbps, which points at the cable or the port.
+- **His clicks still owed:** enable YouTube Data API v3 on the JARVIS-mail Cloud project, then VOD panel: Use my existing Google client, Sign in. Calibrate once before the stream. After the stream: approve the VOD and the clips.
+
 ## Session (2026-11-29 evening to 2026-12-01; William present at the start and at the end): waves 2 and 3 are built, attacked twice by independent reviewers and fixed, and MERGED INTO `main` on his word (2026-12-01). Nothing has been armed, and when this was written NOTHING HAD BEEN SEEN IN THE LIVE APP
 
 **Read first:** `docs/13-GESTURE.md`, `docs/14-WORKBENCH.md`, `docs/12-CONSOLE.md` § Typing into a session and § The smoke run, `docs/07-SECURITY.md` § The console and § The Workbench, and the `2026-11-30` and `2026-12-01` entries at the end of `docs/DECISIONS.md` (wave 3: five; review 3: two; review 4: four).
@@ -146,6 +282,65 @@ on `[MAIN]` at a week build, so SCHED-BUILD stops guessing a Sunday anchor and S
 logging false; (3) `private/finance/selections.json` on the laptop, or accept Prolific as the
 laptop's permanent EARN pick.
 
+
+**Latest (2026-12-05 06:45, T1 SCHED-BUILD, U1 CC-SECRETARY unattended, this desktop): morning
+card written, Saturday morning cast, no paid block, December still on no calendar.** Fired 06:47
+MST, on time. Both engines answered: Reclaim MCP (`get_schedule` 11/23–12/06, one call, the streak
+included) and the Google Calendar connector (`[MAIN]` 12/05–12/06; `Work – Shifts` and `Work – Prep
+Blocks` 12/05–12/20, both empty, both last changed 2026-11-06). Every calendar reads
+`America/Denver`. No calendar write, no Reclaim write. Card: KEYSTONE 15:00 `📝 EDIT 90 | Farlands
+ARG` · ANCHOR 10:00 `🔴 LIVE 10–1 · morning cast · prep 09:15` · STREAK `EARN — · Reading 64+
+days`. No BUILD, EARN or OUTREACH block exists today or tomorrow, so the keystone is the day's one
+focus block (the 11/13, 11/20 and 11/21 convention). EARN pick = `plan-30-day.json` `w3-pick`
+(`💵 EARN 1h · pick your 3 legs · pause the rest`): nothing in `selections.json` is `active`, and no
+EARN habit exists to rename. **Streak reconciled:** the desktop lineage (43 through 11/22) and the
+laptop lineage (58+ through 11/28) differed by nine days of baseline; twelve of twelve `📖 READ 30 |
+book ✅` verified 11/23–12/04, so the card continues the laptop's longer read as 64+ (reasoning in
+`schedule/proposals.md`). Quiet rule clean both days (today ends 22:15, tomorrow 22:30). Sun 12/06
+would be the tenth Sunday without `💰 MONEY SUNDAY` / `📅 WEEK BUILD`; proposed again, not written.
+`npm run schedule:week` ran first (the script blanks `today.md` while `pbs-shifts.json` is
+unreadable): 0 shifts, 0 events, 14 habits, seven empty days (Mon 11/30 → Sun 12/06),
+`calendar.json` 19 days / 0 blocks, then the real card overwrote its dashes. Written:
+`schedule/today.md`, `schedule/week.html`, `schedule/proposals.md` (one section), this block, one
+`to-face` note. `calendar.json` rewritten by the script as a side effect. No commit, nothing
+deleted, no code touched, `changes.log.jsonl` not touched (the brief's write list excludes it).
+**Seen:** `schedule/pbs-shifts.json` here is still the webhook URL (eighteenth scheduled run here to
+hit it); `schedule/cache/` does not exist on this PC, so the December ICS files have to come from
+the laptop or be regenerated here before 12/09, or the Dec 10 Replay (call 17:00, chain head
+SHOWER 16:05) stays off every calendar and off the 12/09 nudge.
+
+**Latest (2026-12-04 21:30, T2 SCHED-NUDGE, U1 CC-SECRETARY unattended, this desktop): LOG IT
+check, fifteenth miss across both machines.** Fired on time. Both engines answered: Reclaim MCP
+(`get_schedule` 12/04–12/05) and the Google Calendar connector (`[MAIN]` full-text "LOG IT";
+`Work – Shifts` and `Work – Prep Blocks` for 12/04–12/05). No `💰 LOG IT` event exists for 12/04.
+Tomorrow (Sat 12/05) is a morning cast: first block `🎛 T-45 STREAM PREP` 09:15, nothing before
+08:00, no shift, no chain, so the title it should carry is the plain `💰 LOG IT · earned today?
+2 taps`, 21:30–21:35, reminder 0. Not created (the brief forbids it unattended). Tonight's slot sits
+inside `🔴 LIVE 8–11 · night cast` 20:00–23:00; nothing crosses 23:00 either day. Written: one
+section in `schedule/proposals.md`, one `nudge-check` line (`ok: false`) in
+`schedule/changes.log.jsonl`, this block, one `to-face` note. No calendar write, no commit, nothing
+deleted, no code touched. **Gap:** no record of a 12/03 21:30 run (log goes 12/02 → 12/04), same
+shape as 11/15 and 11/18. **Seen:** both work calendars still last changed 2026-11-06, so December
+is on no calendar; `schedule/cache/` does not exist on this PC (the ICS files live only on the
+laptop), so the import has to happen from there or the files have to be regenerated here. Dec 10
+Replay (call 17:00) has no chain; import before 12/09 or that nudge cannot carry the chain head.
+`schedule/pbs-shifts.json` here is still the webhook URL (seventeenth scheduled run here to hit it).
+
+**Latest (2026-12-02 21:30, T2 SCHED-NUDGE, U1 CC-SECRETARY unattended, this desktop): LOG IT
+check, fourteenth miss across both machines.** Fired on time. Both engines answered: Reclaim MCP
+(`get_schedule` 12/02–12/03) and the Google Calendar connector (`[MAIN]` full-text "LOG IT";
+`Work – Shifts` and `Work – Prep Blocks` for 12/03). No `💰 LOG IT` event exists for 12/02.
+Tomorrow (Thu 12/03) is a morning cast: first block `🎛 T-45 STREAM PREP` 09:15, nothing before
+08:00, no shift, no chain, so the title it should carry is the plain `💰 LOG IT · earned today?
+2 taps`, 21:30–21:35, reminder 0. Not created (the brief forbids it unattended). Tonight's slot sits
+inside `🎞 MOVIE 🔒` 19:45–21:45; nothing crosses 23:00 either day. Written: one section in
+`schedule/proposals.md`, one `nudge-check` line (`ok: false`) in `schedule/changes.log.jsonl`, this
+block, one `to-face` note. No calendar write, no commit, nothing deleted, no code touched.
+**Seen:** `Work – Shifts` and `Work – Prep Blocks` last changed 2026-11-06 (connector metadata), so
+the December ICS files in `schedule/cache/` are still not imported and the Dec 10 Replay shift (call
+17:00) is on no calendar; import before 12/09 or that nudge cannot carry the chain head.
+`schedule/pbs-shifts.json` on this PC is still the webhook URL (sixteenth scheduled run here to hit
+it); the laptop's December rows never reached this machine (gitignored).
 
 **Latest (2026-11-28 21:30, T2 SCHED-NUDGE, CC-SECRETARY unattended, the LAPTOP WF_LaptopMain):
 LOG IT check, fifth miss.** Fired on time. Both engines answered this session: Reclaim MCP
@@ -2838,3 +3033,14 @@ Still outstanding from earlier:
 - **The `@theme` colour-key swap is unimplemented**, so no sprite may use `@mask-dark`,
   `@mask-light` or `@signal`.
 - **A tilesheet-CELL palette** — pick an arbitrary cell from a vendor sheet, not just a baked key.
+
+## 2026-12-04 evening: StreamTools clipper humour engine (JARVIS-PRIME)
+
+Done and live on the hub: humour engine (laughter detector, transcript cues, chat mood, fusion with moment
+types, learning) and refined trims (three suggested cuts, richer Trim editor). 445 of 445 tests. Details,
+open items and landmines: `codex/projects/streamtools.md`, section "Clipper humour engine and refined
+trims". Waiting on William: the blind laugh check at
+`Z:/StreamTools/_test/humor/laughter/check/index.html`; when he says "laugh check done", read
+`laugh-check-answers.json` from his Downloads folder against `check/key.json`, report precision for the
+new detector and the old rule, and retrain or reweight. Nothing was committed (StreamTools is not a git
+repo). Do not re-analyse the 2026-12-01 stream without his word: it replaces 4 pending clips.

@@ -68,6 +68,23 @@ import {
   SAY_NO_INDICATOR,
   SAY_OFF,
   SAY_STOPPED,
+  HAND_CLICK_MS,
+  SAY_AFTER_HAND_CLICK,
+  SAY_CAMERA_GONE,
+  SAY_CHECK_PAUSED,
+  SAY_DAEMON_STOPPED,
+  SAY_EMERGENCY_STOPPED,
+  SAY_GESTURE_PRESS,
+  SAY_IN_WORKBENCH,
+  SAY_ARM_INSIDE,
+  SAY_ARM_WORKBENCH,
+  SAY_OUT_OF_WORKBENCH,
+  WORKBENCH_ASK_LIVES_MS,
+  WORKBENCH_OPEN_MS,
+  WORKBENCH_OUT_MS,
+  sayOutRefused,
+  SAY_TURN_STOP_PAUSED,
+  SAY_VOICE_PAUSED,
   agentSurfaceBounds,
   createGestureOs,
   elevatedFromGroups,
@@ -164,6 +181,8 @@ class FakeDaemon implements GestureDaemon {
   phase: DaemonState['phase'] = 'stopped';
   hello: DaemonHello | null = null;
   checkAnswer: DaemonCheck | null = { type: 'check', lines: DAEMON_LINES, took_ms: 1100 };
+  /** `DaemonState.checkRefused`: why the last answer to a check was refused by the sanitiser. */
+  checkRefused: string | null = null;
   haptics: string[] = [];
   /** Every haptic as it was asked for: the pattern and the strength handed over with it. */
   hapticCalls: { pattern: string; strength: number | null | undefined }[] = [];
@@ -189,7 +208,7 @@ class FakeDaemon implements GestureDaemon {
   }
   stop(): Promise<void> { this.log.push('daemon.stop'); this.phase = 'stopped'; this.hello = null; return Promise.resolve(); }
   state(): DaemonState {
-    return { phase: this.phase, hello: this.hello, status: this.lastStatus, port: 7421, watchPort: null, version: '0.1.0', restarts: 0, say: null, stderrTail: [], counters: { messages: this.messages, frames: 0, parseFailures: 0, seqGaps: 0, handsDropped: this.handsDropped } };
+    return { phase: this.phase, hello: this.hello, status: this.lastStatus, port: 7421, watchPort: null, version: '0.1.0', restarts: 0, say: null, checkRefused: this.checkRefused, stderrTail: [], counters: { messages: this.messages, frames: 0, parseFailures: 0, seqGaps: 0, handsDropped: this.handsDropped } };
   }
   check(): Promise<DaemonCheck | null> { this.log.push('daemon.check'); return Promise.resolve(this.checkAnswer); }
   haptic(pattern: 'tick' | 'double' | 'long', strength?: number | null): boolean { if (!this.takesHaptic) return false; this.haptics.push(pattern); this.hapticCalls.push({ pattern, strength }); return true; }
@@ -304,6 +323,8 @@ interface RigOptions {
   idle?: () => void;
   /** What each daemon made answers `start()` with, in the order they are made. Default: ready. */
   starts?: DaemonStartResult[];
+  /** The JARVIS window's side of "ARM opens the Workbench" is wired (index.ts `openWorkbench`). */
+  workbench?: boolean;
 }
 
 class Rig {
@@ -338,6 +359,11 @@ class Rig {
   presence: boolean | undefined = undefined;
   /** The watch block of the frames `frame` builds. Null is no watch streaming: camera only (S11). */
   watch: FrameWatch | null = null;
+  /** The machine's next step throws this, once. */
+  throwNext: Error | null = null;
+  /** With `workbench: true`: what the JARVIS window answers when ARM asks for the globe, and how often it was asked. */
+  workbenchOpens = true;
+  workbenchAsks = 0;
   readonly svc: GestureOsService;
   private seq = 0;
 
@@ -362,7 +388,13 @@ class Rig {
       },
       createMachine: (config) => {
         const real = createOsControl(config);
-        return { step: (input) => { this.inputs.push(input); const out = real.step(input); this.outputs.push(out); return out; } };
+        return {
+          step: (input) => {
+            const fail = this.throwNext;
+            if (fail) { this.throwNext = null; throw fail; }
+            this.inputs.push(input); const out = real.step(input); this.outputs.push(out); return out;
+          }
+        };
       },
       confirmRects: () => this.confirmRects(),
       nativeQuestion: () => this.nativeQuestion(),
@@ -390,7 +422,8 @@ class Rig {
       log: (line) => { this.log.push(`log ${line}`); },
       expectedWire: WIRE_VERSION,
       ...(options.allowTestSources ? { allowTestSources: true } : {}),
-      ...(options.idleAfterMs !== undefined ? { idleAfterMs: options.idleAfterMs } : {})
+      ...(options.idleAfterMs !== undefined ? { idleAfterMs: options.idleAfterMs } : {}),
+      ...(options.workbench ? { openWorkbench: () => { this.workbenchAsks += 1; return this.workbenchOpens; } } : {})
     };
     this.svc = createGestureOs(deps);
     // The helper's own idle reports.
@@ -1100,6 +1133,21 @@ describe('hands the daemon left out and hands the sanitiser dropped are shown in
     expect(rig.svc.status().check?.[5]?.state).toBe('pass');
     expect(rig.svc.status().say).toBeNull();
     expect(rig.svc.resume()).toMatchObject({ ok: true, say: null });
+  });
+
+  it('an answer main refused is said as that, with why, never as a daemon that did not answer (2026-12-04)', async () => {
+    const rig = new Rig();
+    await rig.on();
+    rig.daemon.checkAnswer = null;
+    rig.daemon.checkRefused = 'line 3 (camera-streams): its value is 2049 characters, over the 2048 allowed';
+    await rig.svc.check();
+    const said = 'The daemon answered the systems check, and SkynetOS could not read the answer: line 3 (camera-streams): its value is 2049 characters, over the 2048 allowed.';
+    expect(rig.svc.status().check?.slice(0, 6).every((line) => line.state === 'fail' && line.say === said)).toBe(true);
+    expect(rig.svc.status().say).toBe(`Sidecar: ${said}`);
+    // Without a refusal, a ready daemon that gave nothing is still the silence it was.
+    rig.daemon.checkRefused = null;
+    await rig.svc.check();
+    expect(rig.svc.status().say).toBe('Sidecar: The daemon did not answer the systems check in time.');
   });
 
   it('a failing model line is said in the daemon\'s own words: the count is not folded into the sentence', async () => {
@@ -2083,7 +2131,11 @@ describe('what a sentence may ask of gesture control, carried out in main', () =
     expect(voiceOnly).not.toMatch(/setGestureOsEnabled|rearmGestureOs|gestureOs:/);
 
     const index = readFileSync(resolve(__dirname, '../src/main/index.ts'), 'utf8');
-    expect(index).toContain('void pauseIfArmed(gestureVoiceApi)');
+    // The turn engine's stop may be handed the sentence api or its twin that says `turn-stop` (2026-12-05).
+    expect(index).toMatch(/void pauseIfArmed\((gestureVoiceApi|gestureTurnStopApi)\)/);
+    const turnStop = service.slice(service.indexOf('export const gestureTurnStopApi = {'), service.indexOf('};', service.indexOf('export const gestureTurnStopApi = {')));
+    expect(turnStop).toContain('...gestureVoiceApi');
+    expect(turnStop).not.toMatch(/setEnabled|rearm/);
     expect(index).toContain('onHologramClosed(() => gestureOsIndicatorHidden());');
     expect(index).toContain('onHologramMinimized(() => gestureOsIndicatorHidden());');
   });
@@ -2788,7 +2840,12 @@ describe('a sentence does not arm by itself: the service waits for a hand', () =
     const { readFileSync } = await import('node:fs');
     const { resolve } = await import('node:path');
     const service = readFileSync(resolve(__dirname, '../src/main/services/gesture-os.ts'), 'utf8');
-    expect(service).toContain("return theService().resume(by === 'hand' ? 'hand' : 'sentence'); }");
+    expect(service).toContain("return theService().resume(by === 'hand' ? 'hand' : 'sentence');");
+    // 2026-12-05: two more literals, each its own: the globe taken out by a person's press, or by words.
+    expect(service).toContain("if (by === OUT_BY_HAND) return theService().workbenchOut('hand');");
+    expect(service).toContain("if (by === OUT_BY_SENTENCE) return theService().workbenchOut('sentence');");
+    // And a pause: words say so (the status then names a sentence); anything else is his press. Both pause alike.
+    expect(service).toContain("return theService().pause(by === PAUSE_BY_SENTENCE ? 'voice' : 'press');");
     expect(service).toContain("resume: (): GestureOsReply => theService().resume('sentence'),");
     const ipc = readFileSync(resolve(__dirname, '../src/main/ipc.ts'), 'utf8');
     expect(ipc).toContain("'gestureOs:resume': (by) => resumeGestureOs(by),");
@@ -3298,5 +3355,455 @@ describe('gestureOs:state', () => {
     rig.svc.pause();
     expect(rig.published.length).toBeGreaterThan(before);
     expect(rig.last().phase).toBe('paused');
+  });
+});
+
+// ── why it paused (2026-12-05) ───────────────────────────────────────────────────────────────────
+
+/*
+ * His first real session: "it also turned itself off two times, or at least I wasn't aware of how I
+ * turned the program off." Every way out of ARMED that is not his own press on PAUSE now leaves its
+ * reason in the status (`pausedBy`), pushed at once, kept until he arms again, and cleared by that.
+ */
+describe('every way out of ARMED that he did not ask for says why, until he arms again (pausedBy)', () => {
+  /** It left ARMED for `code`: in the status, in the last push, stamped with the wall clock, and logged. */
+  function says(rig: Rig, code: string, say?: string): void {
+    const why = rig.svc.status().pausedBy;
+    expect(why).toMatchObject({ code });
+    if (say !== undefined) expect(why!.say).toBe(say);
+    expect(why!.at).toBeGreaterThanOrEqual(T0);
+    expect(why!.at).toBeLessThanOrEqual(rig.clock.now);
+    expect(rig.last().pausedBy).toEqual(why);
+    expect(rig.log.some((line) => line.startsWith(`log paused (${code})`))).toBe(true);
+  }
+
+  /** A press on ARM clears it: armed, and nothing to explain. */
+  function armClears(rig: Rig): void {
+    // A moment for him to reach for it, and for the helper to report what the last batch let go of.
+    rig.clock.advance(100);
+    const reply = rig.svc.resume('hand');
+    expect(reply).toMatchObject({ ok: true, status: { phase: 'armed', pausedBy: null } });
+    expect(rig.last().pausedBy).toBeNull();
+  }
+
+  /** A whole click a hand made: in, closed, open again. The left button went down and came up. */
+  function handClicks(rig: Rig): void {
+    rig.engage();
+    rig.play(120, (t) => [hand(blendPose(OPEN, PINCH, t))]);
+    rig.play(60, () => [hand(PINCH)]);
+    rig.play(120, (t) => [hand(blendPose(PINCH, OPEN, t))]);
+    expect(rig.commands().some((c) => c.op === 'button' && c.button === 'left' && !c.down)).toBe(true);
+  }
+
+  it('nothing to say at a start, while armed, or after his own press on PAUSE', async () => {
+    const rig = new Rig();
+    await rig.on();
+    expect(rig.svc.status()).toMatchObject({ phase: 'paused', pausedBy: null });
+    expect(rig.svc.resume('hand').status.pausedBy).toBeNull();
+    rig.play(300, () => [hand(OPEN)]);
+    rig.svc.pause();
+    expect(rig.svc.status()).toMatchObject({ phase: 'paused', pausedBy: null });
+    expect(rig.log).toContain('log left ARMED: PAUSE was pressed');
+  });
+
+  it('the JARVIS window minimised or closed', async () => {
+    const rig = new Rig();
+    await rig.armed();
+    rig.svc.indicatorHidden();
+    expect(rig.svc.status().phase).toBe('paused');
+    says(rig, 'indicator-hidden', SAY_INDICATOR_GONE);
+    expect(rig.svc.status().pausedBy!.afterHandClick).toBe(false);
+    armClears(rig);
+  });
+
+  it('a display added, removed or changed', async () => {
+    const rig = new Rig();
+    await rig.armed();
+    rig.svc.displayChanged();
+    says(rig, 'displays-changed', SAY_DISPLAYS);
+    armClears(rig);
+  });
+
+  it('the daemon stopping: a fault while it is started again, then paused, and still saying why', async () => {
+    const rig = new Rig();
+    await rig.armed();
+    rig.daemon.emit({ kind: 'down', why: 'it exited with code 1', restarting: true });
+    expect(rig.svc.status().phase).toBe('fault');
+    says(rig, 'daemon-lost', SAY_DAEMON_RESTARTING);
+    rig.daemon.emit({ kind: 'ready', hello: HELLO, restarted: true });
+    expect(rig.svc.status()).toMatchObject({ phase: 'paused', say: SAY_DAEMON_BACK, pausedBy: { code: 'daemon-lost' } });
+    armClears(rig);
+  });
+
+  it('the daemon stopping for a moment, said in its own words when it is not being started again', async () => {
+    const rig = new Rig();
+    await rig.armed();
+    rig.daemon.emit({ kind: 'down', why: 'it exited', restarting: false });
+    says(rig, 'daemon-lost', SAY_DAEMON_STOPPED);
+  });
+
+  it('a daemon that was started again, whose going nobody heard', async () => {
+    const rig = new Rig();
+    await rig.armed();
+    rig.daemon.emit({ kind: 'ready', hello: HELLO, restarted: true });
+    expect(rig.svc.status().phase).toBe('paused');
+    says(rig, 'daemon-restarted', SAY_DAEMON_BACK);
+    armClears(rig);
+  });
+
+  it('the camera leaving the USB bus', async () => {
+    const rig = new Rig();
+    await rig.armed();
+    rig.daemon.emit({ kind: 'hello', hello: { ...HELLO, device: null } });
+    says(rig, 'camera-gone', SAY_CAMERA_GONE);
+    rig.daemon.emit({ kind: 'hello', hello: HELLO });
+    expect(rig.svc.status()).toMatchObject({ phase: 'paused', pausedBy: { code: 'camera-gone' } });
+    armClears(rig);
+  });
+
+  it('a button the injector reports held that gestures did not press', async () => {
+    const rig = new Rig();
+    await rig.armed();
+    const LEFT: HeldState = { left: true, right: false, ctrl: false };
+    rig.inj.stuck = { left: true };
+    rig.inj.held = { ...LEFT };
+    rig.clock.advance(OWED_AFTER_MS + 200);
+    expect(rig.svc.status().phase).toBe('paused');
+    says(rig, 'held-unasked', sayOwed(LEFT));
+    // Refused while it is owed, and the reason stands.
+    expect(rig.svc.resume('hand').ok).toBe(false);
+    expect(rig.svc.status().pausedBy).toMatchObject({ code: 'held-unasked' });
+    rig.inj.handClick();
+    rig.clock.advance(200);
+    armClears(rig);
+  });
+
+  it('the gesture machine throwing', async () => {
+    const rig = new Rig();
+    await rig.armed();
+    rig.throwNext = new Error('a bad frame');
+    rig.frame([hand(OPEN)]);
+    expect(rig.svc.status().phase).toBe('paused');
+    says(rig, 'machine-error');
+    expect(rig.svc.status().pausedBy!.say).toMatch(/a bad frame/);
+    armClears(rig);
+  });
+
+  it('the hands going into the Workbench; coming out it stays paused and still says why', async () => {
+    const rig = new Rig();
+    await rig.armed();
+    rig.svc.setRoute('workbench');
+    // Armed going in: a person's press that takes the globe out goes on on the desktop, and it says so.
+    says(rig, 'workbench', SAY_ARM_INSIDE);
+    rig.svc.setRoute('desktop');
+    expect(rig.svc.status()).toMatchObject({ phase: 'paused', pausedBy: { code: 'workbench' } });
+    armClears(rig);
+  });
+
+  it('a systems check', async () => {
+    const rig = new Rig();
+    await rig.armed();
+    await rig.svc.check();
+    expect(rig.svc.status().phase).toBe('paused');
+    says(rig, 'check', SAY_CHECK_PAUSED);
+    armClears(rig);
+  });
+
+  it('a sentence, and a stop for JARVIS, each say which', async () => {
+    const rig = new Rig();
+    await rig.armed();
+    rig.svc.pause('voice');
+    says(rig, 'voice', SAY_VOICE_PAUSED);
+    armClears(rig);
+    rig.svc.pause('turn-stop');
+    says(rig, 'turn-stop', SAY_TURN_STOP_PAUSED);
+    armClears(rig);
+  });
+
+  it('the emergency stop: STOPPED says so; after RE-ARM, paused, it still says why', async () => {
+    const rig = new Rig();
+    await rig.armed();
+    rig.pressStopKey!();
+    expect(rig.svc.status().phase).toBe('stopped');
+    says(rig, 'emergency-stop', SAY_EMERGENCY_STOPPED);
+    rig.inj.handMoves(rig.clock.now);
+    expect(rig.svc.rearm().status).toMatchObject({ phase: 'paused', pausedBy: { code: 'emergency-stop' } });
+    armClears(rig);
+  });
+
+  it('PAUSE pressed a moment after a click a HAND made, with the real mouse untouched: a hand pressed it', async () => {
+    const rig = new Rig();
+    await rig.armed();
+    handClicks(rig);
+    rig.svc.pause();
+    says(rig, 'gesture-press', SAY_GESTURE_PRESS);
+    expect(rig.svc.status().pausedBy!.afterHandClick).toBe(true);
+    armClears(rig);
+  });
+
+  it('PAUSE pressed after the real mouse moved, or long after the hand\'s click, is his own press', async () => {
+    const moved = new Rig();
+    await moved.armed();
+    handClicks(moved);
+    moved.inj.handMoves(moved.clock.now);
+    moved.svc.pause();
+    expect(moved.svc.status()).toMatchObject({ phase: 'paused', pausedBy: null });
+
+    const later = new Rig();
+    await later.armed();
+    handClicks(later);
+    later.play(HAND_CLICK_MS + 200, () => [hand(OPEN)]);
+    later.svc.pause();
+    expect(later.svc.status()).toMatchObject({ phase: 'paused', pausedBy: null });
+  });
+
+  it('a pause of any kind just after a hand\'s click says that click most likely did it', async () => {
+    const rig = new Rig();
+    await rig.armed();
+    handClicks(rig);
+    rig.svc.indicatorHidden();
+    says(rig, 'indicator-hidden');
+    expect(rig.svc.status().pausedBy).toMatchObject({ afterHandClick: true, say: `${SAY_INDICATOR_GONE} ${SAY_AFTER_HAND_CLICK}` });
+  });
+
+  it('already paused, a later event does not overwrite why it left ARMED', async () => {
+    const rig = new Rig();
+    await rig.armed();
+    rig.svc.indicatorHidden();
+    rig.svc.displayChanged();
+    await rig.svc.check();
+    rig.svc.pause('voice');
+    rig.svc.pause();
+    expect(rig.svc.status().pausedBy).toMatchObject({ code: 'indicator-hidden' });
+    // A refused arm leaves it standing too: it is still the answer.
+    rig.indicatorCanShow = false;
+    expect(rig.svc.resume('hand').ok).toBe(false);
+    expect(rig.svc.status().pausedBy).toMatchObject({ code: 'indicator-hidden' });
+  });
+
+  it('switched off, and on again: nothing to explain (S2: every start is paused, and says so itself)', async () => {
+    const rig = new Rig();
+    await rig.armed();
+    rig.svc.displayChanged();
+    expect(rig.svc.status().pausedBy).not.toBeNull();
+    await rig.svc.setEnabled(false);
+    expect(rig.svc.status().pausedBy).toBeNull();
+    await rig.on();
+    expect(rig.svc.status()).toMatchObject({ phase: 'paused', pausedBy: null });
+  });
+});
+
+// ── ARM opens the Workbench; coming out by his own press goes on on the desktop (2026-12-05) ─────
+
+/*
+ * William, 2026-12-05: "Yes to pause cursor control in workbench, agreed to open Jarvis inside the
+ * workbench ... I think ARM should open the workbench, and if the user leaves the workbench gesture
+ * control continues for the out of workbench experience as the cursor control / desktop control etc".
+ *
+ * The JARVIS window's side is two calls: ARM asks it to go inside (`openWorkbench`, index.ts), and the
+ * window, its globe back out, says whose press took it out (`workbenchOut`). Between them the route is
+ * changed by the Workbench's own road (services/workbench-hands.ts `setRoute`), as before.
+ */
+describe('ARM opens the Workbench, and a person\'s press that takes the globe out arms the desktop', () => {
+  /** On, paused, the window's side wired; ARM pressed; the window went inside. */
+  async function inside(): Promise<Rig> {
+    const rig = new Rig({ workbench: true });
+    await rig.on();
+    const reply = rig.svc.resume('hand');
+    expect(reply).toMatchObject({ ok: true, code: 'workbench', say: SAY_ARM_WORKBENCH, status: { phase: 'paused' } });
+    expect(rig.workbenchAsks).toBe(1);
+    rig.svc.setRoute('workbench');
+    return rig;
+  }
+  /** The window has put the globe back (the route), and says whose press it was. */
+  function out(rig: Rig, by: 'hand' | 'sentence') {
+    rig.svc.setRoute('desktop');
+    rig.clock.advance(400);
+    return rig.svc.workbenchOut(by);
+  }
+
+  it('ARM (a press): the JARVIS window is asked to go inside, every check made first; the desktop stays paused and clicks nothing', async () => {
+    const rig = await inside();
+    expect(rig.indicatorShown).toBeGreaterThanOrEqual(1);
+    // Nothing was resumed on the desktop: the machine never saw `resume`.
+    expect(rig.inputs.some((input) => input.resume)).toBe(false);
+    expect(rig.svc.status()).toMatchObject({ phase: 'paused', say: SAY_ARM_INSIDE });
+    expect(rig.svc.route()).toBe('workbench');
+    rig.pinchAndHold();
+    expect(rig.downs()).toBe(0);
+
+    // Refused by a check: the window is not asked, and the reason is said.
+    const blocked = new Rig({ workbench: true, displays: [PRIMARY] });
+    await blocked.on();
+    const no = blocked.svc.resume('hand');
+    expect(no.ok).toBe(false);
+    expect(no.say).toMatch(/Input path/);
+    expect(blocked.workbenchAsks).toBe(0);
+  });
+
+  it('out by OUT, Esc or F11 (a person\'s press): armed on the desktop, nothing left to explain', async () => {
+    const rig = await inside();
+    const reply = out(rig, 'hand');
+    expect(reply).toMatchObject({ ok: true, status: { phase: 'armed', pausedBy: null } });
+    expect(rig.svc.route()).toBe('desktop');
+    rig.pinchAndHold();
+    expect(rig.downs()).toBe(1);
+  });
+
+  it('out by a person\'s press, and a check refuses: paused, and it says which', async () => {
+    const rig = await inside();
+    rig.indicatorCanShow = false;
+    const reply = out(rig, 'hand');
+    expect(reply.ok).toBe(false);
+    expect(reply.status).toMatchObject({ phase: 'paused', pausedBy: { code: 'workbench-out', say: sayOutRefused(SAY_NO_INDICATOR) } });
+    expect(rig.last().pausedBy).toMatchObject({ code: 'workbench-out' });
+    // ARM itself still works afterwards, and clears it.
+    rig.indicatorCanShow = true;
+    rig.svc.setRoute('desktop');
+    expect(rig.svc.resume('hand')).toMatchObject({ ok: true, code: 'workbench' });
+  });
+
+  it('out by words ("step out"): the show-hand wait, and the hand that is shown arms the DESKTOP', async () => {
+    const rig = await inside();
+    const reply = out(rig, 'sentence');
+    expect(reply).toMatchObject({ ok: true, code: 'show-hand', say: SAY_SHOW_HAND });
+    expect(rig.svc.status()).toMatchObject({ phase: 'paused', indicator: { state: 'paused', reason: 'show-hand' } });
+    rig.showHandMotion();
+    expect(rig.svc.status().phase).toBe('armed');
+    expect(rig.svc.route()).toBe('desktop');
+    // Not back into the globe: the Workbench was asked for once, by the ARM.
+    expect(rig.workbenchAsks).toBe(1);
+  });
+
+  it('a press the desktop helper may have made is words too', async () => {
+    const rig = await inside();
+    rig.automation = true;
+    expect(out(rig, 'hand')).toMatchObject({ code: 'show-hand' });
+    expect(rig.svc.status().phase).toBe('paused');
+  });
+
+  it('the JARVIS window hidden or closed while inside: paused, nothing goes on, and it says why', async () => {
+    for (const order of ['hidden-first', 'route-first'] as const) {
+      const rig = await inside();
+      if (order === 'hidden-first') { rig.svc.indicatorHidden(); rig.svc.setRoute('desktop'); } else { rig.svc.setRoute('desktop'); rig.svc.indicatorHidden(); }
+      const reply = rig.svc.workbenchOut('hand');
+      expect(reply, order).toMatchObject({ ok: true, say: null, status: { phase: 'paused' } });
+      expect(rig.svc.status().pausedBy, order).toMatchObject({ code: 'indicator-hidden' });
+      expect(rig.inputs.some((input) => input.resume), order).toBe(false);
+    }
+  });
+
+  it('a display change, the emergency stop, PAUSE or a check while inside: nothing goes on', async () => {
+    const cases: [string, (rig: Rig) => void | Promise<unknown>, string | null][] = [
+      ['display', (rig) => rig.svc.displayChanged(), 'displays-changed'],
+      ['stop key', (rig) => rig.pressStopKey!(), 'emergency-stop'],
+      ['PAUSE', (rig) => { rig.svc.pause(); }, null],
+      ['check', (rig) => rig.svc.check(), 'check']
+    ];
+    for (const [name, act, code] of cases) {
+      const rig = await inside();
+      await act(rig);
+      const reply = out(rig, 'hand');
+      expect(reply.status.phase, name).not.toBe('armed');
+      expect(rig.inputs.some((input) => input.resume), name).toBe(false);
+      if (code) expect(rig.svc.status().pausedBy, name).toMatchObject({ code });
+      else expect(rig.svc.status().pausedBy, name).toBeNull();
+    }
+  });
+
+  it('inside without ARM (F11 while paused): out by his press leaves it paused, and says nothing', async () => {
+    const rig = new Rig({ workbench: true });
+    await rig.on();
+    rig.svc.setRoute('workbench');
+    expect(rig.svc.status().say).toBe(SAY_IN_WORKBENCH);
+    expect(out(rig, 'hand')).toMatchObject({ ok: true, say: null, status: { phase: 'paused', pausedBy: null } });
+  });
+
+  it('inside while ARMED (F11 with hands armed): out by his press goes on armed', async () => {
+    const rig = new Rig({ workbench: true });
+    // Armed on the desktop the old way (the window could not be asked), then F11.
+    rig.workbenchOpens = false;
+    await rig.armed();
+    rig.svc.setRoute('workbench');
+    expect(rig.svc.status()).toMatchObject({ phase: 'paused', say: SAY_ARM_INSIDE });
+    expect(out(rig, 'hand').status.phase).toBe('armed');
+  });
+
+  it('ARM pressed while already inside: the hands go on onto the desktop when he comes out', async () => {
+    const rig = new Rig({ workbench: true });
+    await rig.on();
+    rig.svc.setRoute('workbench');
+    expect(rig.svc.resume('hand')).toMatchObject({ ok: true, say: SAY_ARM_INSIDE, status: { phase: 'paused' } });
+    expect(rig.workbenchAsks).toBe(0);
+    // A SENTENCE inside is still refused: the show-hand motion would be read by the globe too. It says the way that arms.
+    expect(rig.svc.resume('sentence')).toMatchObject({ ok: false, say: SAY_ARM_INSIDE });
+    expect(out(rig, 'hand').status.phase).toBe('armed');
+  });
+
+  it('coming out says why it is paused until the window says whose press it was; too late, nothing goes on', async () => {
+    const rig = await inside();
+    rig.svc.setRoute('desktop');
+    expect(rig.svc.status()).toMatchObject({ phase: 'paused', pausedBy: { code: 'workbench', say: SAY_OUT_OF_WORKBENCH } });
+    rig.clock.advance(WORKBENCH_OUT_MS + 100);
+    expect(rig.svc.workbenchOut('hand')).toMatchObject({ ok: true, say: null, status: { phase: 'paused' } });
+    // Said once: a second word from the window changes nothing either.
+    expect(rig.svc.workbenchOut('hand').status.phase).toBe('paused');
+  });
+
+  it('ARM by words: the show-hand wait first, then into the Workbench', async () => {
+    const rig = new Rig({ workbench: true });
+    await rig.on();
+    expect(rig.svc.resume('sentence')).toMatchObject({ code: 'show-hand' });
+    rig.showHandMotion();
+    expect(rig.workbenchAsks).toBe(1);
+    expect(rig.svc.status()).toMatchObject({ phase: 'paused', say: SAY_ARM_WORKBENCH });
+  });
+
+  it('a Workbench that does not open: the next ARM after WORKBENCH_OPEN_MS arms the desktop, as ARM always did', async () => {
+    const rig = new Rig({ workbench: true });
+    await rig.on();
+    expect(rig.svc.resume('hand')).toMatchObject({ code: 'workbench' });
+    rig.clock.advance(1000);
+    // Pressed again soon: asked again (the window may still be loading).
+    expect(rig.svc.resume('hand')).toMatchObject({ code: 'workbench' });
+    rig.clock.advance(WORKBENCH_OPEN_MS);
+    expect(rig.svc.resume('hand')).toMatchObject({ ok: true, status: { phase: 'armed' } });
+    expect(rig.workbenchAsks).toBe(2);
+
+    // An ask long gone is forgotten: ARM, much later, asks for the globe again.
+    const later = new Rig({ workbench: true });
+    await later.on();
+    later.svc.resume('hand');
+    later.clock.advance(WORKBENCH_ASK_LIVES_MS + 100);
+    expect(later.svc.resume('hand')).toMatchObject({ code: 'workbench', status: { phase: 'paused' } });
+    expect(later.workbenchAsks).toBe(2);
+  });
+
+  it('an ask that never went in is forgotten: F11 long afterwards carries nothing, a slow window in time still does', async () => {
+    const late = new Rig({ workbench: true });
+    await late.on();
+    expect(late.svc.resume('hand')).toMatchObject({ code: 'workbench' });
+    late.clock.advance(WORKBENCH_ASK_LIVES_MS + 100);
+    late.svc.setRoute('workbench');
+    expect(late.svc.status().say).toBe(SAY_IN_WORKBENCH);
+    expect(out(late, 'hand').status.phase).toBe('paused');
+
+    const slow = new Rig({ workbench: true });
+    await slow.on();
+    slow.svc.resume('hand');
+    slow.clock.advance(WORKBENCH_OPEN_MS + 2000);
+    slow.svc.setRoute('workbench');
+    expect(out(slow, 'hand').status.phase).toBe('armed');
+  });
+
+  it('a window side that cannot be asked, or is not wired: ARM arms the desktop, as before', async () => {
+    const refusing = new Rig({ workbench: true });
+    refusing.workbenchOpens = false;
+    await refusing.on();
+    expect(refusing.svc.resume('hand')).toMatchObject({ ok: true, status: { phase: 'armed' } });
+    const unwired = new Rig();
+    await unwired.on();
+    expect(unwired.svc.resume('hand')).toMatchObject({ ok: true, status: { phase: 'armed' } });
+    expect(unwired.svc.workbenchOut('hand')).toMatchObject({ ok: true, say: null });
   });
 });

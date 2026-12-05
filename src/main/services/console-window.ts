@@ -111,6 +111,15 @@ export function showConsole(): void {
   win.focus();
 }
 
+/** Show the console with one agent's tab in front. False when this run has no console window. */
+export function showAgentInConsole(boardId: string, nodeId: string): boolean {
+  const win = consoleWindow();
+  if (!win) return false;
+  showConsole();
+  win.webContents.send('console:focus', { boardId, nodeId });
+  return true;
+}
+
 /** Send one event to the console window and to every paired device. */
 export function toConsole(event: EventName, payload: unknown): void {
   const win = consoleWindow();

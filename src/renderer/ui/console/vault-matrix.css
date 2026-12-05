@@ -1,0 +1,153 @@
+/*
+ * The vault matrix (docs/12; ui/console/vault-matrix.tsx): an agent's Obsidian vault as a turning
+ * cloud of dots. The same instrument as console.css: every size a multiple of --p, every colour a
+ * --cx-* variable, nothing blurs, fades, rounds or is see-through (docs/02 § Anti-mush). The cloud
+ * itself is a canvas of whole pixels scaled up a whole number of times, never smoothed.
+ */
+
+.vm {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  min-width: 0;
+  border-top: var(--p) solid var(--cx-line);
+  background: var(--cx-bg);
+}
+
+.vm-head {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: calc(6 * var(--p));
+  min-width: 0;
+  padding: calc(3 * var(--p)) calc(8 * var(--p));
+  background: var(--cx-panel);
+  color: var(--cx-dim);
+  white-space: nowrap;
+}
+.vm-title { color: var(--cx-ink); }
+.vm-name { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--cx-bright); text-transform: none; }
+.vm-counts { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+
+.vm-fold,
+.vm-mini {
+  font: inherit;
+  text-transform: uppercase;
+  flex: 0 0 auto;
+  min-height: calc(20 * var(--p));
+  padding: 0 calc(6 * var(--p));
+  background: var(--cx-raise);
+  color: var(--cx-ink);
+  border: var(--p) solid var(--cx-line);
+  cursor: pointer;
+}
+.vm-fold:hover,
+.vm-mini:hover:not(:disabled) { border-color: var(--cx-ink); color: var(--cx-bright); }
+.vm-mini[aria-pressed="true"] { border-color: var(--cx-copper); color: var(--cx-copper); }
+.vm-mini:disabled { color: var(--cx-line); cursor: default; }
+.vm-fold:focus-visible,
+.vm-mini:focus-visible { outline: var(--p) solid var(--cx-bright); outline-offset: var(--p); }
+
+/* The cloud: --vm-h tall, or the parent's height when it gives the block one in a flex column. */
+.vm-stage {
+  position: relative;
+  flex: 1 1 auto;
+  min-height: var(--vm-h, calc(200 * var(--p)));
+  overflow: hidden;
+  cursor: grab;
+  outline: none;
+  touch-action: none;
+}
+.vm-stage.dragging { cursor: grabbing; }
+.vm-stage:focus-visible { box-shadow: inset 0 0 0 var(--p) var(--cx-bright); }
+.vm-canvas {
+  position: absolute;
+  left: 0;
+  top: 0;
+  display: block;
+  image-rendering: pixelated;
+}
+.compact .vm-stage { --vm-h: calc(150 * var(--p)); cursor: default; }
+
+.vm-foot {
+  flex: 0 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: calc(2 * var(--p));
+  min-width: 0;
+  padding: calc(3 * var(--p)) calc(8 * var(--p)) calc(4 * var(--p));
+  color: var(--cx-dim);
+}
+.vm-focus,
+.vm-hint,
+.vm-access { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.vm-focus { color: var(--cx-text); }
+.vm-note { color: var(--cx-bright); text-transform: none; }
+.vm-folder { color: var(--cx-dim); text-transform: none; }
+.vm-warn { color: var(--cx-warn); }
+.vm-fault { color: var(--cx-fault); }
+.vm-refused { color: var(--cx-warn); }
+.vm-path { color: var(--cx-text); text-transform: none; user-select: text; word-break: break-all; }
+
+/* LINK NOTES: the preview of a linking run, under the cloud; a header of buttons, then a scrolling body. */
+.vl {
+  flex: 0 0 auto;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  border-top: var(--p) solid var(--cx-line);
+  background: var(--cx-panel);
+  color: var(--cx-text);
+  outline: none;
+}
+.vl:focus-visible { box-shadow: inset 0 0 0 var(--p) var(--cx-bright); }
+.vl-head {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: calc(6 * var(--p));
+  min-width: 0;
+  padding: calc(3 * var(--p)) calc(8 * var(--p));
+  white-space: nowrap;
+}
+.vl-grow { flex: 1 1 auto; }
+.vl-body {
+  display: flex;
+  flex-direction: column;
+  gap: calc(2 * var(--p));
+  max-height: calc(180 * var(--p));
+  overflow-y: auto;
+  padding: 0 calc(8 * var(--p)) calc(4 * var(--p));
+  background: var(--cx-bg);
+}
+.vl-line { padding-top: calc(2 * var(--p)); color: var(--cx-text); overflow-wrap: anywhere; }
+.vl-done { color: var(--cx-ok); }
+.vl-dim { color: var(--cx-dim); }
+.vl-path { color: var(--cx-text); text-transform: none; user-select: text; overflow-wrap: anywhere; }
+.vl-list,
+.vl-notes,
+.vl-detail { list-style: none; margin: 0; padding: 0; }
+.vl-list > li { padding-top: calc(2 * var(--p)); overflow-wrap: anywhere; }
+.vl-note {
+  font: inherit;
+  display: block;
+  width: 100%;
+  min-height: calc(16 * var(--p));
+  padding: 0 calc(4 * var(--p));
+  text-align: left;
+  background: var(--cx-bg);
+  color: var(--cx-text);
+  border: var(--p) solid transparent;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+.vl-note:hover { border-color: var(--cx-line); }
+.vl-note:focus-visible { outline: var(--p) solid var(--cx-bright); outline-offset: calc(-1 * var(--p)); }
+.vl-sign { display: inline-block; width: calc(10 * var(--p)); color: var(--cx-ink); }
+/* The note's cap of topics and why, on a line of its own under its name: it wraps on the phone. */
+.vl-cap { display: block; padding-left: calc(10 * var(--p)); color: var(--cx-dim); overflow-wrap: anywhere; }
+.vl-detail { padding: calc(2 * var(--p)) 0 calc(4 * var(--p)) calc(14 * var(--p)); }
+.vl-detail > li { padding-top: var(--p); text-transform: none; overflow-wrap: anywhere; }
+.vl-mark { color: var(--cx-copper); }
+.vl-arrow { color: var(--cx-dim); text-transform: uppercase; }
+.vl-link { color: var(--cx-bright); }

@@ -19,7 +19,7 @@ import type { Socket } from 'node:net';
 import { resolve } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { HandFrame } from '../packages/shared/hand-frame.js';
-import { parseDaemonMessage, parseHello } from '../packages/shared/hand-frame-parse.js';
+import { MAX_CHECK_TEXT, parseDaemonMessage, parseHello } from '../packages/shared/hand-frame-parse.js';
 import {
   DAEMON_MAX_RESTARTS,
   SAY_NOT_INSTALLED,
@@ -433,6 +433,25 @@ describe('the socket, over real loopback with the runtime\'s own WebSocket', () 
     const r = await rig();
     await r.daemon.start();
     expect(await r.daemon.check(60)).toBeNull();
+    expect(r.daemon.state().checkRefused).toBeNull();
+  });
+
+  it('an answer the sanitiser refuses is said at once, with why, not waited out as a silence (2026-12-04)', async () => {
+    const r = await rig();
+    await r.daemon.start();
+    const refused = JSON.parse(CHECK) as { lines: Record<string, unknown>[] };
+    refused.lines[2]!.value = 'x'.repeat(MAX_CHECK_TEXT + 1);
+    r.server.onRequest = (request) => { if (request['type'] === 'check') r.server.say(JSON.stringify(refused)); };
+    const began = Date.now();
+    expect(await r.daemon.check(10_000)).toBeNull();
+    expect(Date.now() - began).toBeLessThan(2_000);
+    expect(r.daemon.state().checkRefused).toBe('line 3 (camera-streams): its value is 2049 characters, over the 2048 allowed');
+    expect(r.daemon.state().counters.parseFailures).toBe(1);
+    expect(r.logs.some((line) => line.includes('refused the answer to the systems check') && line.includes('line 3 (camera-streams)'))).toBe(true);
+    // The next answer that reads is believed, and the refusal is not carried over to it.
+    r.server.onRequest = (request) => { if (request['type'] === 'check') r.server.say(CHECK); };
+    expect((await r.daemon.check())?.type).toBe('check');
+    expect(r.daemon.state().checkRefused).toBeNull();
   });
 
   it('sends only the closed set: haptic, mode, watch, calibration, exactly as the contract spells them', async () => {

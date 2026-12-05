@@ -2,7 +2,7 @@ import type { Intent, IntentContext } from '@shared/intent.js';
 import { resolveIntent } from '@shared/intent.js';
 import type { Actor } from '@shared/commands.js';
 import { replyFor } from '@shared/desktop.js';
-import { ARM_BY_HAND, GESTURE_SAY, HAND_WAIT_MS, STOP_ALSO_SAY, carryOutGestureByHand, carryOutGestureVoice, handWaitLine, pauseIfArmed, type GestureHandApi, type GestureVoiceApi, type GestureVoiceOptions, type GestureVoiceRequest } from '@shared/gesture-os-words.js';
+import { ARM_BY_HAND, GESTURE_SAY, HAND_WAIT_MS, PAUSE_BY_SENTENCE, STOP_ALSO_SAY, carryOutGestureByHand, carryOutGestureVoice, handWaitLine, pauseIfArmed, type GestureHandApi, type GestureVoiceApi, type GestureVoiceOptions, type GestureVoiceRequest } from '@shared/gesture-os-words.js';
 import { useBoardStore } from '../store/useBoardStore.js';
 // 2026-09-27: the board by voice on every board, and its read-back edits.
 import { boardHits, clearPendingEdit, hasPendingEdit, runBoardOp } from './boardVoice.js';
@@ -45,7 +45,8 @@ export function gestureVoiceApi(): GestureVoiceApi | null {
      * Only the literal `ARM_BY_HAND` arms at once, and it is not passed here.
      */
     resume: () => window.skynet['gestureOs:resume'](),
-    pause: () => window.skynet['gestureOs:pause'](),
+    // Words paused it: main shows that as why it left ARMED (`pausedBy`, 2026-12-05).
+    pause: () => window.skynet['gestureOs:pause'](PAUSE_BY_SENTENCE),
     check: () => window.skynet['gestureOs:check']()
   };
 }

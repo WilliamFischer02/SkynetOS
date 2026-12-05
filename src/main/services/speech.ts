@@ -34,7 +34,8 @@ import { recordOnce, voiceStatus } from './voice.js';
 import { dispatch as turnDispatch } from './turn.js';
 import { markTurn } from './turn-timing.js';
 import { bankedWav, buildAckBank, type AckBankDeps } from './ack-bank.js';
-import { splitFirstSentence } from '@shared/ack.js';
+import { cadencePlan, closePhrase, phrasePadMs, phraseSpeed, shapeWav, type PhraseStyle } from '@shared/cadence.js';
+import { LEXICON_LIMITS, compileLexicon, mapWordMarks, parseLexiconText, pronounce, type CompiledLexicon, type Pronounced } from '@shared/pronounce.js';
 import { ONE_MOMENT } from '@shared/turn.js';
 import { decodeWav, type DecodedAudio } from '@shared/aiff.js';
 import { LEVEL_FFT, LEVEL_HOP_MS, SILENT_BANDS, analyseTimeline, levelsAt, normaliseTimeline, syntheticLevels, type AudioLevels } from '@shared/speech-levels.js';
@@ -82,7 +83,13 @@ let fatal: string | null = null;
 let speaking = false;
 let speakingText = '';
 let speakingChars = 0;
-let queue: { text: string; wav?: string; levels?: AudioLevels[]; via: SpeechVia; bank?: boolean }[] = [];
+/**
+ * `text` is the line as written (what the caption shows); `pron` is how it is said, when the
+ * pronunciation engine rewrote it, so word onsets in the spoken text map back to written words.
+ */
+let queue: { text: string; wav?: string; levels?: AudioLevels[]; via: SpeechVia; bank?: boolean; pron?: Pronounced }[] = [];
+/** The spoken form of the line Windows' voice is saying: its WORD positions are in that text. */
+let speakingPron: Pronounced | null = null;
 /**
  * Bumped by every stop (and every interrupting line). A `say` still synthesising when it changes
  * drops what it made instead of queueing it: "stop" during a 1.4 s synthesis used to be followed
@@ -215,6 +222,62 @@ const voiceDir = (): string =>
 // outside Electron and must land its WAVs where the app looks for them.
 const profilesDir = (): string => profilesRoot(process.env['LOCALAPPDATA'], join(app.getPath('userData'), 'voice-profiles'));
 
+/* ── pronunciation (packages/shared/pronounce.ts) ── */
+
+/** William's own respellings: %APPDATA%/SkynetOS/voice/lexicon.json, edited by hand. */
+const lexiconFile = (): string => join(app.getPath('userData'), 'voice', 'lexicon.json');
+let lexiconCache: { key: string; lexicon: CompiledLexicon | null } | null = null;
+
+/**
+ * The lexicon, read again whenever the file's time or size changes (a stat per line; no watcher).
+ * A missing file is no lexicon; a bad one is logged once per change and never stops a line.
+ */
+function userLexicon(): CompiledLexicon | null {
+  let file = '';
+  let key = 'none';
+  let size = 0;
+  try {
+    file = lexiconFile();
+    const st = statSync(file);
+    size = st.size;
+    key = `${st.mtimeMs}:${st.size}`;
+  } catch {
+    // No lexicon: the built-in words only.
+  }
+  if (lexiconCache && lexiconCache.key === key) return lexiconCache.lexicon;
+  let lexicon: CompiledLexicon | null = null;
+  if (key !== 'none') {
+    try {
+      if (size > LEXICON_LIMITS.maxBytes) throw new Error(`larger than ${LEXICON_LIMITS.maxBytes / 1024} KB — not read`);
+      const { entries, errors } = parseLexiconText(readFileSync(file, 'utf8'));
+      for (const why of errors.slice(0, 10)) console.warn(`[speech] lexicon: ${why}`);
+      if (errors.length > 10) console.warn(`[speech] lexicon: … and ${errors.length - 10} more`);
+      lexicon = entries.length ? compileLexicon(entries) : null;
+      console.log(`[speech] lexicon: ${entries.length} word(s) from ${file}`);
+    } catch (err) {
+      console.warn(`[speech] lexicon ${file}: ${(err as Error).message}`);
+    }
+  }
+  lexiconCache = { key, lexicon };
+  return lexicon;
+}
+
+/** What is sent to a synthesiser for one line, at most: a 400-character line spelled out stays under it. */
+const MAX_SPOKEN_CHARS = 800;
+
+/** A line as it is to be said. Never throws: on any failure, the line as written. */
+function spoken(text: string): Pronounced {
+  try {
+    const p = pronounce(text, { lexicon: userLexicon() });
+    if (p.text.length <= MAX_SPOKEN_CHARS) return p;
+    const cut = p.text.lastIndexOf(' ', MAX_SPOKEN_CHARS);
+    return { ...p, text: p.text.slice(0, cut > 0 ? cut : MAX_SPOKEN_CHARS) };
+  } catch (err) {
+    console.warn(`[speech] pronunciation failed, said as written: ${(err as Error).message}`);
+    return { source: text, text, spans: [] };
+  }
+}
+
 function push(state: SpeechState): void {
   speechHandlers?.onState(state);
   // M13.3: the planner waits for its read-back to finish before the plan runs.
@@ -306,7 +369,9 @@ async function fetchModel(): Promise<string | null> {
 
 const bankDeps: AckBankDeps = {
   profileDir: (profile) => join(profilesDir(), profile),
-  synthesise: (text, profile) => synthesiseBytes(text, profile),
+  // Banked as said: the bank's lines are plain words, so this is the same text today, but a word
+  // William's lexicon respells is banked respelled.
+  synthesise: (text, profile) => synthesiseBytes(spoken(text).text, profile),
   busy: () => speaking || queue.length > 0 || saysInFlight > 0,
   stillWanted: (profile) => {
     const s = getSettings().speech;
@@ -490,12 +555,17 @@ function onLine(raw: string, mine: number, settle: (ok: boolean, why?: string) =
       startLevels(null);
       if (speakingVia !== 'recording') lineStarted(speakingText, speakingVia);
       return;
-    case 'word':
-      if (sapiMarks.length < MAX_WORD_MARKS) sapiMarks.push({ at: Math.max(0, Date.now() - levelsStartedAt), position: line.position, length: line.length });
+    case 'word': {
+      // Windows reports where it is in the SPOKEN text ("U three"); the caption shows the written
+      // line ("U3"), so the mark is moved to the written word it came from, once per word.
+      const raw: SpeechWord = { at: Math.max(0, Date.now() - levelsStartedAt), position: line.position, length: line.length };
+      const mark = speakingPron && speakingPron.spans.length ? mapWordMarks(speakingPron, [raw])[0] : raw;
+      if (mark && sapiMarks.length < MAX_WORD_MARKS && sapiMarks.at(-1)?.position !== mark.position) sapiMarks.push(mark);
       push({ speaking: true, text: speakingText, progress: Math.min(1, (line.position + line.length) / speakingChars), level: 1, via: speakingVia, words: sapiMarks.slice() });
       sapiLevel = 1;
       sapiWord++;
       return;
+    }
     case 'done':
     case 'stopped': {
       speaking = false;
@@ -554,9 +624,16 @@ function pump(): void {
   speaking = true;
   speakingText = next.text;
   speakingVia = next.via;
+  speakingPron = next.pron ?? null;
   if (next.wav) {
-    // Every word's onset, estimated from the timeline before it plays, for the hologram's caption.
-    const words = next.levels && next.via !== 'recording' ? wordOnsetsFromLevels(next.text, next.levels) : undefined;
+    // Every word's onset, estimated from the timeline before it plays, for the hologram's caption:
+    // estimated on the words as SAID (their syllables are what the audio holds), shown on the words
+    // as written.
+    const words = next.levels && next.via !== 'recording'
+      ? next.pron && next.pron.spans.length
+        ? mapWordMarks(next.pron, wordOnsetsFromLevels(next.pron.text, next.levels))
+        : wordOnsetsFromLevels(next.text, next.levels)
+      : undefined;
     push({ speaking: true, text: next.text, progress: 0, level: 1, via: next.via, ...(words ? { words } : {}) });
     if (!sendToSidecar({ play: next.wav })) { speaking = false; lineEnded(); stopLevels(); push({ speaking: false }); return; }
     // A server line reports nothing until PLAYED: it has started the moment the file is sent.
@@ -566,7 +643,7 @@ function pump(): void {
     startLevels(next.levels ?? null);
     return;
   }
-  if (!sendToSidecar({ say: next.text, voice: chosenVoice() ?? '', rate: s.rate, volume: s.volume })) {
+  if (!sendToSidecar({ say: next.pron?.text ?? next.text, voice: chosenVoice() ?? '', rate: s.rate, volume: s.volume })) {
     speaking = false;
     lineEnded();
     stopLevels();
@@ -626,7 +703,13 @@ async function synthesiseVoiceStudio(text: string): Promise<Uint8Array | null> {
   }
 }
 
-async function synthesiseBytes(text: string, profile?: string): Promise<Uint8Array | null> {
+/** A phrase's delivery (packages/shared/cadence.ts): optional fields an older server ignores. */
+interface PhraseDelivery {
+  speed?: number;
+  style?: PhraseStyle;
+}
+
+async function synthesiseBytes(text: string, profile?: string, delivery: PhraseDelivery = {}): Promise<Uint8Array | null> {
   const s = getSettings().speech;
   if (s.backend === 'voicestudio') return synthesiseVoiceStudio(text);
   if (!isLoopbackUrl(s.server)) { serverDown = 'not loopback'; return null; }
@@ -636,7 +719,12 @@ async function synthesiseBytes(text: string, profile?: string): Promise<Uint8Arr
     const res = await fetch(`${s.server.replace(/\/$/, '')}/synthesize`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ text, profile: (profile ?? s.profile) || undefined }),
+      body: JSON.stringify({
+        text,
+        profile: (profile ?? s.profile) || undefined,
+        ...(typeof delivery.speed === 'number' && Number.isFinite(delivery.speed) ? { speed: delivery.speed } : {}),
+        ...(delivery.style ? { style: delivery.style } : {})
+      }),
       signal: controller.signal
     });
     if (!res.ok) { serverDown = `answered ${res.status}`; return null; }
@@ -655,16 +743,22 @@ async function synthesiseBytes(text: string, profile?: string): Promise<Uint8Arr
 }
 
 /**
- * Spoken lines rotate through eight files. One `latest.wav` meant a line queued behind another was
- * overwritten by the next synthesis before it played (it said the wrong words), and a reply split
- * at its first sentence always has two in flight.
+ * Spoken lines rotate through these files. One `latest.wav` meant a line queued behind another was
+ * overwritten by the next synthesis before it played (it said the wrong words). A reply is now said
+ * phrase by phrase and synthesis runs ahead of playback (about a second a phrase against two or
+ * three of audio), so the ring is long enough for a 400-character reply's every phrase to be queued.
  */
-const SPOKEN_FILES = 8;
+const SPOKEN_FILES = 40;
 let spokenSlot = 0;
 
-async function synthesiseOnServer(text: string): Promise<string | null> {
-  const bytes = await synthesiseBytes(text);
-  if (!bytes) return null;
+/**
+ * One phrase through the server, written to the ring: `delivery` is its speed and style, and
+ * `padMs` the pause after it, written into the WAV as silence once the model's own edges are trimmed.
+ */
+async function synthesiseOnServer(text: string, delivery: PhraseDelivery = {}, padMs = 0): Promise<string | null> {
+  const raw = await synthesiseBytes(text, undefined, delivery);
+  if (!raw) return null;
+  const bytes = shapeWav(raw, { padMs });
   try {
     const dir = join(voiceDir(), 'spoken');
     mkdirSync(dir, { recursive: true });
@@ -929,29 +1023,37 @@ async function sayCounted(req: SpeechRequest, text: string): Promise<{ ok: boole
     const route = await awaitServer(text);
     if (epoch !== speechEpoch) return { ok: true };
     if (route === 'server') {
-      // The first sentence first: it starts playing while the rest is synthesised behind it.
-      const parts = splitFirstSentence(text) ?? [text];
-      for (let i = 0; i < parts.length; i++) {
-        const part = parts[i]!;
-        const bankedPart = bankedLine(part);
+      // Phrase by phrase (packages/shared/cadence.ts): each its own F5 call at its own speed, with
+      // the pause after it written into its WAV. The first starts playing while the rest are
+      // synthesised behind it, as the first sentence did before. VoiceStudio's engines phrase a
+      // sentence themselves and their cost per call is not measured here: they are cut at sentences.
+      const plan = cadencePlan(text, { granularity: s.backend === 'server' ? 'clause' : 'sentence' });
+      for (let i = 0; i < plan.length; i++) {
+        const phrase = plan[i]!;
+        const last = i === plan.length - 1;
+        const bankedPart = bankedLine(phrase.text);
+        const pron = spoken(phrase.text);
+        const said = closePhrase(pron.text);
         markTurn('synthStart');
-        const file = bankedPart ?? (await synthesiseOnServer(part));
+        const file = bankedPart ?? (await synthesiseOnServer(said, { speed: phraseSpeed(phrase, said), style: phrase.style }, last ? 0 : phrasePadMs(phrase.pauseMs)));
         if (epoch !== speechEpoch) return { ok: true };
         if (!file) {
           console.log(`[speech] server ${serverUrl()} failed the synthesis (${serverDown}) — speaking with Windows' voice`);
-          enqueue({ text: parts.slice(i).join(' '), via: 'sapi' });
+          const rest = text.slice(phrase.start);
+          enqueue({ text: rest, via: 'sapi', pron: spoken(rest) });
           return { ok: true };
         }
         const levels = await levelsFor(file, Boolean(bankedPart));
-        if (!enqueue({ text: part, wav: file, via: 'server', ...(bankedPart ? { bank: true } : {}), ...(levels ? { levels } : {}) })) return { ok: true };
+        if (!enqueue({ text: phrase.text, wav: file, via: 'server', pron, ...(bankedPart ? { bank: true } : {}), ...(levels ? { levels } : {}) })) return { ok: true };
       }
-      return { ok: true };
+      if (plan.length) return { ok: true };
     }
     if (!serverUp && !server && !serverStarting) {
       console.log(`[speech] server ${serverUrl()} unavailable (${serverDown}) — speaking with Windows' voice`);
     }
   }
-  enqueue({ text, via: 'sapi' });
+  // Windows' voice gets the same respellings ("SkynetOS", the lexicon); it phrases the line itself.
+  enqueue({ text, via: 'sapi', pron: spoken(text) });
   return { ok: true };
 }
 

@@ -1,0 +1,187 @@
+/*
+ * The CI rail (docs/12; ui/console/ci-rail.tsx): the bar of tests along the right edge of the open
+ * agent's window, and the pull-request queue just left of it. The same instrument as console.css:
+ * every size a multiple of --p, every colour a --cx-* variable, nothing blurs, fades, rounds or is
+ * see-through (docs/02 § Anti-mush). What moves, moves in whole-pixel steps.
+ */
+
+/* The row the agent's stage and the rail share: the stage gives up the rail's width, nothing covers it. */
+.cx-stage-row { flex: 1 1 auto; min-height: 0; min-width: 0; display: flex; }
+.cx-stage-row > .cx-stage-wrap { min-width: 0; }
+
+.ci-rail {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: stretch;
+  min-height: 0;
+}
+
+/* ───────── the bar ───────── */
+
+/*
+ * Out: the slot takes its room at once and the bar slides in from the edge. Tucking: the bar slides
+ * out first (200 ms, five steps of 2 --p), then the slot gives the room back. 100% of 10 --p in five
+ * steps is a whole 2 --p a step at every chrome scale.
+ */
+.ci-bar-slot {
+  --ci-bar-w: calc(10 * var(--p));
+  position: relative;
+  flex: 0 0 auto;
+  width: var(--ci-bar-w);
+  overflow: hidden;
+  transition: width 0s linear 0s;
+}
+.ci-bar-slot.tucked { width: 0; transition: width 0s linear 200ms; }
+.ci-bar {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: var(--ci-bar-w);
+  border-left: var(--p) solid var(--cx-line);
+  background: var(--cx-bg);
+  transform: translateX(0);
+  transition: transform 200ms steps(5, end);
+}
+.ci-bar-slot.tucked .ci-bar { transform: translateX(100%); }
+
+/* A segment: whole-pixel top and height from layoutBar, inset a pixel from each side of the bar. */
+.ci-seg { position: absolute; left: var(--p); right: var(--p); }
+
+/* The colours, for the bar and for the keys in the list. */
+.ci-ok { background: var(--cx-ok); }
+.ci-fault { background: var(--cx-fault); }
+.ci-skip { background: var(--cx-dim); }
+.ci-run { background: var(--cx-warn); }
+.ci-wait { background: var(--cx-raise); box-shadow: inset 0 0 0 var(--p) var(--cx-line); }
+
+/* A step running now: its yellow swaps with copper on the second, in one step, never a fade. */
+.ci-seg.ci-run { animation: ci-swap 1s steps(1, end) infinite; }
+@keyframes ci-swap {
+  0% { background-color: var(--cx-warn); }
+  50% { background-color: var(--cx-copper); }
+  100% { background-color: var(--cx-warn); }
+}
+
+/*
+ * A run with no counts yet (a local run, or CI whose steps were not read): yellow and dark bands
+ * 4 --p tall, marching down 2 --p a step. The bands' edges are hard stops on whole pixels.
+ */
+.ci-seg.ci-run.indet {
+  background: linear-gradient(to bottom, var(--cx-warn) 0, var(--cx-warn) 50%, var(--cx-bg) 50%, var(--cx-bg) 100%);
+  background-size: 100% calc(8 * var(--p));
+  background-repeat: repeat-y;
+  animation: ci-march 800ms steps(4, end) infinite;
+}
+@keyframes ci-march {
+  from { background-position: 0 0; }
+  to { background-position: 0 calc(8 * var(--p)); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ci-bar-slot, .ci-bar-slot.tucked, .ci-bar { transition: none; }
+  .ci-seg.ci-run, .ci-seg.ci-run.indet { animation: none; }
+}
+
+/* ───────── the queue, open ───────── */
+.ci-queue {
+  flex: 0 0 auto;
+  width: calc(232 * var(--p));
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: calc(6 * var(--p));
+  padding: calc(6 * var(--p));
+  border-left: var(--p) solid var(--cx-line);
+  background: var(--cx-panel);
+  scrollbar-width: thin;
+  scrollbar-color: var(--cx-line) var(--cx-panel);
+}
+.ci-queue > * { flex: 0 0 auto; }
+.ci-queue-head { display: flex; align-items: center; gap: calc(4 * var(--p)); color: var(--cx-bright); }
+.ci-queue-repo { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-transform: none; }
+
+.ci-mini {
+  font: inherit;
+  text-transform: uppercase;
+  flex: 0 0 auto;
+  min-width: calc(20 * var(--p));
+  min-height: calc(20 * var(--p));
+  padding: 0 calc(5 * var(--p));
+  background: var(--cx-raise);
+  color: var(--cx-ink);
+  border: var(--p) solid var(--cx-line);
+  cursor: pointer;
+}
+.ci-mini:hover:not(:disabled) { border-color: var(--cx-ink); color: var(--cx-bright); }
+.ci-mini:focus-visible { outline: var(--p) solid var(--cx-bright); outline-offset: var(--p); }
+.ci-mini:disabled { color: var(--cx-line); cursor: default; }
+
+.ci-sub { color: var(--cx-dim); border-bottom: var(--p) solid var(--cx-line); padding: calc(4 * var(--p)) 0 calc(2 * var(--p)); }
+.ci-note { color: var(--cx-dim); padding: calc(2 * var(--p)) 0; overflow-wrap: anywhere; }
+.ci-note.warn { color: var(--cx-warn); }
+
+.ci-test { display: flex; gap: calc(6 * var(--p)); align-items: flex-start; color: var(--cx-text); overflow-wrap: anywhere; }
+.ci-key { flex: 0 0 auto; width: calc(6 * var(--p)); height: calc(10 * var(--p)); margin-top: calc(2 * var(--p)); }
+.ci-test .ci-link { text-transform: uppercase; }
+
+/* One pull request: the state's chip, its number and title (a link), the state's date. The left edge is its checks. */
+.ci-pr {
+  --ck: var(--cx-line);
+  display: flex;
+  flex-direction: column;
+  gap: calc(3 * var(--p));
+  padding: calc(5 * var(--p)) calc(6 * var(--p));
+  border: var(--p) solid var(--cx-line);
+  border-left: calc(3 * var(--p)) solid var(--ck);
+  background: var(--cx-bg);
+}
+.ci-pr.ck-passing { --ck: var(--cx-ok); }
+.ci-pr.ck-failing { --ck: var(--cx-fault); }
+.ci-pr.ck-running { --ck: var(--cx-warn); }
+.ci-chip { align-self: flex-start; padding: 0 calc(5 * var(--p)); border: var(--p) solid var(--cx-dim); color: var(--cx-dim); white-space: nowrap; }
+.ci-chip.q-ready { border-color: var(--cx-ok); background: var(--cx-ok); color: var(--cx-bg); }
+.ci-chip.q-unreviewed { border-color: var(--cx-warn); color: var(--cx-warn); }
+.ci-chip.q-changes { border-color: var(--cx-fault); color: var(--cx-fault); }
+.ci-chip.q-draft { border-color: var(--cx-line); color: var(--cx-dim); }
+.ci-chip.q-merged { border-color: var(--cx-ink); color: var(--cx-ink); }
+.ci-link { line-height: calc(14 * var(--p)); }
+.ci-when { color: var(--cx-dim); }
+.ci-checks { color: var(--ck); }
+
+/* ───────── the queue, folded: a strip with its count ───────── */
+.ci-strip {
+  font: inherit;
+  text-transform: uppercase;
+  flex: 0 0 auto;
+  width: calc(16 * var(--p));
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-start;
+  gap: calc(2 * var(--p));
+  margin: 0;
+  padding: calc(6 * var(--p)) 0;
+  background: var(--cx-panel);
+  color: var(--cx-dim);
+  border: none;
+  border-left: var(--p) solid var(--cx-line);
+  cursor: pointer;
+}
+.ci-strip:hover { color: var(--cx-bright); background: var(--cx-raise); }
+.ci-strip:focus-visible { outline: var(--p) solid var(--cx-bright); outline-offset: calc(-2 * var(--p)); }
+.ci-strip.has .ci-strip-n { color: var(--cx-bg); background: var(--cx-warn); padding: 0 calc(2 * var(--p)); }
+.ci-strip.fault .ci-strip-n { color: var(--cx-fault); }
+
+/* ───────── a phone: the bar only, and the number of open pull requests above it ───────── */
+.ci-rail.compact { flex-direction: column; align-items: flex-end; }
+.ci-rail.compact .ci-bar-slot { flex: 1 1 auto; }
+.ci-count {
+  flex: 0 0 auto;
+  min-width: calc(16 * var(--p));
+  padding: 0 calc(3 * var(--p));
+  text-align: center;
+  color: var(--cx-bg);
+  background: var(--cx-warn);
+}

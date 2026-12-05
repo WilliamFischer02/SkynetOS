@@ -66,6 +66,64 @@ def test_the_daemon_exits_when_its_stdin_closes():
             proc.kill()
 
 
+# What a slow camera open does to the process (2026-12-05): the capture thread points fd 1 at stderr
+# while the Orbbec SDK opens (sources/orbbec.py `_stdout_to_stderr`), fd 1 belongs to the whole
+# process, and an open can outlast the 8 s `cmd_run` waits for it. A native library that writes to
+# fd 1 outside any such wrapper is in it too. This stands in for both, then runs the real `main`.
+SLOW_CAMERA_OPEN = r"""
+import os, sys, threading, time
+from gesture_daemon import __main__ as daemon
+from gesture_daemon.pipeline import Pipeline
+from gesture_daemon.sources.orbbec import _stdout_to_stderr
+
+inside = threading.Event()
+
+def a_camera_open_that_takes_its_time():
+    with _stdout_to_stderr():
+        inside.set()
+        time.sleep(15.0)
+
+start = Pipeline.start
+
+def start_while_the_camera_opens(self):
+    os.write(1, b"load extensions from a native library\n")
+    threading.Thread(target=a_camera_open_that_takes_its_time, daemon=True).start()
+    inside.wait(5.0)
+    start(self)
+
+Pipeline.start = start_while_the_camera_opens
+sys.exit(daemon.main(sys.argv[1:]))
+"""
+
+
+def test_the_ready_line_reaches_stdout_whoever_else_holds_fd_1():
+    """
+    2026-12-05, on William's camera: the ready line went to stderr while the camera was still opening,
+    and SkynetOS waited 20 s for a line it never saw ("it printed no ready line"). The ready line must
+    be the first and only line on stdout whatever any thread has done to fd 1.
+    """
+    token = secrets.token_hex(16)
+    env = dict(os.environ)
+    env.pop("SKYNET_GESTURE_WATCH_KEY", None)
+    env["SKYNET_GESTURE_TOKEN"] = token
+    proc = subprocess.Popen(
+        [sys.executable, "-c", SLOW_CAMERA_OPEN, "run", "--source", "synthetic", "--perception", "oracle",
+         "--port", "0", "--watch-port", "0"],
+        cwd=ROOT, env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+    )
+    try:
+        ready = read_ready(proc, timeout=10.0)                       # the open holds fd 1 for 15 s
+        assert ready["ready"] is True and ready["port"] > 0
+        proc.stdin.close()
+        assert proc.wait(timeout=10) == 0
+        assert proc.stdout.read() == ""                              # nothing after it, either
+        err = proc.stderr.read()
+        assert "load extensions from a native library" in err and '"ready"' not in err
+    finally:
+        if proc.poll() is None:
+            proc.kill()
+
+
 def test_the_daemon_started_with_no_stdin_at_all_does_not_linger():
     token = secrets.token_hex(16)
     proc = spawn(token, stdin=subprocess.DEVNULL)

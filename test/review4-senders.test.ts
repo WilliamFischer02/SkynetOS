@@ -141,6 +141,8 @@ vi.mock('../src/main/services/workbench-agents.js', () => h.fake('workbench-agen
 vi.mock('../src/main/services/workbench-stations.js', () => h.fake('workbench-stations'));
 vi.mock('../src/main/services/workbench-door.js', () => h.fake('workbench-door', { vouchWorkbenchControl: (control: unknown) => ({ ok: true, control }) }));
 vi.mock('../src/main/services/workbench-ticks.js', () => h.fake('workbench-ticks'));
+vi.mock('../src/main/services/vault-graph.js', () => h.fake('vault-graph'));
+vi.mock('../src/main/services/vault-links.js', () => h.fake('vault-links'));
 
 const read = (file: string): string => readFileSync(resolve(__dirname, '..', file), 'utf8');
 const IPC = read('src/main/ipc.ts');
@@ -194,7 +196,7 @@ describe('the rig: the real registerIpc, with every service behind it a fake', (
 
   it('it registered a handler for every channel, and they are the handlers of the file', () => {
     expect([...h.handlers.keys()].sort()).toEqual([...CHANNELS].sort());
-    expect(CONSOLE_CHANNELS.length).toBe(30);
+    expect(CONSOLE_CHANNELS.length).toBe(35);
   });
 });
 
@@ -251,6 +253,7 @@ const TABLE: Record<string, string> = {
   'console:prefs': 'C B F D',
   'console:feed': 'C B F D',
   'console:ci': 'C B F D',
+  'console:vault': 'C B F D',
   'console:groupFeed': 'C B F D',
   'console:candidates': 'C B F D',
   'console:loadout': 'C B F D',
@@ -276,6 +279,12 @@ const TABLE: Record<string, string> = {
   // The desk's alone: a window on this desk, a page in this PC's browser.
   'console:showBoard': 'C',
   'console:openUrl': 'C',
+  // JARVIS Voice's conversation: a read, but JARVIS Voice's, so no device's (docs/07 § JARVIS Voice).
+  'console:jarvis': 'C',
+  // Linking his vault's notes: writes into his notes after a question on this desk, so no device's and no agent's.
+  'console:vaultLinksPlan': 'C',
+  'console:vaultLinksApply': 'C',
+  'console:vaultLinksUndo': 'C',
   // A sentence, from the one window that reads sentences.
   'console:voice': 'B'
 };
@@ -336,10 +345,14 @@ describe('F8: the table, every console channel against every kind of caller', ()
     }
   });
 
-  it('the D column is `REMOTE_METHODS`, exactly: a paired device has every console channel but the desk\'s own three', () => {
+  it('the D column is `REMOTE_METHODS`, exactly: a paired device has every console channel but the desk\'s own seven', () => {
     const remote = new Set<string>(REMOTE_METHODS);
     for (const [channel, row] of Object.entries(TABLE)) expect(remote.has(channel), channel).toBe(row.split(' ').includes('D'));
-    expect(CONSOLE_CHANNELS.filter((channel) => !remote.has(channel)).sort()).toEqual(['console:openUrl', 'console:showBoard', 'console:voice']);
+    // console:jarvis: nothing of JARVIS Voice is a phone's (docs/07 § JARVIS Voice).
+    // console:vaultLinks*: writing into his notes is asked on this desk; no device has it (docs/07).
+    expect(CONSOLE_CHANNELS.filter((channel) => !remote.has(channel)).sort()).toEqual([
+      'console:jarvis', 'console:openUrl', 'console:showBoard', 'console:vaultLinksApply', 'console:vaultLinksPlan', 'console:vaultLinksUndo', 'console:voice'
+    ]);
   });
 
   it('what the board and a face window keep is what only READS, and the board\'s one sentence channel; a read is a read by the armed policy\'s own word', () => {

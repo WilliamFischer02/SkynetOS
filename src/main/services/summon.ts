@@ -9,11 +9,11 @@ import { startSession } from './session-manager.js';
 const HANDS_BOARD = 'root';
 
 /**
- * "Summon JARVIS" on a node: open a fresh JARVIS Prime session whose task is that node.
+ * "Summon JARVIS" on a node: JARVIS Prime, given that node as its task.
  *
- * Fresh rather than resumed. A resumed Prime is in the middle of whatever it was last doing, and
- * the running-session guard would refuse the task outright ("THE TASK WAS NOT DELIVERED"). A
- * summons is its own conversation with its own target. User-only: it is not in AGENT_METHODS, so
+ * A fresh session when Prime is not running. When it is, the summons is handed to it, typed when it
+ * is next at rest: one agent has one session (packages/shared/launch-route.ts, 2026-12-05), where
+ * this used to open a second Prime in a window of its own. User-only: it is not in AGENT_METHODS, so
  * an agent cannot open terminals on William's desktop by summoning itself.
  */
 export async function summonJarvis(boardId: string, nodeId: string, directive: string): Promise<SessionStartResult> {
@@ -46,5 +46,6 @@ export async function summonJarvis(boardId: string, nodeId: string, directive: s
     directive
   );
 
-  return startSession(HANDS_BOARD, hands, { fresh: true, prompt });
+  // A running JARVIS PRIME is handed the summons rather than given a second session beside it (2026-12-05).
+  return startSession(HANDS_BOARD, hands, { fresh: true, deliver: true, prompt });
 }

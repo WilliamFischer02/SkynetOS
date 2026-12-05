@@ -15,9 +15,12 @@ export interface Row {
 export type Selection =
   | { kind: 'agent'; key: string }
   | { kind: 'group'; id: string }
-  | { kind: 'queue' };
+  | { kind: 'queue' }
+  /** JARVIS Voice's own conversation, read-only (console/jarvis-pane.tsx; at the PC only). */
+  | { kind: 'jarvis' };
 
-export type AgentView = 'chat' | 'terminal' | 'ci' | 'kit' | 'fix';
+/** The views under the tabs. PR · CI left on 2026-12-05: its PRs and runs are the rail on the stage's right edge (ci-rail.tsx). */
+export type AgentView = 'chat' | 'terminal' | 'kit' | 'fix';
 
 export function lightOf(agent: ConsoleAgent, session: SessionInfo | null, status: AgentStatus | null): Row['light'] {
   if (!agent.resolves) return 'broken';

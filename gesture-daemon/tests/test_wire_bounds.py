@@ -46,6 +46,7 @@ def _ts() -> str:
     ("JOINT_COUNT", W.JOINT_COUNT), ("MAX_METRES", W.MAX_METRES), ("MIN_HAND_SIZE_M", W.MIN_HAND_SIZE_M),
     ("MAX_HAND_SIZE_M", W.MAX_HAND_SIZE_M), ("MAX_HANDS", W.MAX_HANDS), ("NORMAL_TOLERANCE", W.NORMAL_TOLERANCE),
     ("IMAGE_MIN", W.IMAGE_MIN), ("IMAGE_MAX", W.IMAGE_MAX), ("MAX_STRING", W.MAX_STRING),
+    ("MAX_CHECK_TEXT", W.MAX_CHECK_TEXT), ("MAX_CHECK_LINES", W.MAX_CHECK_LINES),
 ])
 def test_each_mirrored_constant_is_the_one_in_hand_frame_parse_ts(name, mirrored):
     m = re.search(r"^(?:export )?const " + name + r" = (-?[\d._]+);", _ts(), re.M)
@@ -247,6 +248,42 @@ def test_perceptions_own_omissions_reach_the_same_count():
         p.stop()
     assert p.hands_omitted_total == Counting.omitted > 0
     assert p.omitted_why == {"perception:not-hand-sized": Counting.omitted} and p.bad_hands == 0
+
+
+def test_a_check_line_goes_whole_up_to_the_sanitisers_bound_and_is_cut_to_it_past_that():
+    """
+    2026-12-04, William's first check on the real camera: line 3 came to about 525 characters, the
+    sanitiser took 512 for every string, refused the whole answer for it, and main said the daemon
+    "did not answer the systems check in time" while it streamed at 60 fps. The bound for a check
+    line is now MAX_CHECK_TEXT on both sides, and the daemon never sends past it.
+    """
+    from gesture_daemon.pipeline import RateSample
+    from gesture_daemon.sources.base import StreamInfo
+    from gesture_daemon.sources.orbbec import firmware_note
+
+    streams = [StreamInfo("color", 640, 480, 60, "RGB"), StreamInfo("depth", 848, 480, 60, "Y16", "hardware-aligned to colour"),
+               StreamInfo("ir", 848, 480, 60, "Y8", "left, not aligned")]
+    described = (", ".join(s.describe() for s in streams)
+                 + "; camera clock agrees with arrival: 16.67 ms steps, jitter 0.21 ms, drift +12 ppm over 15.0 s; "
+                 + firmware_note("1.4.60") + "; dot-free infrared (laser interleave) is offered by this device; not enabled; "
+                 + "colour exposure fixed at 156 (auto chose 312, one frame allows 166); depth exposure left on auto")
+    real = C.line_camera_streams(True, 60.0, RateSample(1.0, 59.9, 59.9, 59.9, 59.9, 100), True, described)
+    assert W.MAX_STRING < len(real.value) < W.MAX_CHECK_TEXT
+    assert real.to_wire()["value"] == real.value, "a line inside the bound goes as it was written"
+
+    over = F.CheckLine(3, "camera-streams", "fail", "x" * (W.MAX_CHECK_TEXT + 40), "y" * (W.MAX_CHECK_TEXT + 1))
+    wire = over.to_wire()
+    assert W.utf16_len(wire["value"]) == W.MAX_CHECK_TEXT and wire["value"].endswith("…")
+    assert W.utf16_len(wire["say"]) == W.MAX_CHECK_TEXT and wire["say"].endswith("…")
+    F.CheckLine.from_wire(wire)
+    with pytest.raises(F.WireError):
+        F.CheckLine.from_wire(dict(wire, value="x" * (W.MAX_CHECK_TEXT + 1)))
+
+    # SkynetOS counts UTF-16 code units (JavaScript's `length`): a character outside the BMP is two.
+    wide = "\U0001F4F7" * W.MAX_CHECK_TEXT
+    cut = F.CheckLine(2, "camera-link", "fail", wide).to_wire()["value"]
+    assert W.utf16_len(cut) <= W.MAX_CHECK_TEXT and cut.endswith("…") and "\ud83d" not in cut
+    assert W.utf16_len("\U0001F4F7") == 2 and W.clamp_check_text("ok") == "ok"
 
 
 def test_the_systems_check_says_how_many_hands_were_left_out_and_nothing_when_none_were():

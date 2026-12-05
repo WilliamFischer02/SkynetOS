@@ -64,8 +64,14 @@ SHARE_MIN = -0.01
 SHARE_MAX = 1.01
 #: `unitVec3`: each component of `palm_normal` must be within this before its length is looked at.
 NORMAL_COMPONENT_MAX = 2.0
-#: `MAX_STRING`: no string field is longer.
+#: `MAX_STRING`: no string field is longer, except a check line's words (below).
 MAX_STRING = 512
+#: `MAX_CHECK_TEXT`: a check line's `value` and `say` may be this long, in UTF-16 code units (what
+#: JavaScript's `length` counts). On 2026-12-04 the real camera's line 3 came to about 525
+#: characters; held to MAX_STRING, the whole answer was refused and main called the daemon silent.
+MAX_CHECK_TEXT = 2048
+#: `MAX_CHECK_LINES`: more lines than this voids a check.
+MAX_CHECK_LINES = 16
 #: `Number.MAX_SAFE_INTEGER`: counts and nanosecond stamps are safe integers.
 MAX_SAFE_INTEGER = 2 ** 53 - 1
 #: `fps` is any finite number, clamped into [0, FPS_MAX].
@@ -87,6 +93,26 @@ SIZE_MAX_M = 0.24
 #: A hand whose joints or palm are farther than this from the lens is not at this desk, metres.
 #: The camera's depth is trusted to 4 m (lift.py DEPTH_MAX_MM); the sanitiser's limit is 10.
 REACH_MAX_M = 6.0
+
+
+def utf16_len(text: str) -> int:
+    """A string's length as JavaScript counts it: a character outside the BMP is two code units."""
+    return len(text) + sum(1 for ch in text if ord(ch) > 0xFFFF)
+
+
+def clamp_check_text(text: str, limit: int = MAX_CHECK_TEXT) -> str:
+    """`text` as sent when it fits in `limit` UTF-16 code units; otherwise cut to fit, ending in an ellipsis."""
+    if utf16_len(text) <= limit:
+        return text
+    out: list[str] = []
+    used = 0
+    for ch in text:
+        width = 2 if ord(ch) > 0xFFFF else 1
+        if used + width > limit - 1:                  # one unit is kept for the ellipsis
+            break
+        out.append(ch)
+        used += width
+    return "".join(out) + "…"
 
 
 def hand_fits(conf: Any, joints: Any, joint_conf: Any, image: Any, palm: Any, palm_normal: Any, size_m: Any) -> str | None:

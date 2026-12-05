@@ -164,12 +164,15 @@ export async function dispatchMail(boardId = 'root'): Promise<DispatchResult[]> 
     recentRuns.push(Date.now());
     try {
       const started = await startSession(boardId, node, { prompt: taskFromMessage(message) });
+      // An agent already running is not handed mail (one agent, one session; launch-route.ts): that is
+      // a failure to deliver, said here, not a success. The message stays in the archive to send again.
+      const notDelivered = started.ok && started.focused;
       results.push({
         file: message.file,
         subject: message.subject,
         nodeId: node.id,
-        ok: started.ok,
-        ...(started.ok ? {} : { error: started.error ?? 'LAUNCH FAILED' })
+        ok: started.ok && !notDelivered,
+        ...(!started.ok ? { error: started.error ?? 'LAUNCH FAILED' } : notDelivered ? { error: started.note ?? 'THE AGENT IS ALREADY RUNNING — NOT DELIVERED' } : {})
       });
     } catch (err) {
       results.push({ file: message.file, subject: message.subject, nodeId: node.id, ok: false, error: (err as Error).message });

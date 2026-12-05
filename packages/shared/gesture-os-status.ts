@@ -57,6 +57,59 @@ export type GestureOsPhase = 'off' | 'starting' | 'checking' | 'paused' | 'armed
 export type GestureOsFault =
   | 'not-installed' | 'not-shipped' | 'not-starting' | 'daemon-lost' | 'camera-missing' | 'injector-failed' | 'no-stop-key';
 
+/**
+ * The faults main meets by taking everything down: the daemon stopped, the injector closed, the stop
+ * key let go. In one of these a null `stopKey` and a null `injector` are what the teardown left, not
+ * a refusal and not a silence (2026-12-05: a daemon that never said ready drew NO STOP KEY and THE
+ * INJECTOR IS NOT ANSWERING beside it). The other two, `daemon-lost` and `camera-missing`, are met
+ * with everything else still up. main's `enterFault` takes only these codes.
+ */
+export const GESTURE_OS_TEARDOWN_FAULTS = ['not-installed', 'not-shipped', 'not-starting', 'injector-failed', 'no-stop-key'] as const satisfies readonly GestureOsFault[];
+export type GestureOsTeardownFault = (typeof GESTURE_OS_TEARDOWN_FAULTS)[number];
+
+/**
+ * Why gestures left ARMED when it was not his own press on PAUSE (2026-12-05: twice in his first real
+ * session it "turned itself off", and the indicator then said "you paused it"). Each is one way out
+ * of ARMED that main takes by itself, or on a word or a key that is not the PAUSE button:
+ *
+ *   indicator-hidden  the JARVIS window, the indicator's only home, was minimised or closed
+ *   displays-changed  a display was added, removed or changed (S1: the pixel under a held button may be gone)
+ *   daemon-lost       the gesture daemon's process stopped (it is started again, and comes back paused)
+ *   daemon-restarted  a daemon that had been started again said hello, and nobody had heard it go
+ *   camera-gone       the daemon said the Gemini 335 left the USB bus
+ *   held-unasked      the injector reported a button held that gestures did not press
+ *   machine-error     the gesture machine threw, and a new one was made, paused
+ *   clock             the machine's own clock latch: time ran backwards by more than a second
+ *   workbench         the hands went into the Workbench, which pauses the desktop (and it stays paused after)
+ *   check             a systems check ran; a check pauses first
+ *   voice             a sentence ("pause gestures", "hands off", "stop") or a stop for JARVIS
+ *   turn-stop         a stop for JARVIS: Esc, STOP, "Jarvis, stop" mid-turn, or a voice turn's one-minute watchdog
+ *   gesture-press     PAUSE was pressed a moment after a click a HAND made, with the real mouse untouched
+ *   emergency-stop    the stop key latched (shown as STOPPED; after RE-ARM it is paused, and this says why)
+ *   workbench-out     he took the globe out himself, and the desktop could not be armed: the say is why
+ *
+ * `workbench` is also what it says when the globe comes out with the hands having gone in armed, or by
+ * ARM, until the JARVIS window says a person's press took it out (and the desktop is armed).
+ */
+export type GesturePauseCode =
+  | 'indicator-hidden' | 'displays-changed' | 'daemon-lost' | 'daemon-restarted' | 'camera-gone' | 'held-unasked'
+  | 'machine-error' | 'clock' | 'workbench' | 'check' | 'voice' | 'turn-stop' | 'gesture-press' | 'emergency-stop'
+  | 'workbench-out';
+
+export interface GesturePausedBy {
+  code: GesturePauseCode;
+  /** Main's sentence for it, said at the time. */
+  say: string;
+  /** When, on the wall clock (`Date.now()`), so a window can print the local time. */
+  at: number;
+  /**
+   * It came within a second of a left-button up that a HAND made through the injector, and the real
+   * mouse had not moved since: the hand's own click most likely did it (a minimise, a close, a
+   * taskbar button). Always true for `gesture-press`.
+   */
+  afterHandClick: boolean;
+}
+
 export interface GestureOsStatus {
   /** `gesture.os.enabled`, the one switch (S5). */
   enabled: boolean;
@@ -90,7 +143,8 @@ export interface GestureOsStatus {
   /**
    * The emergency-stop accelerator AS REGISTERED with Windows, in Electron's notation, or null
    * when the registration was refused (another program has the chord): `say` then says so, and
-   * nothing arms without a working stop key.
+   * nothing arms without a working stop key. Also null in a fault from GESTURE_OS_TEARDOWN_FAULTS,
+   * where main let it go with everything else; `no-stop-key` is the one of those that means refused.
    */
   stopKey: string | null;
   /** Why the phase is 'fault', as a code the panel designs a state for. `say` is the sentence. */
@@ -99,6 +153,12 @@ export interface GestureOsStatus {
   pinch: { on: number; off: number } | null;
   /** One sentence for the person, when there is something to say: a fault, a refusal, what to do. */
   say: string | null;
+  /**
+   * Why it last left ARMED, when that was not his own press on PAUSE (`GesturePauseCode`). Set at the
+   * moment it leaves, kept through every later sentence, refusal and route change, and cleared only
+   * when it is armed again (or switched off). Null after his own PAUSE, and at every start (S2).
+   */
+  pausedBy: GesturePausedBy | null;
 }
 
 export const GESTURE_OS_OFF: GestureOsStatus = {
@@ -115,7 +175,8 @@ export const GESTURE_OS_OFF: GestureOsStatus = {
   stopKey: null,
   fault: null,
   pinch: null,
-  say: null
+  say: null,
+  pausedBy: null
 };
 
 /** What every request answers with: whether it was done, and the sentence to say when it was not. */
@@ -132,7 +193,11 @@ export interface GestureOsReply {
   code?: GestureOsReplyCode;
 }
 
-export type GestureOsReplyCode = 'show-hand' | 'asked-too-often';
+/**
+ * `workbench` (2026-12-05): ARM asked the JARVIS window to take the hands into the Workbench. The
+ * desktop stays paused while they are inside; a person's press that takes the globe out arms it.
+ */
+export type GestureOsReplyCode = 'show-hand' | 'asked-too-often' | 'workbench';
 
 /** Settings under `gesture` in settings.json. Everything has a default; `os.enabled` defaults OFF. */
 export interface GestureSettings {

@@ -10,7 +10,7 @@ import type {
   DaemonStatus,
   HandFrame
 } from '@shared/hand-frame.js';
-import { inspectDaemonMessage } from '@shared/hand-frame-parse.js';
+import { checkRefusal, inspectDaemonMessage } from '@shared/hand-frame-parse.js';
 
 /**
  * The main-side owner of the gesture daemon (docs/13-GESTURE.md § Contract A).
@@ -209,6 +209,11 @@ export interface DaemonState {
   restarts: number;
   /** One sentence when it is `failed`: why, with the last of its stderr. */
   say: string | null;
+  /**
+   * Why the answer to the last systems check was refused by the sanitiser (`checkRefusal`); null
+   * when it was not, or when no check has been answered. A refused answer ends the wait at once.
+   */
+  checkRefused: string | null;
   /** The last lines it wrote to stderr, newest last. */
   stderrTail: string[];
   counters: DaemonCounters;
@@ -233,7 +238,10 @@ export interface GestureDaemon {
   /** Close the socket and its stdin, wait for it to go, kill it if it will not. */
   stop(): Promise<void>;
   state(): DaemonState;
-  /** Ask for systems-check lines 1 to 8. Null when it is not ready or does not answer in time. */
+  /**
+   * Ask for systems-check lines 1 to 8. Null when it is not ready, does not answer in time, or
+   * answers with something the sanitiser refuses (then at once, and `state().checkRefused` says why).
+   */
   check(timeoutMs?: number): Promise<DaemonCheck | null>;
   /**
    * A tick on the wrist. False when it could not be sent. Ignored by the daemon without a watch.
@@ -426,6 +434,7 @@ export function createGestureDaemon(options: GestureDaemonOptions): GestureDaemo
   let version: string | null = null;
   let restarts = 0;
   let say: string | null = null;
+  let checkRefused: string | null = null;
   let stderrTail: string[] = [];
   let counters = freshCounters();
   let lastSeq: number | null = null;
@@ -551,6 +560,14 @@ export function createGestureDaemon(options: GestureDaemonOptions): GestureDaemo
     const message = inspected ? inspected.message : null;
     if (!message) {
       counters.parseFailures += 1;
+      // A refused answer to a check is still an answer: the wait ends now, and says why, rather
+      // than running out and calling a daemon that spoke a silent one (2026-12-04).
+      const refused = pendingCheck ? checkRefusal(data) : null;
+      if (refused) {
+        checkRefused = refused;
+        log(`the sanitiser refused the answer to the systems check: ${refused}`);
+        answerCheck(null);
+      }
       return;
     }
     if (!state.gotHello) {
@@ -760,12 +777,15 @@ export function createGestureDaemon(options: GestureDaemonOptions): GestureDaemo
       version,
       restarts,
       say,
+      checkRefused,
       stderrTail: [...stderrTail],
       counters: { ...counters }
     }),
 
     check(timeoutMs = DAEMON_CHECK_TIMEOUT_MS) {
       if (pendingCheck) return pendingCheck.promise;
+      // A new question: a refusal of the last answer says nothing about this one.
+      checkRefused = null;
       if (!send({ type: 'check' })) return Promise.resolve(null);
       let resolve: (check: DaemonCheck | null) => void = () => {};
       const promise = new Promise<DaemonCheck | null>((r) => { resolve = r; });

@@ -28,6 +28,7 @@ import type { GestureStatus, VisionReport } from './vision.js';
 import type { VoiceCapture, VoiceHeard, VoiceListen, VoiceMicState, VoiceStatus, VoiceWake } from './voice.js';
 import type { TurnReport, TurnState } from './turn.js';
 import type { BoardContext } from './board-context.js';
+import type { ConverseTurn } from './converse.js';
 import type { AgentStatus, ConsoleAgent } from './agent-state.js';
 import type { ConsoleOp } from './console-voice.js';
 import type {
@@ -61,6 +62,7 @@ import type { DeedBy, DeedResult, WorkbenchDeed } from './workbench-deeds.js';
 import type { WindowTickKind } from './workbench-ticks.js';
 import type { SinceReport } from './workbench-since.js';
 import type { AgentsReport } from './workbench-agents.js';
+import type { GlobeRelations } from './workbench-islands.js';
 import type { ProfileRecordRequest, ProfileRecordResult, SpeechBackend, SpeechRequest, SpeechState, SpeechStatus, VoiceProfile, VoiceProfileSummary } from './speech.js';
 import type { AppEntry, DesktopPlan, DesktopResult, DesktopState, DesktopStatus, DesktopWindow } from './desktop.js';
 import type { DictateTargetRequest, DictateTargetResult, HologramSplitRequest, HologramSplitResult } from './desktop.js';
@@ -74,6 +76,9 @@ import type { HologramControl } from './hologram-control.js';
 import type { UiScaleSetting } from './ui-scale.js';
 // docs/13: gesture control of the desktop. One status, six requests, all user-only.
 import type { GestureOsReply, GestureOsStatus } from './gesture-os-status.js';
+import type { VaultGraphResult } from './vault-graph.js';
+import type { VaultLinksApplyResult, VaultLinksPlanResult, VaultLinksUndoResult } from './vault-links.js';
+import type { MatrixAsk, MatrixResult } from './matrix-focus.js';
 
 /** What a board file's load attempt produced. A failure is data, not an exception. */
 export type BoardLoad =
@@ -604,6 +609,12 @@ export interface SkynetApi {
   'console:feed': (sessionId: string) => FeedEntry[];
   /** One agent's open pull requests and recent workflow runs, read with `gh`. Read-only. */
   'console:ci': (boardId: string, nodeId: string, force?: boolean) => CiSummary;
+  /**
+   * The notes of the Obsidian vault an agent's folder is in, their links, where each sits in the dot
+   * matrix, and how often each was opened or read. Null when the agent is not in a vault. Read-only:
+   * nothing in the vault is written (packages/shared/vault-graph.ts, src/main/services/vault-graph.ts).
+   */
+  'console:vault': (boardId: string, nodeId: string, force?: boolean) => VaultGraphResult;
   /** One piece of a file being attached. Answers with the saved path after the last piece. */
   'console:upload': (chunk: UploadChunk) => { ok: boolean; path?: string; error?: string };
   'console:groupSave': (group: Partial<ConsoleGroup>) => { ok: boolean; error?: string; group?: ConsoleGroup };
@@ -633,6 +644,23 @@ export interface SkynetApi {
   'console:answerRequest': (id: string, grant: boolean, note?: string) => { ok: boolean; error?: string };
   /** Open a github.com page in the PC's browser. The desktop only; a device follows the link itself. */
   'console:openUrl': (url: string) => { ok: boolean; error?: string };
+  /**
+   * JARVIS Voice's spoken conversation, read-only: the last `limit` turns of conversation.jsonl
+   * (default 80, at most 200), oldest first. The console window only; never a device's or an agent's
+   * (docs/07 § JARVIS Voice). New turns arrive as the `console:jarvis` event.
+   */
+  'console:jarvis': (limit?: number) => ConverseTurn[];
+  /**
+   * Linking an agent's vault's notes to each other (packages/shared/vault-links.ts,
+   * src/main/services/vault-links.ts). PLAN is a dry run that writes nothing in the vault; APPLY asks
+   * in the themed window, then writes the previewed run into the notes still exactly as previewed,
+   * keeping each original; UNDO asks, then puts back the vault's last run where nothing changed
+   * since. By (boardId, nodeId), never a path. The console window only: never a device, never an
+   * agent (docs/07).
+   */
+  'console:vaultLinksPlan': (boardId: string, nodeId: string) => VaultLinksPlanResult;
+  'console:vaultLinksApply': (boardId: string, nodeId: string, runId: string) => VaultLinksApplyResult;
+  'console:vaultLinksUndo': (boardId: string, nodeId: string) => VaultLinksUndoResult;
 
   /* Agent to agent (tools/skynet-comms-mcp.mjs → callAsAgent). Never the renderer's, never a device's. */
   /** One agent messages another: labelled as an agent's, 3 an hour per recipient (docs/07). */
@@ -890,6 +918,14 @@ export interface SkynetApi {
    * nothing unless the Workbench has the hands and a watch is streaming.
    */
   'hologram:tick': (kind: WindowTickKind) => boolean;
+  /**
+   * THE MATRIX (2026-12-05; packages/shared/matrix-focus.ts, docs/11 § The matrix beside the globe,
+   * docs/14 § The view's HUD): what is in focus by the rule (the Workbench's choice, the board's
+   * selection, the console's main agent), the folder it reads (its vault, its git repo, or its own
+   * folder) and that folder's notes and links. A path is shown only when a node on a board holds it.
+   * Read-only. The board window and the JARVIS window alone (`registerIpc`); not an agent's, not remote.
+   */
+  'vault:matrix': (ask: MatrixAsk) => MatrixResult;
   /** Microphone levels while LISTENING, thirty a second, for the globe. CAPTURE WINDOW ONLY. */
   'voice:levels': (levels: AudioLevels) => { ok: boolean };
   /**
@@ -1033,9 +1069,9 @@ export interface SkynetApi {
    * nothing included, is a SENTENCE: nothing arms yet, the reply carries `code: 'show-hand'`, and
    * gestures arm only when one hand is held up to the screen within ten seconds (docs/13 § Voice).
    */
-  'gestureOs:resume': (by?: 'hand') => GestureOsReply;
+  'gestureOs:resume': (by?: 'hand' | 'workbench-out' | 'workbench-out-sentence') => GestureOsReply;
   /** Release everything and stop driving. Always allowed. */
-  'gestureOs:pause': () => GestureOsReply;
+  'gestureOs:pause': (by?: 'sentence') => GestureOsReply;
   /**
    * Clear a latched emergency stop (S3). Leaves it `paused`, never armed. Sent only from a real key
    * press or a real click on the control: never from a sentence, never from a gesture.
@@ -1177,6 +1213,8 @@ export const CHANNELS = [
   // 2026-11-30, wave 3: what the Workbench may ask main to do, and its wrist. The JARVIS window alone.
   'hologram:deed',
   'hologram:tick',
+  // 2026-12-05: the dot matrix beside the globe and in the Workbench's view. Read-only.
+  'vault:matrix',
   'hologram:setSessionFilter',
   'confirm:answer',
   'converse:ask',
@@ -1233,6 +1271,7 @@ export const CHANNELS = [
   'console:setMain',
   'console:feed',
   'console:ci',
+  'console:vault',
   'console:upload',
   'console:groupSave',
   'console:groupRemove',
@@ -1252,6 +1291,12 @@ export const CHANNELS = [
   'console:requests',
   'console:answerRequest',
   'agent:request',
+  // 2026-12-05: JARVIS Voice's conversation, read-only, for the console's JARVIS pane.
+  'console:jarvis',
+  // 2026-12-05: linking a vault's notes, from the vault's cloud. The console window's own.
+  'console:vaultLinksPlan',
+  'console:vaultLinksApply',
+  'console:vaultLinksUndo',
   // docs/13: gesture control of the desktop. User-only, every one (test/gesture-os-contract.test.ts).
   'gestureOs:status',
   'gestureOs:setEnabled',
@@ -1460,6 +1505,7 @@ export const REMOTE_METHODS = [
   'console:setMain',
   'console:feed',
   'console:ci',
+  'console:vault',
   'console:upload',
   'console:groupSave',
   'console:groupRemove',
@@ -1587,6 +1633,8 @@ export const HOLOGRAM_ALLOWED = [
   // 2026-11-30, wave 3: a deed from inside the globe, and a tick for the wrist (WORKBENCH_METHODS, below).
   'hologram:deed',
   'hologram:tick',
+  // 2026-12-05: the dot matrix beside the globe and in the Workbench's view. Read-only (src/main/ipc.ts: this window and the board alone).
+  'vault:matrix',
   // 2026-09-27: the session picker under the caption.
   'hologram:setSessionFilter',
   'converse:ask',
@@ -1776,6 +1824,7 @@ export const CONSOLE_CALLERS = {
   'console:prefs': { windows: READS, does: "reads the main agent, each agent's choices and the group chats" },
   'console:feed': { windows: READS, does: "reads a session's conversation as the hooks told it" },
   'console:ci': { windows: READS, does: "reads an agent's pull requests and workflow runs" },
+  'console:vault': { windows: READS, does: "reads the notes and links of an agent's Obsidian vault, and how often each was opened" },
   'console:groupFeed': { windows: READS, does: "reads a group chat's posts" },
   'console:candidates': { windows: READS, does: 'reads the folders that have no agent yet' },
   'console:loadout': { windows: READS, does: 'reads the kit as one agent sees it' },
@@ -1804,6 +1853,12 @@ export const CONSOLE_CALLERS = {
   // The desk's alone (neither is on REMOTE_METHODS).
   'console:showBoard': { windows: CONSOLE_ONLY, does: 'shows the board window' },
   'console:openUrl': { windows: CONSOLE_ONLY, does: "opens a github.com page in this PC's browser" },
+  // Read-only, but JARVIS Voice's: no other window, no device and no agent reads it (docs/07 § JARVIS Voice).
+  'console:jarvis': { windows: CONSOLE_ONLY, does: "reads JARVIS Voice's spoken conversation" },
+  // His vault's notes: previewed, written after a question, put back after a question. No device and no agent has them.
+  'console:vaultLinksPlan': { windows: CONSOLE_ONLY, does: "previews links between the notes of an agent's Obsidian vault, writing nothing" },
+  'console:vaultLinksApply': { windows: CONSOLE_ONLY, does: "writes the previewed links into an agent's Obsidian vault, after asking, keeping each original" },
+  'console:vaultLinksUndo': { windows: CONSOLE_ONLY, does: "puts back the notes the last linking run wrote, after asking" },
 
   // A sentence, resolved by the one window that reads sentences.
   'console:voice': { windows: ['board'], does: 'carries out a sentence about an agent: show, status, start, stop, tell' }
@@ -1896,6 +1951,8 @@ export interface SkynetEvents {
   'voice:levels': AudioLevels;
   /** What orbits the globe and what is at its centre (services/activity-feed.ts). Hologram only. */
   'hologram:scene': HoloScene;
+  // 2026-12-05: which globe files say they belong together (imports, links), for the islands (docs/14 § Islands and inks).
+  'hologram:relations': GlobeRelations;
   /** A spoken command that presses a control in the hologram window. Hologram only. */
   'hologram:control': HologramControl;
   /** One turn at a time: the phase, the step, what was heard, a question, a held sentence. Board and hologram. */
@@ -1920,6 +1977,8 @@ export interface SkynetEvents {
   'console:prefs': ConsolePrefs;
   /** The open requests changed. The console window and remote devices. */
   'console:requests': AccessRequest[];
+  /** One new turn of JARVIS Voice's conversation, as it is logged. The console window ONLY: never a device. */
+  'console:jarvis': ConverseTurn;
   /**
    * Gesture control of the desktop changed (docs/13): phase, indicator, the live trace, the check.
    * At most ten a second, plus at once on any phase or indicator change. Board and hologram only.
@@ -1959,7 +2018,7 @@ export interface SkynetEvents {
 
 export type EventName = keyof SkynetEvents;
 
-export const EVENTS = ['sessions:changed', 'services:changed', 'files:changed', 'mail:dispatched', 'monitor:open', 'schedule:calendar', 'away:state', 'away:log', 'avatar:changed', 'avatar:mood', 'avatar:nodeMood', 'gesture:event', 'gesture:state', 'voice:state', 'voice:wake', 'voice:heard', 'voice:listen', 'voice:record', 'speech:state', 'desktop:state', 'update:state', 'speech:levels', 'voice:levels', 'hologram:scene', 'hologram:control', 'dictate:state', 'desktop:recordState', 'window:changed', 'turn:state', 'console:status', 'console:data', 'console:focus', 'console:feed', 'console:group', 'console:prefs', 'console:requests', 'gestureOs:state', 'workbench:hands', 'workbench:world', 'workbench:since', 'workbench:agents'] as const satisfies readonly EventName[];
+export const EVENTS = ['sessions:changed', 'services:changed', 'files:changed', 'mail:dispatched', 'monitor:open', 'schedule:calendar', 'away:state', 'away:log', 'avatar:changed', 'avatar:mood', 'avatar:nodeMood', 'gesture:event', 'gesture:state', 'voice:state', 'voice:wake', 'voice:heard', 'voice:listen', 'voice:record', 'speech:state', 'desktop:state', 'update:state', 'speech:levels', 'voice:levels', 'hologram:scene', 'hologram:relations', 'hologram:control', 'dictate:state', 'desktop:recordState', 'window:changed', 'turn:state', 'console:status', 'console:data', 'console:focus', 'console:feed', 'console:group', 'console:prefs', 'console:requests', 'console:jarvis', 'gestureOs:state', 'workbench:hands', 'workbench:world', 'workbench:since', 'workbench:agents'] as const satisfies readonly EventName[];
 
 /**
  * THE WORKBENCH'S EVENTS, all of them: hands, the map, what changed, the agents. Each is sent by

@@ -2,7 +2,8 @@ import { GLYPH_KIND } from '@shared/globe-atlas.js';
 import type { HoloItem, HoloScene } from '@shared/holo-scene.js';
 import { orbDisplacement, type OrbDrive } from '@shared/orb.js';
 import { AGE_BAYER, AGE_LOOK, AgeClock } from '@shared/workbench-age.js';
-import { buildBorders, buildGround, buildWorldMap, cellOutline, countryOutline, slotFacts, type WorldMap } from '@shared/workbench-borders.js';
+import { buildWorldMap, cellOutline, countryOutline, slotFacts, type WorldMap } from '@shared/workbench-borders.js';
+import { readGlobeRelations, type Relation } from '@shared/workbench-islands.js';
 import { projectPoint, smoothstep, type CameraPose } from '@shared/workbench-camera.js';
 import { WB_CONTROL, type PickIndex } from '@shared/workbench-control.js';
 import {
@@ -16,6 +17,7 @@ import { GLSL_SIMPLEX3, createBuffer, createProgram, updateBuffer, type Buffer, 
 import { ORB_GLSL_CAM, type Globe } from './globe.js';
 import { WS, wallShift } from '@shared/workbench-lens.js';
 import { LensLayer, type LensHost, type LensStats } from './lens-layer.js';
+import { LandLayer } from './land-layer.js';
 
 /**
  * The WORLD on the Workbench's sphere (docs/14-WORKBENCH.md § The world): every file in its own
@@ -486,8 +488,6 @@ export class WorldLayer implements PickIndex, LensHost {
   private readonly labelVao: WebGLVertexArrayObject;
   private readonly corners: Buffer;
   private readonly instances: Buffer;
-  private readonly ground: Buffer;
-  private readonly borders: Buffer;
   private readonly marks: Buffer;
   private readonly labels: Buffer;
   private readonly atlasTexture: WebGLTexture;
@@ -518,14 +518,19 @@ export class WorldLayer implements PickIndex, LensHost {
   private platesHeld = 0;
   private readonly cardBox = new Int32Array(4);
   private instanceData = new Float32Array(0);
-  private groundData: Float32Array | null = null;
-  private borderData: Float32Array | null = null;
+  /**
+   * ONE LAND (2026-12-05, docs/14 § Islands and inks): the map's land as islands, with bridges, the
+   * ground and borders of this layer's map, drawn outside in the JARVIS view (`drawLand`) and inside
+   * alike. Rebuilt with the map, or when the relations change; never per frame.
+   */
+  private readonly landLayer: LandLayer;
+  /** What main read in the files (`hologram:relations`): imports and links, for bridges and traces. */
+  private relations: Relation[] = [];
+  private dirtyLand = false;
   private readonly markData = new Float32Array(8 * 2048);
   private readonly labelData = new Float32Array(LABEL_QUADS * 6 * LABEL_FLOATS);
   private labelVerts = 0;
   private count = 0;
-  private groundVerts = 0;
-  private borderVerts = 0;
   private markVerts = 0;
   private dirtyMap = true;
   private dirtyMeta = false;
@@ -565,8 +570,7 @@ export class WorldLayer implements PickIndex, LensHost {
     this.label = createProgram(gl, P.label.vertex, P.label.fragment, [...P.label.attribs], [...P.label.uniforms]);
     this.corners = createBuffer(gl, new Float32Array([0, 0, 1, 0, 0, 1, 0, 1, 1, 0, 1, 1]));
     this.instances = createBuffer(gl, new Float32Array(INSTANCE_FLOATS * 64), gl.DYNAMIC_DRAW);
-    this.ground = createBuffer(gl, new Float32Array(16), gl.DYNAMIC_DRAW);
-    this.borders = createBuffer(gl, new Float32Array(16), gl.DYNAMIC_DRAW);
+    this.landLayer = new LandLayer(gl, globe);
     this.marks = createBuffer(gl, this.markData, gl.DYNAMIC_DRAW);
     this.labels = createBuffer(gl, this.labelData, gl.DYNAMIC_DRAW);
     this.lensRing = createBuffer(gl, this.lens.ring, gl.DYNAMIC_DRAW);
@@ -749,26 +753,21 @@ export class WorldLayer implements PickIndex, LensHost {
     this.entries = out;
   }
 
-  /** Ownership changed: read the map again and refill the three buffers. Never per frame. */
+  /** Ownership changed: read the map again and build its land again (`landLayer`). Never per frame. */
   private rebuild(): void {
     const started = performance.now();
-    const gl = this.gl;
-    const n = this.snapshot?.n ?? WORLD_SLOTS;
+    const n =this.snapshot?.n ?? WORLD_SLOTS;
     if (this.graph && this.graph.n !== n) { this.graph = null; this.session.clear(); this.itemAt = []; }
     const g = this.ready();
     this.merge();
     const known = { roots: this.snapshot?.roots ?? [], containers: this.snapshot?.containers ?? [] };
     const map = this.map = buildWorldMap(g, this.entries, known);
-    // Worst-case arrays, made once per slot count and refilled.
-    if (!this.groundData || this.groundData.length < g.nbr.length * 12) this.groundData = new Float32Array(g.nbr.length * 12);
-    if (!this.borderData || this.borderData.length < (g.nbr.length / 2) * 8) this.borderData = new Float32Array((g.nbr.length / 2) * 8);
-    const ground = buildGround(g, map, this.groundData);
-    const borders = buildBorders(g, map, this.borderData);
-    this.groundVerts = ground.vertices;
-    this.borderVerts = borders.vertices;
-    this.lastStats = { coast: borders.coast, country: borders.country, province: borders.province };
-    updateBuffer(gl, this.ground, ground.data.subarray(0, Math.max(4, ground.vertices * 4)));
-    updateBuffer(gl, this.borders, borders.data.subarray(0, Math.max(4, borders.vertices * 4)));
+    // ONE LAND: the ground and the borders are the land's islands, coasts and bridges (land-layer.ts);
+    // two countries that touch are two islands with a strait between, so there is no country stroke.
+    this.landLayer.build(g, map, this.relations);
+    this.dirtyLand = false;
+    const counts = this.landLayer.land!.counts;
+    this.lastStats = { coast: counts.coast, country: 0, province: counts.province };
     // What the ray can find: every file on the map, as the Workbench's controller reads an item. A slot
     // that kept its file keeps its item (all but one do, when one changes hands); a new list either way,
     // because the list being another list is how the controller knows the map is another map.
@@ -940,16 +939,45 @@ export class WorldLayer implements PickIndex, LensHost {
     if (at) { this.gl.bindBuffer(this.gl.ARRAY_BUFFER, this.marks.buffer); this.gl.bufferSubData(this.gl.ARRAY_BUFFER, 0, this.markData, 0, at); }
   }
 
+  /** What main read in the files (`hologram:relations`). A payload that does not read is refused whole, and what was there stays. */
+  setRelations(raw: unknown): void {
+    const read = readGlobeRelations(raw);
+    if (!read) return;
+    this.relations = read.relations;
+    this.dirtyLand = true;
+  }
+
+  /**
+   * ONE LAND, once a frame, outside and inside alike: a map that changed (main's, or this session's
+   * files while main has sent none) is read again, and the land with it; relations that changed
+   * rebuild the land alone. Nothing at all when nothing changed, and nothing before the idle build
+   * of the graph (the frame never builds one).
+   */
+  prepareLand(): void {
+    if (!this.graph) return;
+    if (this.dirtyMap && (this.snapshot || this.session.size)) this.rebuild();
+    else if (this.dirtyLand && this.map) {
+      this.landLayer.build(this.graph, this.map, this.relations);
+      this.dirtyLand = false;
+      const counts = this.landLayer.land!.counts;
+      this.lastStats = { coast: counts.coast, country: 0, province: counts.province };
+    }
+  }
+
+  /** The land, on the surface (between `Globe.use` and the pins): the same buffers outside and inside. */
+  drawLand(alpha: number): void {
+    this.landLayer.draw(alpha);
+  }
+
   /**
    * Into the intensity pass, on the surface, through the globe's own program (which `Globe.use` has
-   * bound and filled for this frame): the ground, the borders, and the hovered place's outline.
+   * bound and filled for this frame): the hovered place's outline and the lens's ring.
    */
   drawSurface(): void {
     if (this.shown <= 0 || !this.map) return;
     const gl = this.gl;
     this.mark();
-    if (this.groundVerts) this.globe.drawSurface(this.ground, gl.TRIANGLES, this.groundVerts, this.shown);
-    if (this.borderVerts) this.globe.drawSurface(this.borders, gl.LINES, this.borderVerts, this.shown);
+    // The ground and the borders are the land's, drawn before this on both sides of the sphere (`drawLand`).
     if (this.markVerts) this.globe.drawSurface(this.marks, gl.LINES, this.markVerts, this.shown);
     // THE LENS's ring: on the surface with the borders, so UNDER the tiles. It never covers a pin.
     const ring = this.lens.ringVerts;
@@ -1320,7 +1348,7 @@ export class WorldLayer implements PickIndex, LensHost {
     return {
       files: this.count, countries: this.map?.countries.length ?? 0, provinces: this.map?.provinces.length ?? 0,
       nodesLeftOut: this.snapshot?.nodesLeftOut ?? 0,
-      ...this.lastStats, triangles: this.groundVerts / 3, rebuildMs: this.rebuildMs, rebuilds: this.rebuilds, hover: this.hover, fromMain: this.snapshot !== null,
+      ...this.lastStats, triangles: (this.landLayer.land?.groundVerts ?? 0) / 3, rebuildMs: this.rebuildMs, rebuilds: this.rebuilds, hover: this.hover, fromMain: this.snapshot !== null,
       plates: this.plateCount - this.heldClaims, platesHeld: this.platesHeld, ageTicks: this.age.made, lens: this.lens.stats()
     };
   }
@@ -1332,7 +1360,8 @@ export class WorldLayer implements PickIndex, LensHost {
       if (typeof cancel === 'function') cancel(this.warming); else clearTimeout(this.warming);
       this.warming = null;
     }
-    for (const b of [this.corners, this.instances, this.ground, this.borders, this.marks, this.labels, this.lensRing]) gl.deleteBuffer(b.buffer);
+    for (const b of [this.corners, this.instances, this.marks, this.labels, this.lensRing]) gl.deleteBuffer(b.buffer);
+    this.landLayer.destroy();
     gl.deleteVertexArray(this.tileVao);
     gl.deleteVertexArray(this.labelVao);
     gl.deleteTexture(this.atlasTexture);

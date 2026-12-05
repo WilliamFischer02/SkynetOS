@@ -304,6 +304,54 @@ speech:install`). The voices dropdown sets `speech.voice` through the user-only 
 (one of the names the sidecar reported, or none), shows the new name, and says "This is <name>."
 in it when Windows' voice is the one speaking; on the server backend it is the fallback voice.
 
+### How a line is said: pronunciation and cadence (2026-12-05; not yet heard)
+
+William: "the voice is clearly accurate to the samples provided but it just lacks a human cadence and
+additionally mispronounces certain words", and later "Jarvis mispronounced "Phantom Suite" for
+example, reading them really quickly and out of cadence with the rest of his surrounding sentence".
+
+- **Pronunciation** (`packages/shared/pronounce.ts`, `test/pronounce.test.ts`), on the main side, so
+  for every backend. F5 (1.1.22) reads characters and takes no phonemes, so every fix is a
+  RESPELLING in plain letters, in one pass: his own lexicon first, then numbers (dates, times, money,
+  units, ordinals, versions, ranges, fractions, addresses), links and paths, the built-in lexicon
+  (agent, product and repo names: SkynetOS → "Skynet O S", AE → "After Effects", JSON → "Jason"),
+  then the word's own shape (`_`, `-`, camelCase, letters with digits; initialisms against ALL-CAPS
+  words). Each rewrite remembers where it came from, so the caption still reads "U3" while he hears
+  "U three". **His lexicon** is `%APPDATA%\SkynetOS\voice\lexicon.json`, e.g.
+  `{"version":1,"words":{"Loci":"low sigh","nginx":{"say":"engine X","case":"insensitive"}}}`:
+  whole words only; a key of 1 to 5 capitals matches only in capitals, any other in any case, and
+  `case` overrides; at most 256 KB and 2,000 entries; a bad file or entry is skipped and logged
+  (`[speech] lexicon: …`), never stopping a line; read again on the next line after it changes, with
+  no restart. Not rebuilt from it: the acknowledgement bank's short lines, which are keyed by text.
+- **Cadence** (`packages/shared/cadence.ts`, `test/cadence.test.ts`): a reply is a list of PHRASES,
+  one per sentence, a long sentence cut at a comma, semicolon, colon or dash (never inside a list or
+  a date like "December 5, 2026"); each phrase is one F5 call (VoiceStudio: sentences only, its
+  per-call cost unmeasured). Each carries a speed (a clause about 3% quicker, a sentence's last
+  phrase about 2% slower, questions and lists slower, text dense with spelled letters up to 15%
+  slower) and the pause after it, written into the WAV as real silence once the model's own is
+  trimmed: comma 190 ms, dash 280, semicolon 300, colon 330, sentence 420, question 480, ellipsis
+  520, the last phrase's tail 80. Variation (speed ±2 %, pause ±12 %) comes from a hash of the
+  words, so the same line always sounds the same. **Names:** a phrase is never only a name or under
+  12 characters, and one holding a name is never quicker than 1.0: "Phantom Suite." was its own F5
+  call, and F5 budgets a call's length by its text's bytes, so "AE-Phantom_Suite" (16 bytes, said
+  as 27) was rushed.
+- **The server** (`tools/speech-server.py`; `tools/test_speech_server.py`, 16 tests with a stand-in
+  model): `POST /synthesize` takes two more optional fields, `speed` (0.7 to 1.4) and `style`
+  (statement, question, exclamation): the style picks a matching reference line from the profile
+  (its `style` field, or its last punctuation mark) when its score is within 0.75 of the best line's,
+  with its pace evened to the best line's (0.85 to 1.18). `GET /profile` lists the reference chosen
+  per style. `MAX_CHARS` is 800 (was 400), and main sends at most 800. A request without the new
+  fields is answered exactly as before, so an older server simply ignores them.
+- **Found and fixed:** `normaliseProfile` dropped `profile.json`'s `finetune` block, so any save of
+  the profile (a transcript typed in TRAIN, a re-record, an import) would have put him back on the
+  base model. It keeps it now, and keeps a line's `style`.
+- **Not proven:** nothing has been heard. Whether F5 says the respellings as meant, whether the
+  pauses sound natural, and whether a question reference lifts the pitch are for his ear. Some
+  built-in respellings are guesses (Grainer, Flayer, "goob tropolis"): his lexicon overrides any of
+  them. GPU time was argued, not measured (a second F5 was not loaded beside his live server): first
+  audio stays at or under the old figure, and comes sooner when a long first sentence is cut at a
+  clause (about 1,150 ms where it was 1,360 for 20 words); the CPU side costs under 1 ms a reply.
+
 ---
 
 ## Voice profiles
@@ -523,6 +571,38 @@ voice pipeline. Now:
 - **The Face is reached only on purpose:** "ask the face …", "tell the face …", "send that to the
   face" still go to the claude.ai window, and nothing else does.
 
+### It sees the agents and the day, and promises nothing it cannot do (2026-12-05)
+
+William asked JARVIS what each running agent was doing and what was queued for today; it answered
+that it could see only that they ran, and that it could not tell what was pending. Asked to list its
+limits in a document for an agent, it said "I shall draft a document … and place it where the agents
+can find it, sir", which it had no way to do. Now (`packages/shared/jarvis-sight.ts`,
+`test/jarvis-sight.test.ts`, 39 tests):
+
+- **AGENTS and TODAY blocks** beside BOARD, the three within the same 3,000 characters (the board's
+  node list is trimmed first). AGENTS: each console agent's designator, phase in words and for how
+  long, its tool or detail, the end of its last reply, its running subagents and its last local test
+  run, from main's live statuses joined with the console's roster (at most 1,200). TODAY: the
+  scheduler's tasks with their next run and last result, and the first 10 lines of
+  `schedule/today.md`, flagged when it was written on another day (at most 760). Measured against
+  today's board and card: 2,595 characters quiet, 2,977 with three agents busy.
+- **The system text** is the old one plus seven rules; chief among them: the conversation cannot
+  make, write, build, change or close anything, and says which spoken command can ("tell JARVIS
+  PRIME to …", checked against the real grammar). A reply that still promises an action is replaced
+  before it is spoken (`promisedAction` → `honestInstead`). The persona (§8 of
+  `codex/personas/jarvis-voice.md`) says the same.
+- **Its conversation in the console**: JARVIS VOICE under the main agent in the console's rail, at
+  the PC only, opens `src/renderer/ui/console/jarvis-pane.tsx`: what he said (YOU, or YOU · TYPED)
+  and what it answered, a line per day, live, READ-ONLY, from `console:jarvis` (the console window's
+  alone, docs/07). JARVIS Voice has no terminal of its own; that conversation is all there is to show.
+- **What it still cannot do**, and what building each would take, is
+  `codex/briefs/jarvis-voice-limits.md`: closing a window (not built; WM_CLOSE after a confirmation,
+  and the docs/07 questions it raises), a WINDOWS block, memory across restarts, calendar, mail and
+  CI blocks, and biasing recognition toward the agents' names (it heard "Jervis").
+- **Not proven:** main's real gathering is typechecked, not run; whether Haiku keeps the new rules,
+  and the time the blocks add to a reply, are not measured. Everything here needs a SkynetOS restart
+  (the warm process takes the new system text when it starts).
+
 ## One turn at a time (built 2026-09-27; not yet seen on screen)
 
 William, after the first live session: "there is still quite a delay, and Jarvis often starts
@@ -634,7 +714,7 @@ speech sidecar with a silent WAV):
 | Conversation's `claude` (wall), 2026-11-11 | 3,591 ms one-shot (a 2,259-character prompt) | **691–819 ms** on a pre-warmed process | the same |
 | F5 synthesis, 2 words ("Right away.") | 1,063 ms | **0 ms: banked** | the acknowledgement bank (below) |
 | F5 synthesis, 6 words | 1,142 ms | 1,142 ms | — (nfe 16 would be 780 ms for a 20-word line; a quality trade, not made) |
-| F5 synthesis, a two-sentence reply (19 words) | 1,361 ms to first audio | 1,160 ms to first audio | sentence one is synthesised and played while sentence two is synthesised behind it (`splitFirstSentence`) |
+| F5 synthesis, a two-sentence reply (19 words) | 1,361 ms to first audio | 1,160 ms to first audio | sentence one is synthesised and played while sentence two is synthesised behind it (`splitFirstSentence`; since 2026-12-05 the phrase list, § How a line is said) |
 | F5 synthesis, 20 words | 1,362 ms | 1,362 ms | — (one sentence) |
 | Sidecar: sent → playing | ~95 ms (PlaySync on the read loop) | ~10–20 ms | the WAV plays on its own thread |
 | Sidecar: "stop" during a server line | the whole line (1,096 ms for a 1 s WAV) | 14 ms | the same: the read loop is free, and `Stop` cuts the wait |
@@ -1372,6 +1452,71 @@ found a system-grey scrollbar in the panel, since drawn from the palette. It is 
   With no thresholds from main no line is drawn; the defaults are never drawn in their place.
 - **The ring** is `OsProgress.dwell`, read in one place (`dwellOf`): absent, which the machine
   makes it whenever the hand is not dwelling, is an empty ring.
+
+## The matrix beside the globe (built 2026-12-05; seen only in offline frames)
+
+William, 2026-12-05: "Jarvis to also be able to visually show / represent Obsidian and the files in
+a 3D dot matrix ... rendered in the forground / bottom right corner of the Jarvis globe window, kind
+of like a second hologram outside / to the side / front of the globe."
+
+A second, smaller hologram sits in the stage's bottom-right corner: the console's dot matrix
+(packages/shared/vault-raster.ts, the same layout, sizes and colours) drawn as a round lens
+(packages/shared/matrix-lens.ts) for **the one place in focus**. Its words sit above it, right
+aligned: the place's name and what it is (VAULT, REPO or FOLDER), the counts, and how the dots were
+sized. src/renderer/hologram/matrix-front.ts; main's half is `matrixFor` in
+src/main/services/vault-graph.ts behind the channel `vault:matrix`.
+
+**What is in focus.** One rule, in main (`chooseFocus`, packages/shared/matrix-focus.ts), asked in
+this order: what the Workbench has selected (an agent's orb, or a file on the wall that lies under a
+board node), then the board's selection, then the console's main agent. The first that names
+something usable wins; one that names something gone or unknown is passed over and said in the
+caption ("THE CHOSEN FILE IS UNDER NO NODE ON A BOARD"). **F** on the matrix switches the rule:
+AUTO (that order), BOARD ONLY, CONSOLE ONLY; it is kept in this window's localStorage
+(`skynet.hologram.matrixFocus`) and the matrix's tooltip says which is in force. Nothing in focus is
+said, never drawn as an empty cloud.
+
+**What is drawn for a place.** The place is a board node, resolved on the disk in main; a path from
+the page is only ever matched against the boards' nodes. Its folder (or a file's folder) is read as:
+the Obsidian vault it is in, else the git repo it is in (the nearest `.git`, at most 16 levels up),
+else the folder itself. A whole drive or the home folder is refused in words: TOO WIDE TO READ. A
+vault is read exactly as the console's VAULT tab reads it. A repo or folder is every markdown file
+under it, the same bounds and the same off-the-main-thread layout, skipping dot-folders,
+`node_modules`, `dist`, `build`, `release`, `out`, `vendor` and `coverage`; its dots are sized by
+**agents' reads only** (Obsidian does not open a repo), counted from the moment SkynetOS first
+showed that repo or saw it as a roster agent's folder, and kept in `vault-access.json` under
+`repos`, beside the vaults. The focused file, when there is one, is the bright dot.
+
+**How it moves.** It turns once in two minutes; not with reduced motion, and not for four seconds
+after it is touched, hovered or held (Space). It is asked again when the focus changes (checked
+twice a second, in the page, for nothing) and otherwise every ten seconds; an unchanged graph is not
+sent again (`have`). It is drawn only when something changed, at most thirty times a second, from
+the globe's own frame: no timer of its own, nothing in the orb's picture.
+
+**Mouse and keys.** A drag turns it; a click picks the nearest dot (its name in the caption), and a
+second click on the same dot opens it, inside the Workbench (outside, it says to go inside: the
+Workbench's door is where a file opens). Tab reaches it; arrows walk between dots on the screen,
+Shift+arrows turn it, Enter picks and then opens, F switches the focus rule.
+
+**Where it sits, and how it is drawn.** A third of the stage's shorter side (88 to 240 CSS pixels),
+6 pixels in from the corner, laid out in whole device pixels (packages/shared/workbench-hud.ts
+`planHud`): a 2D canvas whose backing store is the picture, each picture pixel a whole number of
+device pixels (at least 2), `image-rendering: pixelated`. It is beneath the window's own controls in
+the page (it is the GL canvas's next sibling; the readouts, the Workbench's readout, every panel and
+the grip come after it), and below the stage's top third, so it never covers them. Colours are the
+hologram palette of the mood (amber on a fault), and `FAULT` for an unreadable note; nothing outside
+the glass is drawn. The orb's picture is unchanged: docs/14 § Proof still reads the same GL canvas.
+
+**Clarity (2026-12-05).** The dots follow the console cloud's rules (docs/12 § The vault's cloud,
+Clarity; one raster, `packages/shared/vault-raster.ts`):
+- *Depth:* the middle of the cloud's depth is at full, falling to 40% at its front and back as it
+  turns.
+- *Outside the core:* unconnected and exterior dots are at half that and smaller, once ten or more
+  notes link.
+- *Size:* a log-scaled diameter of opens plus reads. In a lens 60 picture pixels across or more
+  (the corner's 68, the HUD's 75) the largest dot is 7 pixels; it was 5. That makes seven sizes.
+
+The dot in focus, the picked dot and the focused file (`marked`) are never dimmed, in the blue
+palette or the amber one.
 
 ## Still open
 

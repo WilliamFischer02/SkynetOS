@@ -88,7 +88,7 @@ look, but the home-screen app still needs its own code.)
 | Attach a photo or a file | **+** beside the prompt box: Photo Library, Take Photo, or Choose File. It uploads to the PC and the agent is told where it is |
 | See the real terminal | **TERMINAL**. Tap it to bring up the keyboard |
 | Change model or effort | The **MODEL** and **EFFORT** rows under the view tabs (scroll them sideways) |
-| Review PRs and CI | **PR · CI** for one agent, **QUEUE** (top right) for all of them. A PR title opens it on GitHub |
+| Review PRs and CI | On a phone the right edge of an agent's window shows its test bar with the open-PR count over it while anything runs; **QUEUE** (top right) lists every agent's PRs. A PR title opens it on GitHub |
 | Message several agents at once | **+** beside GROUP CHATS, name it, tick the agents, then type in the group |
 | Add connectors, check the account | **KIT** → **CONNECTORS /MCP**, **STATUS**: Claude Code's own screens, in that agent's terminal |
 

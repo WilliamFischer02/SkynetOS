@@ -1597,6 +1597,35 @@
         "w": 24,
         "h": 21
       }
+    },
+    {
+      "id": "u_jarvis_chess",
+      "designator": "U9",
+      "kind": "agent.code",
+      "name": "JARVIS-CHESS",
+      "pos": {
+        "x": 114,
+        "y": 92
+      },
+      "footprint": {
+        "w": 8,
+        "h": 7
+      },
+      "cwd": "Z:/dev/JARVIS-Chess",
+      "launch": "embedded",
+      "resume": true,
+      "persona": "%SKYNET%/codex/personas/persona.md",
+      "initialPrompt": "You are JARVIS on JARVIS-Chess, a new repository (one commit, nothing in it yet). Look at the folder, then ask William what JARVIS-Chess is to be before you write anything.",
+      "mcpServers": [
+        "skynet"
+      ],
+      "tags": [
+        "chess",
+        "jarvis"
+      ],
+      "frame": "castellated",
+      "showDesignator": false,
+      "notes": "Added 2026-12-05 on William's word (\"add this as an admin claude agent to the SkynetOS console\"). Opens in the console. Not elevated: what \"admin\" is to mean here is his choice, still open (docs/12 § Admin rights). Z:/dev is not a dev root, so every start asks first until it is one."
     }
   ],
   "edges": [

@@ -12,6 +12,8 @@ import { AgentsLayer, type WallFrame } from './agents-layer.js';
 import { createTarget, globeScale, mul3, resizeTarget, rotationX, rotationY, rotationZ, type Target } from './gl.js';
 import { Globe } from './globe.js';
 import { Hud, hudBounds } from './hud.js';
+// THE MATRIX beside the globe, and the view's HUD inside (2026-12-05): two small 2D canvases, not in this picture.
+import { mountMatrixFront } from './matrix-front.js';
 // GETTING AROUND: the thread, the stations, the latch's brackets, a bring in flight.
 import { NavLayer, type NavFrame } from './nav-layer.js';
 // ORBIT LAYER (docs/14 § The orbit): the eight satellites, their cards and their trajectories.
@@ -209,6 +211,12 @@ export interface HologramRenderer {
    */
   setAgents(report: AgentsReport | null): void;
   setSince(report: SinceReport | null): void;
+  /**
+   * ONE LAND (2026-12-05, docs/14 § Islands and inks): what main read in the pinned files, the imports
+   * and links between them (`hologram:relations`, packages/shared/workbench-islands.ts
+   * `GlobeRelations`): bridges between islands, traces within one. A payload that does not read is refused whole.
+   */
+  setRelations(relations: unknown): void;
   /** Draw exactly one frame at time `t` (ms), whether or not the loop is running. For `manual` callers. */
   renderFrame(t: number): void;
 }
@@ -234,7 +242,9 @@ export function createHologramRenderer(canvas: HTMLCanvasElement, options: Rende
   const workbench = new WorkbenchController({ hands: reachHands(DEFAULT_REACH) });
   if (globe.cameraError) workbench.unavailable = `THE WORKBENCH'S SHADER DID NOT COMPILE — ${globe.cameraError.split('\n')[0] ?? ''}`.trim();
   const detachPointer = workbench.attach(canvas);
-  // WORLD LAYER: drawn only while the Workbench has the camera; at rest outside it draws nothing. One frame object, refilled.
+  const matrixFront = mountMatrixFront(canvas, workbench);
+  // WORLD LAYER: its tiles, names and lens only while the Workbench has the camera. Its LAND (islands, coasts, bridges)
+  // on both sides of the sphere, outside too (2026-12-05, docs/14 § Islands and inks). One frame object, refilled.
   const world = new WorldLayer(gl, globe);
   const worldFrame: WorldFrame = { width: 8, height: 8, pose: workbench.pose, rot: new Float32Array(9), quat: [0, 0, 0, 1], bands: [], rms: 0, now: 0, pointing: false, pointX: 0, pointY: 0, sim: 0 };
   // ORBIT LAYER: in Workbench mode it stands in for the old icons, trails and tendrils; out of it it draws nothing.
@@ -473,7 +483,10 @@ export function createHologramRenderer(canvas: HTMLCanvasElement, options: Rende
     }
     // What the layers in the light take of the picture this frame, for the name plates and the lens to keep off: filled below.
     world.clearReserved();
-    // The ground and the borders, on the surface; then the grid's own marks (the cell under the ray), under the tiles.
+    // ONE LAND: the map's islands, coasts and bridges, on the surface, outside and inside alike (rebuilt only when the
+    // map or the relations change). Then the hovered place's outline, then the grid's own marks, under the tiles.
+    world.prepareLand();
+    world.drawLand(1);
     if (worldOn) world.drawSurface();
     if (engaged) globe.drawMarks(0, marks.cutA);
     // The world's tiles stand where the old pin dots were: the dots go as the world arrives. 1 whenever it is not there.
@@ -574,6 +587,8 @@ export function createHologramRenderer(canvas: HTMLCanvasElement, options: Rende
     // WORLD LAYER: the hovered and the selected file's labels, at the canvas's own resolution.
     if (worldOn) world.drawOverlay(worldFrame, globe.orb.drive, cw, ch, paletteFor(mood));
     lap(4);
+    // THE MATRIX and the voice globe: their own two 2D canvases beside this one (matrix-front.ts), at most thirty times a second.
+    matrixFront.frame(t, engaged, rf, mood, reduced);
 
     lastFrameMs = performance.now() - started;
     passes[5] = lastFrameMs;
@@ -606,6 +621,7 @@ export function createHologramRenderer(canvas: HTMLCanvasElement, options: Rende
     setWarming(on) { warming = on; },
     // WORLD LAYER: the scene's items are also files on the map.
     setScene(next) { scene.setScene(next, performance.now()); world.setScene(next); orbits.setScene(next); },
+    setRelations(relations) { world.setRelations(relations); },
     setReducedMotion(on) { reduced = on; workbench.setReducedMotion(on); world.setReducedMotion(on); agents.setReducedMotion(on); since.setReducedMotion(on); },
     // THE SEAM's two reports: to the controller, which hands each to its layer and keeps what a sentence and the ring need.
     setAgents(report) { workbench.setAgents(report); },
@@ -623,6 +639,7 @@ export function createHologramRenderer(canvas: HTMLCanvasElement, options: Rende
     destroy() {
       this.stop();
       detachPointer();
+      matrixFront.destroy();
       if (low) { gl.deleteFramebuffer(low.framebuffer); gl.deleteTexture(low.texture); low = null; }
       upscale?.destroy();
       observer?.disconnect();

@@ -2,6 +2,7 @@ import { type MoonId } from '@shared/globe-atlas.js';
 import { lastReactionFrame } from '@shared/holo-reaction.js';
 import { ORB_EYE_Z, ORB_FIELD, Orb, orbDisplacement, type OrbDrive, type OrbInput } from '@shared/orb.js';
 import { projectPoint, type CameraPose } from '@shared/workbench-camera.js';
+import { INK_STEP } from '@shared/workbench-orbits.js';
 import {
   AXIS_X, AXIS_Y, DEPTH, GLSL_SIMPLEX3, QUAD, apply3, bindAttrib, createBuffer, createProgram, cross3, dot3, easeInOutCubic, latLonToXyz, len3,
   mat3FromQuat, mul3, norm3, quatAngle, quatAxisAngle, quatBetween, quatConj, quatFromMat3, quatMul, quatNormalize, quatRotate,
@@ -336,9 +337,13 @@ precision highp float;
 in vec4 aV;
 out float vI;
 out float vE;
+flat out int vInk;
 void main() {
   vI = aV.z;
-  vE = aV.w;
+  // INKS (2026-12-05, docs/14 § Islands and inks): the position across carries the ink, 4 a step (0: none).
+  float ink = floor((aV.w + 2.0) / 4.0);
+  vE = aV.w - ink * 4.0;
+  vInk = int(ink);
   gl_Position = vec4(aV.xy, 0.0, 1.0);
 }`;
 
@@ -346,10 +351,18 @@ const LIGHT_FRAGMENT = `#version 300 es
 precision mediump float;
 in float vI;
 in float vE;
+flat in int vInk;
 out vec4 o;
 void main() {
   float f = 1.0 - abs(vE);
   float i = vI * f * f;
+  // An inked trail: the light is in red as ever, and green and blue fall short of it by the ink's
+  // angle (workbench-orbits.ts INK_STEP a step): post.ts reads the ink back from how far, and which way.
+  if (vInk > 0) {
+    float a = float(vInk - 1) * ${INK_STEP.toFixed(7)};
+    o = vec4(i, i * (1.0 - cos(a)), i * (1.0 - sin(a)), i);
+    return;
+  }
   o = vec4(i, i, i, i);
 }`;
 
@@ -774,13 +787,24 @@ export const TRAIL_W_NEAR = 1.6;
  * How much of a dash is left that its item passed `age` radians ago: whole to 270°, then fading to
  * nothing over 50°. Reduced motion keeps the trail and drops the fade: a clean cut at 270°.
  */
-export function trailAlpha(age: number, reduced: boolean): number {
+export function trailAlpha(age: number, reduced: boolean, whole = TRAIL_DEG * DEG): number {
   if (age < 0) return 0;
-  const full = TRAIL_DEG * DEG;
-  if (age <= full) return 1;
+  if (age <= whole) return 1;
   if (reduced) return 0;
-  return Math.max(0, 1 - (age - full) / (TRAIL_FADE_DEG * DEG));
+  return Math.max(0, 1 - (age - whole) / fadeFor(whole));
 }
+
+/** A trail fades over 50° when it is whole for 270°, and over as much less as it is shorter. */
+export function fadeFor(whole: number): number {
+  return TRAIL_FADE_DEG * DEG * Math.min(1, whole / (TRAIL_DEG * DEG));
+}
+
+/**
+ * A moon's TRACK (2026-12-05, docs/14 § Islands and inks): a planet's trail is its whole lap, all
+ * the way round to the gap either side of it, whole from the start, never fading. As `whole` it
+ * makes `trailDashes` draw the track.
+ */
+export const MOON_TRACK = 2 * Math.PI;
 
 /** Dash spacing for an orbit of `radius`: about the same length on screen whatever the orbit's size. */
 export function dashStep(radius: number): number {
@@ -792,10 +816,14 @@ export function dashStep(radius: number): number {
  * return to orbit), so a fresh item shows a short arc that grows. Dashes sit at fixed angles of the
  * orbit itself, so they never crawl; each is half a step long. Calls `emit(a0, a1, alpha)`.
  */
-export function trailDashes(aNow: number, aBorn: number, step: number, reduced: boolean, emit: (a0: number, a1: number, alpha: number) => void): number {
+export function trailDashes(
+  aNow: number, aBorn: number, step: number, reduced: boolean, emit: (a0: number, a1: number, alpha: number) => void, whole = TRAIL_DEG * DEG
+): number {
   const dir = aNow >= aBorn ? 1 : -1;
   const travelled = Math.abs(aNow - aBorn);
-  const span = Math.min(travelled, (TRAIL_DEG + (reduced ? 0 : TRAIL_FADE_DEG)) * DEG);
+  // A track (`MOON_TRACK`): the whole lap less the gap at each end, however far it has come.
+  const track = whole >= MOON_TRACK;
+  const span = track ? MOON_TRACK - TRAIL_GAP : Math.min(travelled, whole + (reduced ? 0 : fadeFor(whole)));
   if (span <= TRAIL_GAP) return 0;
   const lo = dir > 0 ? aNow - span : aNow + TRAIL_GAP;
   const hi = dir > 0 ? aNow - TRAIL_GAP : aNow + span;
@@ -804,7 +832,7 @@ export function trailDashes(aNow: number, aBorn: number, step: number, reduced: 
     const a0 = Math.max(lo, k * step);
     const a1 = Math.min(hi, k * step + step * 0.5);
     if (a1 <= a0) continue;
-    const alpha = trailAlpha(Math.abs(aNow - (a0 + a1) / 2), reduced);
+    const alpha = track ? 1 : trailAlpha(Math.abs(aNow - (a0 + a1) / 2), reduced, whole);
     if (alpha <= 0.01) continue;
     emit(a0, a1, alpha);
     n++;
@@ -826,11 +854,14 @@ const dashEnds = new Float64Array(10);
  * the view rotation times the orbit's tilt; `radius` already spread). Near dashes are brighter and
  * wider, far ones dimmer and thinner, and a dash behind the globe is hidden by it (`globeR`, the
  * globe's radius in these units). `fade` scales the whole trail. Returns the dashes written.
+ * `whole`: how much of the lap it is whole for (270°; a satellite's by how many there are,
+ * workbench-orbits.ts `satelliteTrail`; a moon's `MOON_TRACK`). `ink`: 0 the blues, or 1 + a trail ink.
  */
 export function pushTrail(
   out: LightWriter, proj: Projection, m: Mat3, offset: Readonly<Vec3>, radius: number, squash: number,
-  aNow: number, aBorn: number, reduced: boolean, intensity: number, globeR = 1, fade = 1
+  aNow: number, aBorn: number, reduced: boolean, intensity: number, globeR = 1, fade = 1, whole = TRAIL_DEG * DEG, ink = 0
 ): number {
+  const inked = ink > 0 ? 4 * Math.round(ink) : 0;
   if (fade <= 0.01) return 0;
   const step = dashStep(radius);
   const aspect = Math.max(proj.aspect, 1e-6);
@@ -870,11 +901,11 @@ export function pushTrail(
     const ny = tx / l;
     const v = (o: number, side: number): void => {
       const w = dashEnds[o + 3]!;
-      out.push(dashEnds[o]! + nx * w * side * toClipX, dashEnds[o + 1]! + ny * w * side * toClipY, dashEnds[o + 2]!, side * 0.6);
+      out.push(dashEnds[o]! + nx * w * side * toClipX, dashEnds[o + 1]! + ny * w * side * toClipY, dashEnds[o + 2]!, side * 0.6 + inked);
     };
     v(0, -1); v(0, 1); v(5, -1);
     v(0, 1); v(5, 1); v(5, -1);
-  });
+  }, whole);
 }
 
 /**
@@ -1355,7 +1386,8 @@ export class Globe {
     this.frameInfo = frame;
     // [orbit layer] In Workbench mode the moons' laps are the orbit layer's to draw; otherwise, as ever.
     if (!this.orbitHandover) for (const m of this.moons) {
-      pushTrail(this.lightWriter, frame, mul3(this.rot, m.plane), ZERO, m.spec.distance, 1, m.phase, m.bornPhase, reduced, MOON_TRAIL_I, 1, fade);
+      // A planet's trail is its track, all the way round (2026-12-05).
+      pushTrail(this.lightWriter, frame, mul3(this.rot, m.plane), ZERO, m.spec.distance, 1, m.phase, m.bornPhase, reduced, MOON_TRAIL_I, 1, fade, MOON_TRACK);
     }
     this.client?.frame(frame);
 

@@ -216,6 +216,39 @@ def test_a_pushed_calibration_turns_the_frames_to_desk_and_null_turns_them_back(
     assert daemon.server.unknown_requests == 1
 
 
+def test_a_check_that_raises_is_answered_at_once_with_what_raised_not_left_to_main_to_wait_out(daemon, monkeypatch):
+    from gesture_daemon import check as C
+
+    def boom(rt, measure_s=1.0):
+        raise KeyError("step_ms")
+
+    monkeypatch.setattr(C, "run_check", boom)
+    with connect(daemon.url(), open_timeout=5) as ws:
+        recv_json(ws)
+        t0 = time.perf_counter()
+        ws.send(json.dumps({"type": "check"}))
+        msg = F.parse_message(recv_until(ws, "check", timeout=5))
+        took = time.perf_counter() - t0
+    assert took < 2.0
+    assert [(ln.n, ln.id, ln.state) for ln in msg.lines] == [(1, "sidecar", "fail")]
+    assert "KeyError" in msg.lines[0].value and "step_ms" in msg.lines[0].value
+    assert msg.lines[0].say == "The daemon's systems check stopped with an error. Check again; if it repeats, the daemon's log has it"
+
+
+def test_a_check_whose_answer_is_too_big_to_send_is_still_answered(daemon, monkeypatch):
+    from gesture_daemon import check as C
+
+    # Eight lines of non-ASCII words cut to MAX_CHECK_TEXT: JSON writes each character as six bytes.
+    huge = F.DaemonCheck([F.CheckLine(n, cid, "pass", "é" * 5000) for n, cid in enumerate(F.CHECK_IDS[:8], start=1)], 1.0)
+    monkeypatch.setattr(C, "run_check", lambda rt, measure_s=1.0: huge)
+    with connect(daemon.url(), open_timeout=5) as ws:
+        recv_json(ws)
+        ws.send(json.dumps({"type": "check"}))
+        msg = F.parse_message(recv_until(ws, "check", timeout=5))
+    assert [(ln.n, ln.state) for ln in msg.lines] == [(1, "fail")]
+    assert "over the 32768-byte cap" in msg.lines[0].value
+
+
 def test_check_request_is_answered_with_lines_1_to_8_measured_in_that_second(daemon):
     with connect(daemon.url(), open_timeout=5) as ws:
         recv_json(ws)

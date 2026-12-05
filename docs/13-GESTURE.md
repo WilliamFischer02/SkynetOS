@@ -63,6 +63,10 @@ the Python tests and `test/hand-frame.test.ts`, so the two cannot drift silently
 - Main starts it with a stdin pipe and `gesture-daemon/` as the working directory, and waits for
   exactly one line on stdout: `{"ready":true,"port":7421,"watch_port":7422}`. The watch's key, when
   there is one, arrives in `SKYNET_GESTURE_WATCH_KEY`, beside the token and for the same reason.
+  `run` takes a private copy of stdout before anything else and points fd 1 at stderr for the rest
+  of its life; the ready line goes through that copy and nothing else can (2026-12-05: the capture
+  thread points fd 1 at stderr while the camera SDK opens, an open outlasted the 8 s `run` waits for
+  it, and the ready line went to stderr; main waited 20 s and said it "printed no ready line").
 - The upgrade is judged path first, then `Origin`, then token, so a page learns nothing about
   whether a token was right; every malformed request is a clean 400.
 - The daemon exits when its stdin closes (measured 2026-11-29: exit code 0 after 39 ms). It never
@@ -228,7 +232,9 @@ spawned by main, **which releases what it holds when its stdin closes**, whoever
 - Inside the Workbench the desktop machine is released and kept paused, so a tap in the globe can
   never also click the desktop; leaving the globe returns it to PAUSED, never armed. The Workbench
   needs the switch on (the camera running) and injects nothing into Windows, which makes it the
-  safe place to use hands first.
+  safe place to use hands first. **Changed 2026-12-05 by William:** ARM opens the Workbench, and
+  leaving it by his own press (OUT, Esc, F11) goes on armed on the desktop, through every check ARM
+  makes. The route alone still arms nothing; § Safety, "ARM opens the Workbench", has the rules.
 
 ### What his real hand showed (2026-11-30, recordings in `%APPDATA%\SkynetOS\gesture\sessions\`)
 
@@ -316,6 +322,61 @@ Each rule names where it is kept. A rule with no test beside it is not yet kept.
 Every `gesture:*` and `gestureOs:*` channel is user-only: in neither `AGENT_METHODS` nor
 `REMOTE_METHODS`. An agent cannot switch hands on, and a phone cannot.
 
+**Every pause he did not ask for says why (2026-12-05).** William: the cursor followed his hand,
+"and it also turned itself off two times or at least I wasn't aware of how I turned the program
+off". Every service pause reached the machine as `paused`, so the indicator read "you paused it"
+for all of them, and main's console, the only place any of them was logged, is discarded by a
+desktop-shortcut launch. Now the pushed status carries `pausedBy: { code, say, at, afterHandClick }`
+(`GesturePausedBy`, gesture-os-status.ts), set only on a way out of ARMED he did not ask for and
+cleared by the next arm: the JARVIS window hidden or minimised, a display change, the daemon
+stopped or restarted, the camera gone, a button held that he did not hold, the machine throwing,
+the clock running backwards, the Workbench taking the hands, a systems check, a sentence, a stop
+for a JARVIS turn, the emergency stop, and a PAUSE press that a hand's own click made (a left up
+from the machine within `HAND_CLICK_MS`, 1 s, with no real-mouse event since). His own click or
+key on PAUSE sets nothing. The panel shows `PAUSED: <WHY> · HH:MM:SS` under its standing line
+(`data-paused-by`), the indicator shows it as the first detail row with "say gesture mode or press
+ARM" under it, and the words for each code are in `PAUSE_WHY` (gesture-os-words.ts). A pause
+within a second of a hand's click, the real mouse untouched since, reads AFTER A HAND CLICK and
+says that click most likely did it. Each one is also one
+line in `userData/gesture/gesture-os.log` (local time, rotated to `.1` at 256 KB), with `armed`
+and "PAUSE was pressed" beside it, so the next "it turned itself off" can be read back. On his
+session of 13:22 to 13:25 nothing on disk says which pause it was: one daemon and one injector ran
+throughout (no restart, no camera event), and the voice service was not running before 13:25:11.
+The likeliest, in order: the JARVIS window minimised or closed while armed (a hand's click on its
+own title bar counts), a hand's click landing on PAUSE beside ARM, a display or work-area change.
+
+**ARM opens the Workbench; his own way out goes on on the desktop (2026-12-05).** William: "Yes to
+pause cursor control in workbench, agreed to open Jarvis inside the workbench ... I think ARM should
+open the workbench, and if the user leaves the workbench gesture control continues for the out of
+workbench experience as the cursor control / desktop control etc". It reverses "leaving the globe
+returns it to PAUSED, never armed" for one way out only, and no S rule moves:
+
+- ARM pressed (`resume('hand')`; a press while the desktop helper runs or just ran is a sentence,
+  as before) runs every arm check first (`armRefusal`: the switch, the latched stop, the stop key,
+  the daemon and the camera, a button Windows may still hold, check line 9 read again, the JARVIS
+  window on screen, which opens it if it is closed); then main asks the JARVIS window to
+  go inside (`openWorkbench`, the road "go inside" already takes) and the desktop stays paused,
+  reply code `workbench`. A sentence arms nothing still: its show-hand wait comes first, and the
+  hand shown does the same as the press. If the globe has not gone in 4 s after (`WORKBENCH_OPEN_MS`),
+  or the window cannot be asked, ARM arms the desktop as it always did. The ask counts for 15 s
+  (`WORKBENCH_ASK_LIVES_MS`, room for a JARVIS window opened cold): going in later carries nothing,
+  and an ARM after that asks again.
+- Hands that went in armed or by ARM are "carried". Coming out, the route alone arms nothing: it
+  is paused, `pausedBy` `workbench`, until the window, its globe back out, says whose act took it
+  out (`gestureOs:resume` with `workbench-out` or `workbench-out-sentence`, within 5 s,
+  `WORKBENCH_OUT_MS`). OUT clicked, Esc or F11, each only when the browser marks the event trusted,
+  is his press: the desktop arms through `armNow`, every check again, and a refusal stays paused
+  with `pausedBy` `workbench-out` saying which check. Words ("step out"), a scripted click, the
+  palette, main's own "the display went": the show-hand wait, whose hand arms the desktop (not the
+  globe again). A press made while the desktop helper is running or just ran counts as words.
+- Anything else that pauses while inside (the JARVIS window hidden, closed or minimised, the
+  emergency stop, a display change, a systems check, PAUSE, a fault) drops the carry: coming out
+  is paused, with that reason shown. Going in by F11 while paused carries nothing.
+- ARM pressed while inside carries (nothing is armed until he comes out); a sentence inside is
+  still refused, and says the way that arms. Tests: `test/gesture-os-service.test.ts` § ARM opens
+  the Workbench; `test/gesture-panel.test.ts` § the way out of the Workbench is a person's only
+  when the browser vouches for it; `test/workbench-feed.test.ts`, restated.
+
 ## Voice, and the rest of the program
 
 - "Jarvis, gesture mode" arms the machine when the switch is on. When the switch is off he says so
@@ -356,6 +417,25 @@ clean check.
 | 8 | Watch clock | A link delay estimate exists and is stable | daemon (skip, never fail) |
 | 9 | Input path | Injector loaded; cursor read; the injector's displays match Electron's own reading, re-read at every resume (S6's pixel conversion depends on the two agreeing) | SkynetOS |
 | 10 | Calibration | File present, same camera serial, same hand measurements | SkynetOS |
+
+**An answer is never read as a silence (2026-12-04).** A check line's `value` and `say` may be
+2,048 characters (`MAX_CHECK_TEXT`, hand-frame-parse.ts, in UTF-16 code units); every other string
+on the wire stays at 512. The daemon cuts a line to that before sending it (`wire_bounds.py`). A
+check that raises in the daemon, or whose answer is over the 32 KB message cap, is answered with
+line 1 failed and the error named. An answer main's sanitiser refuses ends the wait at once, and
+line 1 says why (`checkRefusal`). Only a daemon that sends nothing in 8 seconds reads "did not
+answer the systems check in time". The first check on the real camera failed exactly that way:
+line 3 came to about 525 characters, the whole answer was refused at 512, and the panel said the
+daemon had not answered while it streamed at 60 fps.
+
+**A fault met by taking everything down is one fault (2026-12-05).** Main meets five faults by
+stopping the daemon, closing the injector and letting the stop key go (`GESTURE_OS_TEARDOWN_FAULTS`,
+gesture-os-status.ts; `enterFault` takes no other code). In those the panel reads the null stop key
+as LET GO WITH THE FAULT and the injector as NOT RUNNING, both quiet. Before, a daemon that never
+said ready drew NO STOP KEY ("Windows refused it", fix: choose another chord) and THE INJECTOR IS
+NOT ANSWERING beside it: two false faults, one with a wrong thing to do. `daemon-lost` and
+`camera-missing` keep everything else up, so a null key or report there still reads as refused or
+silent.
 
 ## Where data lives
 
@@ -426,7 +506,7 @@ clean check.
 | Phase | Done when | Measured |
 |---|---|---|
 | 0 Safe ground | Clean tree on a new branch; suite passing; decisions recorded | 2026-11-29: `npm run verify` exit 0, 173 files, 2,785 tests, on `wave2/gesture-engine` at `91ec8d4` |
-| 1 Sidecar and camera truth | Check lines 1 to 5 print measured values; ten minutes with under 1 % dropped | **Camera seen 2026-11-29 18:33** after a move to another port. The daemon's `devices`, first contact: Gemini 335, `2BC5:0800`, USB 3.2, firmware **1.4.60** (older than the recommended 1.8.10, newer than the 1.2.20 minimum), laser interleave offered. Without a camera: 60.000 fps for 60 s on the synthetic source, 0 dropped, capture to socket 1.5 / 2.6 ms p50 / p95. Check lines and the ten-minute run on the real camera: in progress |
+| 1 Sidecar and camera truth | Check lines 1 to 5 print measured values; ten minutes with under 1 % dropped | **Camera seen 2026-11-29 18:33** after a move to another port. The daemon's `devices`, first contact: Gemini 335, `2BC5:0800`, USB 3.2, firmware **1.4.60** (older than the recommended 1.8.10, newer than the 1.2.20 minimum), laser interleave offered. Without a camera: 60.000 fps for 60 s on the synthetic source, 0 dropped, capture to socket 1.5 / 2.6 ms p50 / p95. Check lines and the ten-minute run on the real camera: in progress. **2026-12-04, first check from the app on the real camera:** lines 1 to 6 all read "did not answer" while the daemon streamed 59.9 fps with the model warm; line 3 was over the sanitiser's 512-character string bound and voided the answer (§ Systems check, fixed the same day; not yet re-run on the camera). **2026-12-05, the next switch-on:** the daemon never said ready (its ready line went to stderr while the camera was still opening: § Contract A) and the panel drew two false faults beside it (§ Systems check); both fixed the same day, not yet seen on the camera |
 | 2 Landmarks in metres | 21 metric joints; held-still fingertip jitter ≤ 5 mm raw, ≤ 2 mm filtered; dropouts < 1 %, none > 100 ms | — |
 | 3 Desktop control, camera only | Every acceptance test below; pinch precision ≥ 98 %, recall ≥ 95 %; false activations an hour measured; 60 minutes stable | **The input path, measured 2026-11-29, cursor movement only** (`npm run gesture:inject:*`, from an elevated shell): all twelve corners of the three displays commanded and read back with **0 px error**; write to acknowledgement 0.11 / 0.21 / 1.19 ms p50 / p95 / max over 1,000 batches at 60 Hz; start-up 394 ms warm, about 1.3 s cold; the hook counted our moves as injected and none as a hand's; parent hard-killed mid-"hold" (dry run): released in 3 to 100 ms, 20 of 20; dead-man 212 ms. The machine: 222 tests on a synthetic hand. **Real buttons, run by William from an ordinary (not elevated) terminal, 2026-11-29 18:5x** (`npm run gesture:inject:clicks -- go`, every press inside the probe's own window): 100 click cycles gave 100 downs and 100 ups, strictly alternating; the dead-man brought a held button up 200 ms after it went down; a helper killed while holding had its button released 429 ms later by the replacement's `recover` (one start-up, the accepted limit); a `release` with nothing held sent no button event and opened no context menu. `gesture:inject:report -- blocked`, same terminal: injector not elevated; with Task Manager in front it said BLOCKED; the hook counted 290 of his mouse moves as a hand's and none as injected; DPI awareness 2 (per-monitor). **The UIPI hazard is real on this Windows build, and the owed-up fix is what releases it: measured by William, 2026-11-30, ordinary terminal** (`npm run gesture:inject:uipi -- go`, helper wire 2): left held inside the probe's window; Task Manager brought to the front by keyboard; `release` sent; the helper booked `held left = true, owed left = true`; the page received NO button-up; back in a normal window 156 ms later Windows STILL had the button down (`GetAsyncKeyState`), the helper sent the owed up once, and the page received its button-up 5,512 ms after the release. Before the fix that button would have stayed down with every indicator saying up. `gesture:inject:report -- blocked`, same day: the injector at medium integrity reported BLOCKED with a normal terminal in front and the cursor over an administrator terminal (the under-cursor rule), not blocked over a normal window, BLOCKED again when Task Manager was clicked; a terminal under the cursor and in front withheld the right click; 304 hand moves counted, 0 injected. Seen and not explained: his click on Task Manager was not counted as a hand's button press (a hook at medium integrity may not be shown input bound for a higher window), so the hook's "a hand is holding this button" is blind over such windows. The 100-click run on the new helper first stopped at its own guard ("the real mouse was touched: not pressing"), then, hands off, PASSED: 100 downs and 100 ups strictly alternating; dead-man up at 214 ms; a helper killed while holding released 483 ms later by the replacement's `recover`; a `release` with nothing held sent no button event and no context menu. No `might-hold.json` and no helper process was left behind. Not yet: wheel and Ctrl on a real window; a hand driving any of it |
 | 4 Systems check, calibration, trainer | William finishes the wizard unaided in under three minutes | — |
@@ -440,6 +520,23 @@ mid-drag releases the button within 250 ms; with Task Manager focused the indica
 
 Targets for the whole path: motion to intent ≤ 60 ms (allocation: camera 20, inference 10, lift and
 socket 3, decisions 1, injection 1); zero left/right swaps; no mouse button ever left down.
+
+**"It took a bit for the program to recognize a click" (William, 2026-12-05), replayed the same
+day** (his recordings of 2026-11-30, the real machine, nothing attached; contact = aperture under
+`pinchOn`). Recording B, his index pinches: the machine as it was then (v1), 12 left downs, contact
+to down 0 / 17 / 18 ms min / p50 / max; today's two-finger tap, with his middle finger made to
+follow his index (a proxy: no real two-finger tap is recorded yet), 11 downs, 0 / 17 / 19 ms. The
+daemon's capture to emit on the same files: 21 / 35 ms p50 / p95. Recording C (desk life, fists)
+and A: no left down in either machine. A clean synthetic tap: 17 ms. So the machine adds one frame
+to a clean tap. What does hold one: a tap made while the ring and little fingers are still folding
+is held by the pending gate (`pinchPendingMs`, the gate that keeps a closing fist from clicking) for
+83 to 283 ms, after which it is a whole click at release or nothing at 250 ms; shortening that gate
+let a slow fist through as a left down in the synthetic fist runs, so **no value was changed**.
+Also on the way, by design: each engagement needs the fingers opened past `pinchOff` before the
+first tap counts, the engage dwell is 100 ms, and S4 yields the pointer for one second after the
+real mouse moves. The idle wake (the daemon slowing when no hand is seen) costs at most about 33 ms
+and one round trip on the first frame back, and is not the cause. Owed: one real two-finger tap
+recorded on his hand, which is what would show whether his taps sit in the pending gate.
 
 ## Open, William's to answer
 

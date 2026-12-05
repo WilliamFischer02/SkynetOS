@@ -1,6 +1,7 @@
 import type { HoloFocus, HoloItem, HoloScene } from '@shared/holo-scene.js';
 import { EMPTY_SCENE } from '@shared/holo-scene.js';
 import { projectPoint, type CameraPose } from '@shared/workbench-camera.js';
+import { assignInks, satelliteTrail } from '@shared/workbench-orbits.js';
 import { QUAD, apply3, bindAttrib, createBuffer, createProgram, easeInOutCubic, easeOutCubic, latLonToXyz, mul3, project, rotationX, rotationY, textureFrom, type Buffer, type Mat3, type Program, type Vec3 } from './gl.js';
 import {
   ITEM_TRAIL_I, LightWriter, globeOcclusion, moonSpec, nearness, prefersReducedMotion, pushRibbon, pushTrail, swingPoint, tendrilSpine,
@@ -73,7 +74,8 @@ void main() {
     float r = step(0.5, n) * uRim;
     c = vec4(c.rgb + vec3(0.45, 0.85, 1.0) * r * (1.0 - c.a), max(c.a, r));
   }
-  o = c * uAlpha;
+  // Grey: post.ts reads the light from red, and green and blue only for a trail's ink (2026-12-05), so an icon's own colour is never read as one.
+  o = vec4(c.r, c.r, c.r, c.a) * uAlpha;
 }`;
 
 /** The pull from the orbit to the centre, along the tendril. */
@@ -158,6 +160,8 @@ export class SceneLayer implements GlobeClient {
   private readonly loading = new Set<string>();
   private readonly orbits = new Map<string, Orbit>();
   private readonly moonOrbits = new Map<string, Orbit>();
+  /** Each satellite's trail ink, by its place in `scene.orbit` (workbench-orbits.ts `assignInks`); -1 none. */
+  private inks = new Int8Array(0);
   private readonly paperCache = new Map<string, PaperView>();
   private current: Traveller | null = null;
   private leaving: Traveller[] = [];
@@ -212,6 +216,9 @@ export class SceneLayer implements GlobeClient {
   setScene(scene: HoloScene, now: number): void {
     this.scene = scene;
     this.pinsDirty = true;
+    // INKS (2026-12-05): each satellite's trail its own dark purple, blue or pink, the next one in the list never the same.
+    if (this.inks.length < scene.orbit.length) this.inks = new Int8Array(scene.orbit.length);
+    assignInks(scene.orbit.map((i) => i.id), this.inks, true);
     const live = new Set(scene.orbit.map((i) => i.id));
     for (const id of [...this.born.keys()]) if (!live.has(id)) this.born.delete(id);
     const next = scene.focus;
@@ -361,13 +368,16 @@ export class SceneLayer implements GlobeClient {
     // [orbit layer] Handed over: the trails and the tendril are the orbit layer's to draw.
     if (this.orbitHandover) return;
     const proj: Projection = { scale: rest, aspect: f.aspect, width: f.width, height: f.height, cam: f.cam };
-    for (const item of this.scene.orbit) this.trail(item, f, proj, rot, ratio);
+    // TRAILS BY HOW MANY (2026-12-05): few satellites, up to 270 degrees each; many, shorter (workbench-orbits.ts `satelliteTrail`).
+    const sats = this.scene.orbit;
+    const whole = satelliteTrail(sats.length);
+    for (let n = 0; n < sats.length; n++) this.trail(sats[n]!, f, proj, rot, ratio, whole, 1 + (this.inks[n] ?? -1));
     for (const t of [this.current, ...this.leaving]) {
       if (t && t.pos && t.grow > 0.002) this.tendril(t, f, proj, ratio);
     }
   }
 
-  private trail(item: HoloItem, f: GlobeFrame, proj: Projection, rot: Mat3, ratio: number): void {
+  private trail(item: HoloItem, f: GlobeFrame, proj: Projection, rot: Mat3, ratio: number, whole: number, ink: number): void {
     const now = f.now;
     let fade = f.fade ?? 1;
     const cur = this.current;
@@ -380,11 +390,11 @@ export class SceneLayer implements GlobeClient {
     if (moon) {
       const o = this.moonOrbitOf(item, moon.spec.radius);
       const c: Vec3 = [moon.centre[0] * ratio, moon.centre[1] * ratio, moon.centre[2] * ratio];
-      pushTrail(f.light, proj, mul3(rot, o.tilt), c, o.radius * ratio, o.squash, o.phase + o.speed * now, o.phase + o.speed * born, f.reduced, ITEM_TRAIL_I * 0.85, ratio, fade);
+      pushTrail(f.light, proj, mul3(rot, o.tilt), c, o.radius * ratio, o.squash, o.phase + o.speed * now, o.phase + o.speed * born, f.reduced, ITEM_TRAIL_I * 0.85, ratio, fade, whole, ink);
       return;
     }
     const o = this.orbitOf(item);
-    pushTrail(f.light, proj, mul3(rot, o.tilt), [0, 0, 0], o.radius * this.spread, o.squash, o.phase + o.speed * now, o.phase + o.speed * born, f.reduced, ITEM_TRAIL_I, ratio, fade);
+    pushTrail(f.light, proj, mul3(rot, o.tilt), [0, 0, 0], o.radius * this.spread, o.squash, o.phase + o.speed * now, o.phase + o.speed * born, f.reduced, ITEM_TRAIL_I, ratio, fade, whole, ink);
   }
 
   /** The tendril from the item's pin (on the globe or its moon) to wherever the item is now. */

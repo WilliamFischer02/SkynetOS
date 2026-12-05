@@ -33,7 +33,7 @@
 
 import { DAEMON_SILENCE_MS, type CheckLine } from './hand-frame.js';
 import type { IndicatorReason, IndicatorState, OsProgress } from './gesture-os.js';
-import type { GestureOsFault, GestureOsPhase, GestureOsReply, GestureOsStatus } from './gesture-os-status.js';
+import { GESTURE_OS_TEARDOWN_FAULTS, type GestureOsFault, type GestureOsPhase, type GestureOsReply, type GestureOsStatus, type GesturePauseCode } from './gesture-os-status.js';
 import type { HeldState } from './os-command.js';
 
 export type GestureTone = 'quiet' | 'ink' | 'bright' | 'hot' | 'warn' | 'ok' | 'fault';
@@ -197,6 +197,11 @@ export interface GestureView {
   drive: GestureDrive;
   /** What the injector says is held: the truth from Windows' side, not the machine's belief. */
   held: HeldChip[];
+  /**
+   * "PAUSED: DISPLAYS CHANGED · 13:24:05": why it left ARMED and when, while it is paused for a reason
+   * he did not give (`pausedLine`). The first of the detail's two rows; `detail` is then what to do.
+   */
+  paused: string | null;
   /** The whole thing as one sentence, for a screen reader and a tooltip. */
   sentence: string;
 }
@@ -322,14 +327,23 @@ const isFault = (code: unknown): code is GestureOsFault => typeof code === 'stri
 const switchedOn = (status: GestureOsStatus): boolean => status.enabled === true && status.phase !== 'off';
 
 /**
- * The faults in force, the one main named first. A stop key that is not registered is ALWAYS one of
- * them while the switch is on, whether or not main gave it the code: main registers the key before
- * anything that could move, so null there means refused, and nothing may arm (docs/13 S3).
+ * Is this a fault main met by taking everything down (GESTURE_OS_TEARDOWN_FAULTS)? Then the stop key
+ * was let go and the injector closed by main itself: their absence is not news.
+ */
+const takenDown = (status: GestureOsStatus): boolean =>
+  status.phase === 'fault' && (GESTURE_OS_TEARDOWN_FAULTS as readonly unknown[]).includes(status.fault);
+
+/**
+ * The faults in force, the one main named first. A stop key that is not registered is one of them
+ * while the switch is on, whether or not main gave it the code: main registers the key before
+ * anything that could move, so null there means refused, and nothing may arm (docs/13 S3). Except in
+ * a fault main met by taking everything down: there main let the key go itself, and the fault it
+ * named is the one thing wrong (2026-12-05).
  */
 export function gestureFaults(status: GestureOsStatus): GestureOsFault[] {
   const out: GestureOsFault[] = [];
   if (isFault(status.fault)) out.push(status.fault);
-  if (switchedOn(status) && !stopKeyOf(status) && !out.includes('no-stop-key')) out.push('no-stop-key');
+  if (switchedOn(status) && !takenDown(status) && !stopKeyOf(status) && !out.includes('no-stop-key')) out.push('no-stop-key');
   return out;
 }
 
@@ -385,6 +399,7 @@ export function gestureView(status: GestureOsStatus): GestureView {
     lamp: words.lamp,
     drive,
     held,
+    paused: null,
     sentence: `${words.label}: ${words.detail}. ${DRIVE_SENTENCE[drive]}`
   });
   const fromMachine = (): GestureView => {
@@ -412,14 +427,90 @@ export function gestureView(status: GestureOsStatus): GestureView {
         return make(`paused/${fault}`, { label: PHASE_WORDS.paused.label, detail: FAULT_WORDS[fault].brief, tone: 'fault', lamp: 'bang' }, 'none');
       }
       // The hand wait is paused too, whatever state the machine files it under: it has its own words.
-      if (indicator && (indicator.state === 'paused' || indicator.state === 'stopped' || isShowHand(indicator))) return fromMachine();
-      return make('paused', PHASE_WORDS.paused, 'none');
+      if (indicator && (isShowHand(indicator) || indicator.state === 'stopped')) return fromMachine();
+      const plain = indicator && indicator.state === 'paused' ? fromMachine() : make('paused', PHASE_WORDS.paused, 'none');
+      // Paused for a reason he did not give (2026-12-05): the machine's own reason is then always
+      // "you paused it", which is not true. The first row says why and when; the second what to do.
+      const why = pausedLine(status);
+      if (!why) return plain;
+      return {
+        ...plain,
+        detail: PAUSED_DO,
+        paused: why.text,
+        sentence: `${plain.label}: ${sentenceEnd(why.say)} ${PAUSED_DO.charAt(0).toUpperCase()}${PAUSED_DO.slice(1)}. ${DRIVE_SENTENCE.none}`
+      };
     }
     case 'armed':
       // Armed and no judgement yet: it CAN move, so it is amber, and it says what it is waiting for.
       if (!indicator) return make('armed', { ...PHASE_WORDS.armed, detail: 'armed; waiting for the first frame from the camera' }, 'ready');
       return fromMachine();
   }
+}
+
+// ── why it paused (2026-12-05) ───────────────────────────────────────────────────────────────────
+
+/**
+ * Why it left ARMED, in at most 20 letters, for "PAUSED: <why> · <time>". A `Record` over the contract's
+ * union (`GesturePauseCode`, gesture-os-status.ts): a way out added there has no words until it has them
+ * here, and the typecheck says so. Main's whole sentence rides with it (`pausedBy.say`).
+ */
+export const PAUSE_WHY: Record<GesturePauseCode, string> = {
+  'indicator-hidden': 'JARVIS WINDOW HIDDEN',
+  'displays-changed': 'DISPLAYS CHANGED',
+  'daemon-lost': 'DAEMON STOPPED',
+  'daemon-restarted': 'DAEMON RESTARTED',
+  'camera-gone': 'CAMERA LEFT USB',
+  'held-unasked': 'A BUTTON STAYED DOWN',
+  'machine-error': 'MACHINE ERROR',
+  clock: 'CLOCK RAN BACKWARDS',
+  workbench: 'WORKBENCH',
+  check: 'SYSTEMS CHECK',
+  voice: 'A SENTENCE',
+  'turn-stop': 'A STOP FOR JARVIS',
+  'gesture-press': 'A HAND PRESSED PAUSE',
+  'emergency-stop': 'THE STOP KEY',
+  'workbench-out': 'OUT OF THE WORKBENCH'
+};
+
+/** What to do about a pause he did not ask for: the second row, under why. */
+export const PAUSED_DO = 'say gesture mode or press ARM';
+
+/** A wall-clock stamp as the local time of day, HH:MM:SS. Not a number, "?". */
+export function clockTime(at: unknown): string {
+  if (typeof at !== 'number' || !Number.isFinite(at)) return '?';
+  const when = new Date(at);
+  const two = (n: number): string => String(n).padStart(2, '0');
+  return `${two(when.getHours())}:${two(when.getMinutes())}:${two(when.getSeconds())}`;
+}
+
+export interface PausedLine {
+  code: GesturePauseCode;
+  /** "PAUSED: DISPLAYS CHANGED · 13:24:05", and " · AFTER A HAND CLICK" when that click most likely did it. */
+  text: string;
+  /** Main's sentence for it. */
+  say: string;
+  afterHandClick: boolean;
+}
+
+const isPauseCode = (code: unknown): code is GesturePauseCode => typeof code === 'string' && Object.prototype.hasOwnProperty.call(PAUSE_WHY, code);
+
+/**
+ * Why it is not armed, when main says it left ARMED for a reason he did not give (`status.pausedBy`):
+ * while paused, stopped or in a fault, and never while armed or off. Never throws, whatever main sends.
+ */
+export function pausedLine(status: GestureOsStatus | null | undefined): PausedLine | null {
+  const by = status?.pausedBy;
+  if (!status || !by || typeof by !== 'object' || !isPauseCode(by.code)) return null;
+  if (status.phase !== 'paused' && status.phase !== 'stopped' && status.phase !== 'fault') return null;
+  const hand = by.afterHandClick === true;
+  const head = status.phase === 'stopped' ? 'STOPPED' : 'PAUSED';
+  const after = hand && by.code !== 'gesture-press' ? ' · AFTER A HAND CLICK' : '';
+  return {
+    code: by.code,
+    text: `${head}: ${PAUSE_WHY[by.code]} · ${clockTime(by.at)}${after}`,
+    say: typeof by.say === 'string' && by.say.trim() ? by.say.trim() : PAUSE_WHY[by.code],
+    afterHandClick: hand
+  };
 }
 
 // ── the right-click ring and the aperture trace: numbers that move ───────────────────────────────
@@ -722,17 +813,21 @@ export function gestureFigures(status: GestureOsStatus): GestureFigure[] {
       }
     : { id: 'watch', label: 'WATCH', value: 'CAMERA ONLY', tone: 'quiet', title: 'No watch is streaming. Camera only is a valid mode: the watch never blocks anything.' });
 
+  // In a fault main met by taking everything down, the injector was closed by main: not a silence.
+  const injectorExpected = running && !takenDown(status);
   const injector = status.injector;
   out.push(injector
     ? { id: 'input', label: 'INPUT', value: injector.blocked ? 'READY · THIS WINDOW IGNORES IT' : 'READY', tone: injector.blocked ? 'bright' : 'ink', title: 'The injector: the one process that may press a mouse button.' }
-    : { id: 'input', label: 'INPUT', value: running ? 'THE INJECTOR IS NOT ANSWERING' : 'NOT RUNNING', tone: running ? 'fault' : 'quiet', title: 'The injector runs only while the switch is on. With no report from it, nothing is driven.' });
+    : { id: 'input', label: 'INPUT', value: injectorExpected ? 'THE INJECTOR IS NOT ANSWERING' : 'NOT RUNNING', tone: injectorExpected ? 'fault' : 'quiet', title: 'The injector runs only while the switch is on. With no report from it, nothing is driven.' });
 
   const key = stopKeyOf(status);
   out.push(key
     ? { id: 'stop-key', label: 'STOP KEY', value: `${key} · WORKS IN ANY WINDOW`, tone: 'bright', title: 'The emergency stop. It lets go of everything and LATCHES. Pressing it again does nothing: only RE-ARM, in this panel, clears it.' }
-    : switchedOn(status)
-      ? { id: 'stop-key', label: 'STOP KEY', value: 'NONE: WINDOWS REFUSED IT · NOTHING ARMS', tone: 'fault', title: faultLine('no-stop-key') }
-      : { id: 'stop-key', label: 'STOP KEY', value: 'REGISTERED WHEN SWITCHED ON', tone: 'quiet', title: 'The emergency stop is registered with Windows when gesture control is switched on, before anything that could move. It is gesture.os.stopKey in settings.json.' });
+    : switchedOn(status) && takenDown(status) && status.fault !== 'no-stop-key'
+      ? { id: 'stop-key', label: 'STOP KEY', value: 'LET GO WITH THE FAULT', tone: 'quiet', title: 'Main let go of the stop key when it took everything down for this fault: nothing is running that could move. It is registered again, before anything else, at the next switch-on.' }
+      : switchedOn(status)
+        ? { id: 'stop-key', label: 'STOP KEY', value: 'NONE: WINDOWS REFUSED IT · NOTHING ARMS', tone: 'fault', title: faultLine('no-stop-key') }
+        : { id: 'stop-key', label: 'STOP KEY', value: 'REGISTERED WHEN SWITCHED ON', tone: 'quiet', title: 'The emergency stop is registered with Windows when gesture control is switched on, before anything that could move. It is gesture.os.stopKey in settings.json.' });
   return out;
 }
 
@@ -901,6 +996,23 @@ export const GESTURE_SAY = {
  * window can make by leaving it out is the safe one.
  */
 export const ARM_BY_HAND = 'hand';
+
+/**
+ * LEAVING THE WORKBENCH (2026-12-05), said on the same request (`gestureOs:resume`) after the JARVIS
+ * window has put its globe back. `OUT_BY_HAND`: a person's own press took it out (OUT clicked, Esc,
+ * F11, each one the browser vouches for), and the desktop is armed if the hands went in armed or by ARM.
+ * `OUT_BY_SENTENCE`: words did (or a click made by script), and the show-hand wait opens instead. Any
+ * other value is a sentence asking to arm, as before: the safe mistake again.
+ */
+export const OUT_BY_HAND = 'workbench-out';
+export const OUT_BY_SENTENCE = 'workbench-out-sentence';
+
+/**
+ * `gestureOs:pause` asked by a SENTENCE ("hands off", "pause gestures", "Jarvis, stop"), 2026-12-05:
+ * it pauses exactly as a press does, and the status then says a sentence did it (`pausedBy` `voice`).
+ * Nothing at all is his own press, as before.
+ */
+export const PAUSE_BY_SENTENCE = 'sentence';
 
 /** How long main waits for a hand after a sentence (docs/13 § Voice; SHOW_HAND_WAIT_MS in main). For telling a timeout from a cancel. */
 export const HAND_WAIT_MS = 10_000;

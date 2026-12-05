@@ -72,7 +72,7 @@ export const LOCAL_ARMED_ALLOWED = [
   'service:start', 'service:list', 'service:tail', 'phantom:list', 'phantom:propose',
   'command:apply', 'command:undo', 'command:redo', 'command:history',
   'console:roster', 'console:status', 'console:buffer', 'console:resize', 'console:seen',
-  'console:env', 'console:prefs', 'console:setMain', 'console:feed', 'console:ci', 'console:upload',
+  'console:env', 'console:prefs', 'console:setMain', 'console:feed', 'console:ci', 'console:vault', 'console:upload',
   'console:groupSave', 'console:groupFeed', 'console:candidates', 'console:addAgent', 'console:loadout',
   'console:browse', 'console:requests'
 ] as const satisfies readonly RemoteMethod[];

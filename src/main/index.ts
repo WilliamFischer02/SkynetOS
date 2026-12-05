@@ -15,7 +15,10 @@ import { applyStandingOrders } from './services/face-brief.js';
 import { getSettings, trustedRoots } from './services/settings.js';
 import { boardRoot, findNode, listBoards, loadBoard, pruneSnapshotsAsync } from './services/board-store.js';
 import { closeDb, reapDeadSessions } from './services/db.js';
-import { listSessions, onSessionsChanged, restoreSessions, sweepSessions } from './services/session-manager.js';
+import { listSessions, noteOpenAtClose, onSessionsChanged, reopenAfterRestart, restoreSessions, sweepSessions } from './services/session-manager.js';
+
+/** The agents open in the console at the last close, by name (session-manager.ts `noteOpenAtClose`). */
+const openAtCloseFile = (): string => join(app.getPath('userData'), 'open-at-close.json');
 import { onServicesChanged, serviceFor, startService, stopAllServices, sweepServices } from './services/service-runner.js';
 import { onFileChanged, stopWatching } from './services/watchers.js';
 import { closeAllChatWindows } from './services/chat-window.js';
@@ -26,6 +29,7 @@ import { agentStatus, purgeLaunchSettings, sendToAgent, stopAgentPtys } from './
 import { consoleSmokeRequested, runConsoleSmoke } from './services/console-smoke.js';
 import { boardWindow, setBoardWindow } from './services/main-window.js';
 import { startScheduler, stopScheduler } from './services/scheduler.js';
+import { startVaultAccess, stopVaultAccess } from './services/vault-graph.js';
 import { startScheduleFeed, stopScheduleFeed } from './services/schedule-feed.js';
 import { onUpdateStatus, startUpdater, stopUpdater, updateStatus } from './services/updater.js';
 import { claimSingleInstance, onVoiceOnlyLaunch } from './services/instance.js';
@@ -42,9 +46,11 @@ import { setTurnTimingFile } from './services/turn-timing.js';
 import { feedSessions, onScene, startActivityFeed, stopActivityFeed } from './services/activity-feed.js';
 import { desktopAutomationRecent, haltPlan, setDesktopHandlers } from './services/desktop.js';
 import { dictationRecent } from './services/dictate.js';
-import { agentSurfaceBounds, gestureOsActive, gestureOsIndicatorHidden, gestureVoiceApi, restoreGestureOs, setGestureOsHandlers, shutdownGestureOs, watchGestureOsDisplays } from './services/gesture-os.js';
+import { agentSurfaceBounds, gestureOsActive, gestureOsIndicatorHidden, gestureTurnStopApi, gestureVoiceApi, restoreGestureOs, setGestureOsHandlers, shutdownGestureOs, watchGestureOsDisplays } from './services/gesture-os.js';
 // docs/14 § Presence: live hands for the Workbench. The feed, the frame tap it rides on, and who has the hands.
 import { setGestureOsFrameTap, setGestureOsRoute } from './services/gesture-os.js';
+import { sendHologramControl } from './services/hologram-control.js';
+import { startGlobeRelations, stopGlobeRelations } from './services/globe-relations.js';
 import { createQuitHold } from './services/quit-hold.js';
 import { hologramWorkbenchHasHands, onHologramWorkbenchHands } from './services/hologram-window.js';
 import { initWorkbenchHands } from './services/workbench-hands.js';
@@ -2027,6 +2033,17 @@ app.whenReady().then(async () => {
     const front = createConsoleWindow();
     // The console is the program now: closing it quits. Closing the board only puts it away (`wireBoard`).
     front.on('closed', () => app.quit());
+    // The agents that were open in the console when SkynetOS last closed come back, each resuming its
+    // own conversation in its tab (2026-12-05). Not in a smoke run: that one starts its own probes.
+    if (!process.env['SKYNET_SMOKE_DIR'] && !consoleSmokeRequested()) {
+      front.once('ready-to-show', () => {
+        setTimeout(() => {
+          void reopenAfterRestart(openAtCloseFile())
+            .then((lines) => { for (const line of lines) console.log(`[sessions] ${line}`); })
+            .catch((err: unknown) => console.warn('[sessions] reopening the console\'s agents failed:', (err as Error).message));
+        }, 3000);
+      });
+    }
   }
   if (win) {
     win.once('ready-to-show', () => bootMark('ready-to-show'));
@@ -2141,7 +2158,16 @@ app.whenReady().then(async () => {
      */
     agentSurfaces: () => agentSurfaceBounds(BrowserWindow.getAllWindows(), boardWindow(), hologramWindow()),
     // A plan, a taught action's replay or dictation, running or within the last two seconds.
-    automationRecent: (withinMs) => desktopAutomationRecent(withinMs) || dictationRecent(withinMs)
+    automationRecent: (withinMs) => desktopAutomationRecent(withinMs) || dictationRecent(withinMs),
+    /*
+     * ARM opens the Workbench (William, 2026-12-05: "I think ARM should open the workbench"): the same
+     * push as "go inside", which opens the window and waits for it to load. If the globe has not gone
+     * in within WORKBENCH_OPEN_MS, ARM arms the desktop as before (services/gesture-os.ts).
+     */
+    openWorkbench: () => {
+      void sendHologramControl({ op: 'workbench', on: true }).catch((err: Error) => console.warn('[gesture-os] the Workbench could not be asked for:', err.message));
+      return true;
+    }
   });
   // Closed for real, or minimised (the OS close is a minimise here): armed, that pauses, released first.
   onHologramClosed(() => gestureOsIndicatorHidden());
@@ -2209,16 +2235,16 @@ app.whenReady().then(async () => {
     snapshot: () => worldSnapshot(),
     rev: () => worldRev(),
     refreshFlags: () => refreshWorldFlags(),
-    // The GLOBE, not the layout alone (2026-11-30): the one fact the hands follow. Inside in the ordinary window, the wall has its map.
-    windowHasWorkbench: () => hologramWorkbenchHasHands(),
+    // ONE LAND (2026-12-05, docs/14 § Islands and inks): the map is the globe's land outside too, so it is
+    // followed while the JARVIS window is open, inside or not.
+    windowHasWorkbench: () => hologramWindow() !== undefined,
     setTicker: (fn, ms) => setInterval(fn, ms),
     clearTicker: (handle) => clearInterval(handle as NodeJS.Timeout),
     log: (line) => console.warn(`[workbench-world] ${line}`)
   });
   onHologramClosed(() => workbenchMap.follow(false));
-  // The globe coming out by a change main made itself (the page reloading, a display that went): at once, as the
-  // hands. Going IN is always a request, and the request's own answer sends the map (ipc.ts): once, not twice.
-  onHologramWorkbenchHands((has) => { if (!has) workbenchMap.follow(false); });
+  // A JARVIS window already open when this runs: its land from now (a page loading later asks in hologram-window.ts).
+  if (hologramWindow()) workbenchMap.follow(true);
   /*
    * Which agent is where, and which one is WAITING (services/workbench-agents.ts). Built only while
    * the globe is inside, and sent to THAT window's webContents and nowhere else (never the board,
@@ -2432,12 +2458,14 @@ app.whenReady().then(async () => {
       // Every stop the turn engine makes (`turn:stop` from Esc or STOP, "Jarvis, stop" said while a
       // turn is busy, its own watchdog) also pauses gesture control of the desktop when it is armed,
       // with or without a board open (docs/13 § Voice). Handed the three-request API: no switch, no re-arm.
-      void pauseIfArmed(gestureVoiceApi).then((also) => { if (also === 'failed') console.warn('[gesture-os] a stop could not pause the gestures'); });
+      void pauseIfArmed(gestureTurnStopApi).then((also) => { if (also === 'failed') console.warn('[gesture-os] a stop could not pause the gestures'); });
     },
     stopSpeaking: () => { stopSpeaking(); }
   });
   // The scene (what Claude Code is touching) reaches the JARVIS window as `hologram:scene` (F1).
   attachHologramScene(onScene);
+  // What those files say about each other (imports, links), read in main, bounded, for the globe's islands (docs/14).
+  startGlobeRelations(onScene, (payload) => { sendToHologram('hologram:relations', payload); });
   // Voice, like manual control, comes back on only if it was on when the app closed.
   if (!process.env['SKYNET_SMOKE_DIR']) deferred.push({ name: 'voice', run: () => restoreVoice() });
 
@@ -2461,6 +2489,13 @@ app.whenReady().then(async () => {
    * it fetches no iCal feed then.
    */
   deferred.push({ name: 'schedule feed', run: () => startScheduleFeed() });
+
+  /*
+   * The vault matrix's counter (services/vault-graph.ts): which notes Obsidian opened, from
+   * workspace.json, in every vault a console agent works in. Read-only on the vault; the counts go
+   * to userData/vault-access.json.
+   */
+  deferred.push({ name: 'vault access', run: () => { startVaultAccess(() => consoleRoster().map((agent) => agent.cwd)); } });
 
   /*
    * Program updates: an installed copy only, and never during a smoke run. Pushed to the board
@@ -2509,6 +2544,7 @@ app.whenReady().then(async () => {
     clearInterval(dispatch);
     stopScheduler();
     stopScheduleFeed();
+    stopVaultAccess();
     // The pipe dies with us; the file naming it must not outlive it, or the next proxy waits on
     // a pipe that is not there rather than reporting that SkynetOS is closed.
     stopControlServer();
@@ -2526,7 +2562,9 @@ app.whenReady().then(async () => {
     closeAllFaces();
     // The JARVIS Voice window is ours too: close is minimise while we run, close for real now.
     closeHologramWindow();
-    // Embedded sessions live in terminals this process holds; they close with it (docs/12).
+    // Embedded sessions live in terminals this process holds; they close with it (docs/12). Which
+    // agents were open is written first, so the next start reopens them (2026-12-05).
+    noteOpenAtClose(openAtCloseFile());
     stopAgentPtys();
     // The tray icon, so Windows does not keep a dead one until the pointer passes over it.
     destroyTray();
@@ -2536,6 +2574,7 @@ app.whenReady().then(async () => {
     void workbenchHooks.stop();
     // The transcript tail and the pin atlas's pending write.
     stopActivityFeed();
+    stopGlobeRelations();
     stopWindowTracker();
     stopAvatarWatchers();
     // The animated-face logos' mood watch (services/avatar-mood.ts) goes with the board.

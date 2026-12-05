@@ -10,7 +10,7 @@ import { M } from '@shared/workbench-motion.js';
 import {
   DASHES, GHOST, GONE, LineBatch, ORBIT_COUNT, ORBIT_GAIN, ORBIT_LAG, ORBIT_REG, ORBIT_Z, OrbitRing, Polyline, SAT, SPINE_FLOATS, SPINE_SEGMENTS, TRAIL_FADE, TRAIL_GAP,
   TRAIL_LEAD, TRAIL_STEP, apsisLag, createOrbitView, cutDash, cutDashes, cutTick, depthGain, depthGainR, insideFrame, insideTheta, lapAngle, lapDir, orbitPoint, orbitPointR,
-  orbitRate, outsideE, prepareView, reverseSpine, sightGain, spineIntoR, spinePoint, stageOf, trailFade, trailSpan, SPINE_IN, type DashStyle, type OrbitFile
+  orbitRate, outsideE, prepareView, reverseSpine, sightGain, spineIntoR, spinePoint, stageOf, trailSpan, SPINE_IN, INK_STEP, assignInks, type DashStyle, type OrbitFile
 } from '@shared/workbench-orbits.js';
 import { WB_STEP_MS } from '@shared/workbench-sim.js';
 import { CardLayer, type CardPlace } from './card-layer.js';
@@ -81,15 +81,22 @@ import type { CardRects } from './world-layer.js';
  * registers (`ORBIT_REG`, and `reg` here) and are called with whole numbers only.
  */
 
+/** INKS (2026-12-05): a trail's ink rides its depth, this much a step (a depth is a few units, never near half of it). */
+const INK_DEPTH = 1024;
+
 const LINE_VERTEX = `#version 300 es
 precision highp float;
 in vec4 aV;
 uniform vec2 uTarget;
 out float vI;
 out float vW;
+flat out int vInk;
 void main() {
   vI = aV.z;
-  vW = aV.w;
+  // INKS (2026-12-05, docs/14 § Islands and inks): the depth carries the ink, ${INK_DEPTH} a step (0: none).
+  float ink = floor((aV.w + ${(INK_DEPTH / 2).toFixed(1)}) / ${INK_DEPTH.toFixed(1)});
+  vW = aV.w - ink * ${INK_DEPTH.toFixed(1)};
+  vInk = int(ink);
   // Whole pixels in, pixel centres out: a line between two centres lights exactly the pixels between them.
   gl_Position = vec4((aV.xy + 0.5) / uTarget * 2.0 - 1.0, 0.0, 1.0);
 }`;
@@ -98,6 +105,7 @@ const LINE_FRAGMENT = `#version 300 es
 precision highp float;
 in float vI;
 in float vW;
+flat in int vInk;
 uniform vec2 uTarget;
 uniform vec4 uLens;
 uniform float uClear;
@@ -120,6 +128,12 @@ void main() {
     else if (near > 0.0 && near < vW) g = ${GHOST.toFixed(2)} + ${(1 - GHOST).toFixed(2)} * uClear;
   }
   float i = vI * g;
+  // An inked trail, as globe.ts LIGHT_FRAGMENT writes one: post.ts reads the ink back.
+  if (vInk > 0) {
+    float a = float(vInk - 1) * ${INK_STEP.toFixed(7)};
+    o = vec4(i, i * (1.0 - cos(a)), i * (1.0 - sin(a)), i);
+    return;
+  }
   o = vec4(i, i, i, i);
 }`;
 
@@ -278,6 +292,10 @@ export class OrbitLayer implements CardSource, CardRects {
   private readonly q3 = new Float64Array(3);
   /** Registers for this layer's own hot calls: [0] the light of the next `sample`, [1] this frame's trail span, [2] the picture's edge margin. */
   private readonly reg = new Float64Array(4);
+  /** INKS (2026-12-05): each slot's trail ink (workbench-orbits.ts `assignInks`, -1 none), the ids it was given, and the next `sample`'s, as a depth offset. */
+  private readonly inks = new Int8Array(ORBIT_COUNT);
+  private readonly inkIds: (string | null)[] = new Array<string | null>(ORBIT_COUNT).fill(null);
+  private inkW = 0;
   private readonly pn: [number, number, number] = [0, 0, 1];
   private readonly pv: [number, number, number] = [0, 0, 1];
   // This frame's surface, as globe.ts deforms it.
@@ -598,11 +616,15 @@ export class OrbitLayer implements CardSource, CardRects {
     this.titleChars = chars;
 
     /* ── trajectories ── */
-    this.reg[1] = trailSpan(stage);
+    // TRAILS BY HOW MANY, IN INKS (2026-12-05): the span by how many are in orbit, each slot its own ink, the next never the same.
+    let sats = 0;
+    for (let i = 0; i < ORBIT_COUNT; i++) { const file = ring.files[i]; this.inkIds[i] = file ? file.id : null; if (file) sats++; }
+    assignInks(this.inkIds, this.inks, true);
+    this.reg[1] = trailSpan(stage, sats);
     this.reg[2] = edge;
     for (let i = 0; i < ORBIT_COUNT; i++) {
       const p = ring.phase(i);
-      if (p === SAT.orbit || p === SAT.seed) this.trail(i, k);
+      if (p === SAT.orbit || p === SAT.seed) { const ink = this.inks[i]!; this.inkW = ink >= 0 ? (ink + 1) * INK_DEPTH : 0; this.trail(i, k); this.inkW = 0; }
       if (p === SAT.reach || p === SAT.latch || p === SAT.lift) this.rise(i, k);
       if (ring.leaving(i) === GONE.back && this.shown[ORBIT_COUNT + i]) this.fall(i, k);
       if (this.rippleFile[i]) this.ripple(i, k);
@@ -693,7 +715,7 @@ export class OrbitLayer implements CardSource, CardRects {
     poly.x[at] = Math.floor((nx * 0.5 + 0.5) * this.width);
     poly.y[at] = Math.floor((ny * 0.5 + 0.5) * this.height);
     poly.i[at] = this.reg[0]! * gain;
-    poly.w[at] = w;
+    poly.w[at] = w + this.inkW;
     poly.ok[at] = ok ? 1 : 0;
     poly.bold[at] = bold && (this.view.stage >= 0.5 || gain > 0.74) ? 1 : 0;
   }
@@ -883,31 +905,23 @@ export class OrbitLayer implements CardSource, CardRects {
     for (const moon of this.globe.moons) {
       const spec = moon.spec;
       const dir = spec.speed < 0 ? -1 : 1;
-      const swept = Math.abs(moon.phase - moon.bornPhase);
-      const reach = Math.min(270 * DEG + (this.reduced ? 0 : TRAIL_FADE), swept);
       const now = (dir * moon.phase) / TRAIL_STEP;
-      const f0 = Math.ceil(now - reach / TRAIL_STEP);
+      // A planet's TRACK (2026-12-05, globe.ts `MOON_TRACK`): its lap all the way round, whole, to the gap either side of it.
       const f1 = Math.floor(now - (7 * DEG) / TRAIL_STEP);
+      const f0 = Math.ceil(now - (2 * Math.PI - 7 * DEG) / TRAIL_STEP);
       const pl = moon.plane;
-      // Its lap all the way round, a dot a sample, and over it the dashes of where it has lately been.
-      const lap = Math.round((2 * Math.PI) / TRAIL_STEP);
-      for (let pass = 0; pass < 2; pass++) {
-        const from = pass === 0 ? f1 - lap + 3 : f0;
-        const to = pass === 0 ? Math.min(f0, f1) : f1;
-        if (to <= from) continue;
-        poly.reset();
-        for (let f = from; f <= to; f++) {
-          const a = dir * f * TRAIL_STEP;
-          const lx = Math.cos(a) * spec.distance, lz = Math.sin(a) * spec.distance;
-          const bx = pl[0]! * lx + pl[6]! * lz, by = pl[1]! * lx + pl[7]! * lz, bz = pl[2]! * lx + pl[8]! * lz;
-          const x = m[0]! * bx + m[3]! * by + m[6]! * bz, y = m[1]! * bx + m[4]! * by + m[7]! * bz, z = m[2]! * bx + m[5]! * by + m[8]! * bz;
-          const ok = projectPoint(this.pose, x, y, z, this.q3);
-          const near = 0.32 + 0.68 * clamp01((z / 1.5) * 0.5 + 0.5);
-          const light = pass === 0 ? LIGHT.moonTrack * fade * near : LIGHT.moon * fade * near * trailFade((now - f) * TRAIL_STEP, 270 * DEG, this.reduced);
-          poly.push(Math.floor((this.q3[0]! * 0.5 + 0.5) * this.width), Math.floor((this.q3[1]! * 0.5 + 0.5) * this.height), light, this.q3[2]!, ok);
-        }
-        cutDashes(poly, from, pass === 0 ? DASHES.track : DASHES.moon, k, this.lines);
+      if (f1 <= f0) continue;
+      poly.reset();
+      for (let f = f0; f <= f1; f++) {
+        const a = dir * f * TRAIL_STEP;
+        const lx = Math.cos(a) * spec.distance, lz = Math.sin(a) * spec.distance;
+        const bx = pl[0]! * lx + pl[6]! * lz, by = pl[1]! * lx + pl[7]! * lz, bz = pl[2]! * lx + pl[8]! * lz;
+        const x = m[0]! * bx + m[3]! * by + m[6]! * bz, y = m[1]! * bx + m[4]! * by + m[7]! * bz, z = m[2]! * bx + m[5]! * by + m[8]! * bz;
+        const ok = projectPoint(this.pose, x, y, z, this.q3);
+        const near = 0.32 + 0.68 * clamp01((z / 1.5) * 0.5 + 0.5);
+        poly.push(Math.floor((this.q3[0]! * 0.5 + 0.5) * this.width), Math.floor((this.q3[1]! * 0.5 + 0.5) * this.height), LIGHT.moon * fade * near, this.q3[2]!, ok);
       }
+      cutDashes(poly, f0, DASHES.moon, k, this.lines);
     }
   }
 

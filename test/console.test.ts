@@ -309,13 +309,15 @@ describe('the contract: who may reach what (docs/07 § The console)', () => {
   const remote = new Set<string>(REMOTE_METHODS);
   const agent = new Set<string>(AGENT_METHODS);
 
-  it('thirty console channels, seven events', () => {
-    expect(consoleChannels.length).toBe(30);
-    for (const event of ['console:status', 'console:data', 'console:focus', 'console:feed', 'console:group', 'console:prefs', 'console:requests']) expect(EVENTS).toContain(event);
+  it('thirty-five console channels, eight events', () => {
+    expect(consoleChannels.length).toBe(35);
+    for (const event of ['console:status', 'console:data', 'console:focus', 'console:feed', 'console:group', 'console:prefs', 'console:requests', 'console:jarvis']) expect(EVENTS).toContain(event);
   });
 
   it('a paired device has all of it except what belongs to the desk', () => {
-    const deskOnly = new Set(['console:showBoard', 'console:voice', 'console:openUrl']);
+    // console:jarvis is JARVIS Voice's conversation: nothing of JARVIS Voice is a phone's (docs/07 § JARVIS Voice).
+    // console:vaultLinks*: they write into his notes after a question on this desk (docs/07).
+    const deskOnly = new Set(['console:showBoard', 'console:voice', 'console:openUrl', 'console:jarvis', 'console:vaultLinksPlan', 'console:vaultLinksApply', 'console:vaultLinksUndo']);
     for (const channel of consoleChannels) expect(remote.has(channel), channel).toBe(!deskOnly.has(channel));
   });
 

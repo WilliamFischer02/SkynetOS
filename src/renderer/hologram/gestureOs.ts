@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from 'react';
 import type { GestureOsReply, GestureOsStatus } from '@shared/gesture-os-status.js';
-import { ARM_BY_HAND, GESTURE_SAY, SWITCH_WORDS, carryOutGestureVoice, pinchCanPress, type GestureVoiceOptions, type GestureVoiceRequest, type GestureVoiceResult } from '@shared/gesture-os-words.js';
+import { ARM_BY_HAND, GESTURE_SAY, OUT_BY_HAND, OUT_BY_SENTENCE, PAUSE_BY_SENTENCE, SWITCH_WORDS, carryOutGestureVoice, pinchCanPress, type GestureVoiceOptions, type GestureVoiceRequest, type GestureVoiceResult } from '@shared/gesture-os-words.js';
 
 /**
  * Gesture control of the desktop, as the JARVIS window holds it (docs/13; docs/11 § Gesture control).
@@ -41,9 +41,13 @@ type Invoke<T> = () => Promise<T>;
 interface Bridge {
   status: Invoke<GestureOsStatus>;
   setEnabled: (on: boolean) => Promise<GestureOsReply>;
-  /** `gestureOs:resume`. With `ARM_BY_HAND` it arms at once; with nothing it is a sentence, and main waits for a hand. */
-  resume: (by?: typeof ARM_BY_HAND) => Promise<GestureOsReply>;
-  pause: Invoke<GestureOsReply>;
+  /**
+   * `gestureOs:resume`. With `ARM_BY_HAND` it arms at once; with nothing it is a sentence, and main waits for a hand.
+   * With `OUT_BY_HAND` or `OUT_BY_SENTENCE` (2026-12-05) it says the globe was taken out, and by whom.
+   */
+  resume: (by?: typeof ARM_BY_HAND | typeof OUT_BY_HAND | typeof OUT_BY_SENTENCE) => Promise<GestureOsReply>;
+  /** `gestureOs:pause`. With `PAUSE_BY_SENTENCE` (2026-12-05) main says a sentence paused it; with nothing it was his press. */
+  pause: (by?: typeof PAUSE_BY_SENTENCE) => Promise<GestureOsReply>;
   rearm: Invoke<GestureOsReply>;
   check: Invoke<GestureOsReply>;
 }
@@ -160,6 +164,12 @@ export const gestureOs = {
   setEnabled: (on: boolean): Promise<GestureOsReply | null> => ask('switch', (b) => b.setEnabled(on === true)),
   /** ARM, pressed by a person (the panel vouches for the click before it calls this): at once. */
   arm: (): Promise<GestureOsReply | null> => ask('arm', (b) => b.resume(ARM_BY_HAND)),
+  /**
+   * The Workbench's globe is back out (2026-12-05), and this is whose press took it out: `hand`, an event
+   * the browser vouched for (OUT clicked, Esc, F11); anything else is `sentence`. Main arms the desktop for
+   * a person's press if the hands went in armed or by ARM, and opens the show-hand wait for words.
+   */
+  out: (by: 'hand' | 'sentence'): Promise<GestureOsReply | null> => ask('arm', (b) => b.resume(by === 'hand' ? OUT_BY_HAND : OUT_BY_SENTENCE)),
   pause: (): Promise<GestureOsReply | null> => ask('pause', (b) => b.pause()),
   rearm: (): Promise<GestureOsReply | null> => ask('rearm', (b) => b.rearm()),
   check: (): Promise<GestureOsReply | null> => ask('check', (b) => b.check()),
@@ -169,7 +179,8 @@ export const gestureOs = {
     const b = bridge();
     if (!b) return { say: GESTURE_SAY.notInBuild, called: null, ok: false, arm: null, status: null };
     // `resume` with NOTHING: that is a sentence to main, which arms nothing and waits for a hand. Never ARM_BY_HAND here.
-    const result = await carryOutGestureVoice(request, { status: b.status, resume: () => b.resume(), pause: b.pause, check: b.check }, options);
+    // `pause` says it was a sentence, so the panel can say why it paused (`pausedBy` `voice`); it pauses the same.
+    const result = await carryOutGestureVoice(request, { status: b.status, resume: () => b.resume(), pause: () => b.pause(PAUSE_BY_SENTENCE), check: b.check }, options);
     // What it is now waiting for is read in the panel as well as in the caption.
     if (result.say && result.arm !== 'armed') set({ message: { text: result.say, tone: result.ok ? 'bright' : 'fault' } });
     if (result.status) set({ status: result.status });

@@ -8,7 +8,11 @@ import type { WorldSnapshot } from '@shared/workbench-slots.js';
  * it, as the `workbench:world` event, and it always sends the whole of it, exactly as the store
  * returns it (`worldSnapshot()`): nothing here makes up, filters or rewrites an entry.
  *
- * WHEN. Only while the GLOBE IS INSIDE: the JARVIS window laid out as the Workbench, OR its page's
+ * WHEN (since 2026-12-05). While the JARVIS window is open, inside or not: the map is the globe's
+ * land outside too (docs/14 § Islands and inks, "one land"). index.ts hands in `windowHasWorkbench`
+ * as "the window exists", and a page that has loaded asks for it (`workbenchWorldLoaded`). Until then:
+ *
+ * WHEN (2026-11-30). Only while the GLOBE IS INSIDE: the JARVIS window laid out as the Workbench, OR its page's
  * word that the globe went inside in the window as it is, because no display could be filled. That
  * is one fact, the same one the hands follow (services/hologram-window.ts
  * `hologramWorkbenchHasHands()`), and it reaches this module through `windowHasWorkbench`: until
@@ -173,4 +177,12 @@ export function initWorkbenchWorld(deps: WorkbenchWorldDeps): WorkbenchWorld {
  */
 export function workbenchWorldFollow(on: boolean): void {
   world?.layout(on === true);
+}
+
+/**
+ * ONE LAND (2026-12-05, docs/14 § Islands and inks): the JARVIS page has loaded. The map is the
+ * globe's land outside too, so it is followed from now, inside or not.
+ */
+export function workbenchWorldLoaded(): void {
+  world?.follow(true);
 }

@@ -83,7 +83,20 @@ export function FableCores(): React.JSX.Element | null {
     if (status?.resetsAt && now >= status.resetsAt) pull();
   }, [now, status?.resetsAt, pull]);
 
-  if (!status) return null;
+  // No answer yet. If the first read failed, say so here (docs/06 item 26): before, the catch's note
+  // had nowhere to be drawn and the meter simply lacked its Fable line until a poll succeeded.
+  if (!status) {
+    if (!note) return null;
+    return (
+      <div className="cores offline" role="status" title="The model state could not be read. It is asked again on every poll.">
+        <div className="cores-line">
+          <span>FABLE 5.1 CORES:</span>
+          <span className="cores-state">UNKNOWN</span>
+        </div>
+        <div className="cores-note warn">{note}</div>
+      </div>
+    );
+  }
 
   const save = async (iso: string | null): Promise<void> => {
     // CLEAR forgets the restart time he typed. It is a setting, not on the command bus, so Ctrl+Z does

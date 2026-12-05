@@ -1,6 +1,6 @@
 ---
-updated: 2026-10-29
-status: ACTIVE — M0-M4 done, M5-M8 mostly done (supervision loop over live sessions still open), M9 Remote built off-by-default, M10 installer built-unrun, M11 FinanceOS built no real numbers yet, M12 Mail designed/surveyed only, M13 JARVIS Voice slices 1-7 built through M13.7, M13.8/M13.9 open — almost everything past M4 is "built, unseen on William's screen." Rewritten by an away-mode pass: the prior version (dated 2026-09-27) had drifted five weeks behind docs/06-ROADMAP.md, which is current and authoritative. This file now tracks state only and points there for detail.
+updated: 2026-12-02
+status: ACTIVE — M0-M9 done or built, M10 installer manifest fixed but still unrun, M11 FinanceOS still blocked on ledger.json, M12 Mail still blocked on Gmail re-auth, M13 JARVIS Voice built through M13.7 still unheard by a real mic, M14 Console built and its first live launch happened 2026-12-01, the gesture/Workbench track (docs/13-14) had two full build waves merged into `main` the same day. Rewritten by an away-mode pass: the prior version (dated 2026-10-29) had drifted five weeks behind `handoff.md` and docs/06-ROADMAP.md, which stayed current. This file now tracks state only and points there for detail.
 purpose: What JARVIS needs to know about SkynetOS itself (the program you're running in) to route sessions and track state. See docs/06-ROADMAP.md for the authoritative milestone detail and the away-mode pass log; this file tracks state only.
 ---
 
@@ -40,56 +40,87 @@ read that before assuming this file or a stale handoff is the latest word.
   fewer default fields + search in the node editor (item 2), more fonts (item 3), cross-machine
   usage ledger (item 5), two unused exports still William's call (item 18), a few renderer reads
   with no failure path (item 23).
+- **M14 Console (docs/12-CONSOLE.md)**: built — the window that opens at launch, every agent as a
+  tab in a terminal SkynetOS owns. First real launch 2026-12-01 15:38: a genuine `claude.exe
+  --resume ... --add-dir C:\ --settings ...` session started by the console with per-launch hook
+  settings, and it ran tools. One bug already fixed same day: a start-up question could open over
+  the window William was using (`questionOwner` fix, needs a SkynetOS restart to reach him). Whether
+  a line typed into the console's own prompt box actually reached the session, and whether the
+  screen reader/waiting-mark/lights followed correctly, is still unconfirmed — **ask William what
+  he saw that day.**
+- **Gesture + Workbench (docs/13-GESTURE.md, docs/14-WORKBENCH.md)**: two build waves (wave 2, wave
+  3 — eight William-approved features: "since you left" summaries, agent orbs with hallmarks, a
+  waiting mark, the map/lens/thread/eight stations, the ring, deeds, wrist ticks) built, attacked
+  twice by independent reviewers, fixed, and **merged into `main` 2026-12-01** on William's standing
+  permission to commit/merge/push (never force). `npm run verify`: 262 test files, 5,875 tests
+  passing. **None of it has met a real Claude Code session or a real hand yet** — the smoke run
+  (`npm run smoke:console`), a by-hand console pass, a gesture recording, and first live hands
+  "inside the Workbench only" (switch on, do NOT arm) are all still William's first-things-to-do, in
+  that order, before ever arming the desktop. Full detail, including five ways reviewers broke "only
+  William answers a session's question" (all reproduced-and-closed except one unmeasured
+  millisecond-timing edge) and the long list of open design calls: `handoff.md`'s 2026-11-29→12-01
+  session block — read it directly, don't rely on a summary.
+- **StreamTools** (separate repo, `C:/dev/StreamTools`, not part of the SkynetOS codebase itself)
+  had its first build and first live Stream-mode switch 2026-12-01 under this same session; see
+  `codex/projects/streamtools.md`. Also that day: a C: free-space survey (12.5 GB junk, ~92 GB
+  movable to Z:, ~45 GB VoiceStudio/OmniVoice) with William's verbal permission to delete/move
+  "later tonight at like midnight if you are active then" — not yet run as of this pass, and that
+  permission is time-boxed to that session, not standing.
 
-## Away mode (JARVIS Prime, PLAN level) — standing state as of 2026-10-29
+## Away mode (JARVIS Prime, PLAN level) — standing state as of 2026-12-02
 
-Away mode itself works reliably now — board/phantom/mailbox MCP tools have responded on every
-pass since 2026-09-15, a long improvement over the 2026-09-12/13 passes that found the program not
-running at all. The open questions left are about *what* away mode should do, not whether it runs:
+Away mode itself works reliably — board/phantom/mailbox MCP tools responded normally this pass
+(no mail, `history` empty, all eight boards unchanged). The phantom slates on `root` (4/4),
+`financeos` (3/4), `scheduleos` (0/4) and `phantomos` (1/4, `ph_renderdeck`) are byte-identical to
+every prior pass logged in docs/06-ROADMAP.md back through at least 2026-11-28 — this is another
+confirmation, not a change. The open questions are still about *what* away mode should do, not
+whether it runs:
 
-- **Root board phantom ceiling (4/4), unticked since 2026-09-16/25, is the single most-repeated
-  blocker in the roadmap log.** It has blocked board presence for BitRunners (2026-09-15) and, as
-  real repos kept surfacing, Story Universe Map, AboveThem (2026-10-21), WochIt (2026-10-26), and
-  now BitRunners-Hub (2026-10-29) — five real active repos competing for recommendations on a
-  four-slot board, with JamCrammer the only one of six to actually get a slot (2026-10-29, into the
-  one opened by StackAssembler's retirement). **Needs a decision from William**: free root slots by
-  ticking/dismissing the standing four, or stand up a GoobOS-style room so these stop competing for
-  coverage-only recommendations.
-- **Machine divergence, found 2026-10-29, unresolved.** A plain listing of `C:/dev` on this pass's
-  machine turned up only 19 entries, missing more than a dozen repos the codex describes as real
-  and active (AboveThem, WochIt, MagicTrainer, AE-Phantom_Suite, DollyGrip, Goobtropolis-configs,
-  StatPopperLIVE, Just1Nudge, TimeServed, story-universe-map, wfp-site-ops, goobtab, plus several
-  infra repos) — inferred to be William's laptop rather than the desktop most of the codex
-  describes, based on same-day laptop-specific fixes in JamCrammer's own handoff. Not confirmed
-  directly: no machine-identifying file was read. **Needs a decision from William**: a marker file,
-  a machine id SkynetOS itself tracks, or some other way for a future away-mode pass to tell which
-  machine it is on before treating a missing repo as deleted rather than just not-cloned-here.
-- **A stale StackAssembler checkout may exist on this (laptop) machine** after its 2026-10-26
-  retirement on the desktop — flagged, not deleted (away-mode writes are codex-only).
+- **Root board phantom ceiling (4/4), unticked since 2026-09-16/25 (plus `ph_jamcrammer` since
+  2026-10-29), is the single most-repeated blocker in the roadmap log**, now confirmed unchanged
+  across dozens of passes. It still blocks board presence for BitRunners-Hub, AboveThem, WochIt,
+  and every real repo found since (ComicCaster, GalacticImmersionMod, XRealMultiview,
+  GoobEntertainmentSite, DollyGrip, StreamTools, StreamFX, among others) — far more than the
+  four/five named the last time this line was rewritten. **Needs a decision from William**: free
+  root slots by ticking/dismissing the standing four, or stand up a GoobOS/personal-tooling room so
+  these stop competing for one four-slot board.
+- **Machine-identity question, open since 2026-10-29, still unresolved** — no marker file or
+  machine id exists yet for a pass to tell which of William's machines it's running on.
+- **A stale StackAssembler checkout may still exist on the laptop** after its 2026-10-26 retirement
+  on the desktop — flagged repeatedly, never confirmed deleted (away-mode writes are codex-only, so
+  this is William's or Hands' call).
 
 ## Next
 
-In priority order, by leverage. Items 1-5 are each a single sitting at the keyboard; nothing here
+In priority order, by leverage. Items 1-6 are each a single sitting at the keyboard; nothing here
 is agent work waiting on a pass.
 
-1. **William: decide the root phantom ceiling.** Tick or dismiss the four standing phantoms
+1. **William: the Console/Workbench first-things list, in order** (`handoff.md`'s 2026-11-29→12-01
+   block, step 1-6): `npm run smoke:console`, a by-hand console pass, a gesture recording, first
+   live hands inside the Workbench only (switch on, do NOT arm), sound previews, and only then ARM
+   the desktop. Two full build waves are merged into `main` and verified by tests but have never met
+   a real Claude Code session or a real hand — this is the highest-built/lowest-verified thing in
+   the program right now, ahead of JARVIS Voice.
+2. **William: decide the root phantom ceiling.** Tick or dismiss the four standing phantoms
    (`ph_bitrunners`, `ph_story_universe_map`, `ph_jarvis_voice`, `ph_jamcrammer`) or ask for a
-   GoobOS/LifeOS-style room — whichever, it unblocks five real repos' board presence at once.
-2. **William: decide the machine-identity question** above, so away-mode passes stop re-finding
-   the same "missing" repos as a coverage gap every time they land on a different machine.
-3. **William: FinanceOS's real numbers.** Copy `private/finance/ledger.template.json` to
-   `ledger.json`, fill it in, run `npm run finance:report`. This has been the one blocker on M11
-   for a month and the weekly review (T1) runs against nothing every Sunday until it's done.
-4. **William: the first JARVIS Voice session with a real microphone.** Press VOICE, say "Jarvis,
-   hello." Seven milestone slices (M13.1-M13.7) are built and none has been heard. This is the
-   highest-built/lowest-verified ratio of anything in the program.
-5. **William: install and pin the packaged exe** (`release/SkynetOS-0.1.0-x64.exe`), then try one
-   update cycle — M10's entire remaining gap is William clicking through it once.
-6. **William: re-authorise the Gmail connector with the modify scope** (docs/10 step 8) to unblock
+   GoobOS/LifeOS-style room — whichever, it unblocks a long and growing queue of real repos' board
+   presence at once.
+3. **William: decide the machine-identity question** above, so away-mode passes stop re-finding the
+   same "missing" repos as a coverage gap every time they land on a different machine.
+4. **William: FinanceOS's real numbers.** Copy `private/finance/ledger.template.json` to
+   `ledger.json` (still does not exist, re-confirmed this pass), fill it in, run `npm run
+   finance:report`. This has been the one blocker on M11 for over two months.
+5. **William: the first JARVIS Voice session with a real microphone.** Seven milestone slices
+   (M13.1-M13.7) are built and none has been heard.
+6. **William: run `npm run pack` from an ordinary (non-elevated) terminal on a day that isn't a
+   stream**, to get a first packaged build since 2026-09-21 with the now-fixed installer manifest
+   (speech server + gesture daemon included); then install and pin it.
+7. **William: re-authorise the Gmail connector with the modify scope** (docs/10 step 8) to unblock
    M12's labelling plan; then forward other inboxes in.
-7. **Agent work, not William's**: the supervision loop over live sessions (M8's one open piece),
-   M13.9 (scroll/diffs/textures/session picker), and the Known-issues items still open (1, 2, 3, 5,
-   18, 23 above) — each is a real slice of work, none urgent, all queued behind the decisions above.
+8. **Agent work, not William's**: the supervision loop over live sessions (M8's one open piece),
+   M13.9 (scroll/diffs/textures/session picker), the Known-issues items still open (1, 2, 3, 5, 18,
+   23 above), and the long "known and left open" list at the end of the 2026-11-29→12-01 handoff
+   block — each a real slice of work, none urgent, all queued behind the decisions above.
 
 ## Landmines
 

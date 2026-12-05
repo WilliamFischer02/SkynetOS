@@ -19,8 +19,10 @@ import { describe, expect, it } from 'vitest';
 import { HAND_FRAME_VERSION, type HandFrame } from '@shared/hand-frame.js';
 import {
   JOINT_COUNT,
+  MAX_CHECK_TEXT,
   MAX_HANDS,
   MAX_TEXT_CHARS,
+  checkRefusal,
   inspectDaemonMessage,
   inspectHandFrame,
   parseCheck,
@@ -405,6 +407,63 @@ describe('enums come from the closed sets, and the version must match', () => {
     for (const type of ['move', 'button', 'click', 'release', 'frame2', '', 7, null]) {
       expect(parseDaemonMessage({ ...fixture('frame-empty-presence.json'), type })).toBeNull();
     }
+  });
+});
+
+describe('the systems check carries the real camera\'s long lines (2026-12-04)', () => {
+  /**
+   * Line 3 as the daemon writes it for William's Gemini 335 on firmware 1.4.60, rebuilt with the
+   * daemon's own functions (check.py `line_camera_streams`) from the camera's known facts; the
+   * exposure figures are stand-ins. 525 characters. Until this day the sanitiser took 512 for any
+   * string, refused the whole answer for this one line, and main waited out its 8 seconds and said
+   * the daemon "did not answer the systems check in time" while it streamed at 60 fps.
+   */
+  const LINE_3 =
+    '59.9 fps depth, 59.9 fps colour of 60 over 1.00 s; 0 dropped; color 640x480 @ 60 RGB, depth 848x480 @ 60 Y16 ' +
+    '(hardware-aligned to colour), ir 848x480 @ 60 Y8 (left, not aligned); camera clock agrees with arrival: 16.67 ms ' +
+    'steps, jitter 0.21 ms, drift +12 ppm over 15.0 s; firmware 1.4.60 is older than the recommended 1.8.10: update ' +
+    'with OrbbecViewer; dot-free infrared (laser interleave) is offered by this device; not enabled; colour exposure ' +
+    'fixed at 156 (auto chose 312, one frame allows 166); depth exposure left on auto';
+  const withLine3 = (change: (line: Record<string, unknown>) => void): Record<string, unknown> => {
+    const check = fixture('check.json') as { lines: Record<string, unknown>[] };
+    change(check.lines[2]!);
+    return check;
+  };
+
+  it('takes a line as long as the real camera writes, as sent', () => {
+    expect(LINE_3.length).toBe(525);
+    const raw = withLine3((line) => { line.value = LINE_3; });
+    expect(parseCheck(raw)?.lines[2]?.value).toBe(LINE_3);
+    expect(parseDaemonMessage(JSON.stringify(raw))?.type).toBe('check');
+    expect(checkRefusal(raw)).toBeNull();
+  });
+
+  it('takes a value and a say up to MAX_CHECK_TEXT, and refuses one past it', () => {
+    expect(MAX_CHECK_TEXT).toBe(2048);
+    const at = 'x'.repeat(MAX_CHECK_TEXT);
+    expect(parseCheck(withLine3((line) => { line.value = at; line.say = at; }))).not.toBeNull();
+    expect(parseCheck(withLine3((line) => { line.value = `${at}x`; }))).toBeNull();
+    expect(parseCheck(withLine3((line) => { line.say = `${at}x`; }))).toBeNull();
+  });
+
+  it('says which line was refused and why, so main can say it instead of waiting out a silence', () => {
+    const over = 'x'.repeat(MAX_CHECK_TEXT + 1);
+    expect(checkRefusal(withLine3((line) => { line.value = over; })))
+      .toBe('line 3 (camera-streams): its value is 2049 characters, over the 2048 allowed');
+    expect(checkRefusal(JSON.stringify(withLine3((line) => { line.say = over; }))))
+      .toBe('line 3 (camera-streams): its say is 2049 characters, over the 2048 allowed');
+    expect(checkRefusal(withLine3((line) => { line.state = 'ok'; })))
+      .toBe('line 3 (camera-streams) is not a check line SkynetOS reads (its number, name, state or words)');
+    expect(checkRefusal(withLine3((line) => { line.id = 'vibes'; })))
+      .toBe('line 3 is not a check line SkynetOS reads (its number, name, state or words)');
+    expect(checkRefusal({ ...fixture('check.json'), took_ms: 'soon' })).toBe('its took_ms is not a number of milliseconds');
+    expect(checkRefusal({ ...fixture('check.json'), lines: 'all good' })).toBe('it has no list of lines');
+  });
+
+  it('says nothing of what is not a check, or of a check that parses', () => {
+    expect(checkRefusal(fixture('check.json'))).toBeNull();
+    expect(checkRefusal(fixture('status.json'))).toBeNull();
+    for (const junk of [undefined, null, 42, '', 'not json', '[]', { type: 'frame' }]) expect(checkRefusal(junk)).toBeNull();
   });
 });
 

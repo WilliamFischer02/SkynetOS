@@ -370,47 +370,6 @@ export function CiCards({ api, ci, compact }: { api: Api; ci: CiSummary; compact
   );
 }
 
-export function CiPanel({ api, row }: { api: Api; row: Row }): React.JSX.Element {
-  const [ci, setCi] = useState<CiSummary | null>(null);
-  const [loading, setLoading] = useState(false);
-  const read = useCallback((force: boolean): void => {
-    setLoading(true);
-    api['console:ci'](row.agent.boardId, row.agent.nodeId, force)
-      .then(setCi)
-      .catch((err: Error) => setCi({ repo: null, fetchedAt: Date.now(), error: err.message, prs: [], runs: [] }))
-      .finally(() => setLoading(false));
-  }, [api, row.agent.boardId, row.agent.nodeId]);
-
-  useEffect(() => {
-    setCi(null);
-    read(false);
-    // A run in progress is worth watching; the PC caches a minute, so this is one `gh` call a minute at most.
-    const timer = window.setInterval(() => { if (!document.hidden) read(false); }, 30_000);
-    return () => window.clearInterval(timer);
-  }, [read]);
-
-  return (
-    <div className="cx-panel">
-      <div className="cx-panel-head">
-        <span>{ci?.repo ?? 'PULL REQUESTS AND CI'}</span>
-        <button type="button" className="cx-btn" disabled={loading} title="Read GitHub again now" onClick={() => read(true)}>{loading ? 'READING…' : 'REFRESH'}</button>
-      </div>
-      {!ci && <div className="cx-box dim">ASKING GITHUB…</div>}
-      {ci?.error && <div className="cx-box warn">{ci.error}</div>}
-      {ci && !ci.error && (
-        <>
-          <div className="cx-sub">OPEN PULL REQUESTS · {ci.prs.length}</div>
-          {!ci.prs.length && <div className="cx-box dim">NONE OPEN.</div>}
-          <CiCards api={api} ci={{ ...ci, runs: [] }} />
-          <div className="cx-sub">RECENT WORKFLOW RUNS</div>
-          {!ci.runs.length && <div className="cx-box dim">NO RUNS.</div>}
-          <CiCards api={api} ci={{ ...ci, prs: [] }} />
-        </>
-      )}
-    </div>
-  );
-}
-
 /** Every agent's queue on one page: what is waiting for his review, and what is red. */
 export function QueuePane({ api, rows, onOpen }: { api: Api; rows: Row[]; onOpen: (key: string) => void }): React.JSX.Element {
   const [all, setAll] = useState<Record<string, CiSummary>>({});

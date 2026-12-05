@@ -150,11 +150,12 @@ describe('the Workbench\'s channels and events, exactly, and whose they are', ()
     for (const file of ['src/main/ipc.ts', 'src/main/services/workbench-since.ts', 'src/main/services/workbench-agents.ts', 'src/main/services/claude-hooks.ts', 'src/main/services/remote.ts', 'src/main/services/console-window.ts', 'src/main/services/hologram-window.ts']) {
       expect(read(file), file).not.toMatch(/workbench:(?:since|agents)'/);
     }
-    // And the map now follows the GLOBE, the same one fact the hands follow.
+    // ONE LAND (2026-12-05): the map is the globe's land outside too, so it follows the JARVIS WINDOW, inside or
+    // not; coming out no longer stops it, a closed window does, and a page that has loaded asks for it.
     const world = index.slice(index.indexOf('initWorkbenchWorld({'), index.indexOf('onHologramClosed(() => workbenchMap.follow(false));'));
-    expect(world).toContain('windowHasWorkbench: () => hologramWorkbenchHasHands(),');
-    // Coming out by a change main made itself is followed at once; going in is the request's own answer (one map, not two).
-    expect(index).toContain('onHologramWorkbenchHands((has) => { if (!has) workbenchMap.follow(false); });');
+    expect(world).toContain('windowHasWorkbench: () => hologramWindow() !== undefined,');
+    expect(index).not.toContain('onHologramWorkbenchHands((has) => { if (!has) workbenchMap.follow(false); });');
+    expect(read('src/main/services/hologram-window.ts')).toContain('workbenchWorldLoaded();');
   });
 
   it('the hook endpoint is listening before anything can launch a session, and the sources start only with the agent feed wired', () => {

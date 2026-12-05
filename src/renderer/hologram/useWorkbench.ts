@@ -104,6 +104,9 @@ const POLL_MS = 100;
 /** The camera is this close to outside: the window can go back. */
 const OUT_ENOUGH = 0.01;
 
+/** Whose act took the globe out (2026-12-05): a person's, vouched for by the browser, or words. */
+export type OutBy = 'hand' | 'sentence';
+
 export interface WorkbenchUi {
   /** The Workbench has the window: its layout class is on. */
   on: boolean;
@@ -125,8 +128,11 @@ export interface WorkbenchUi {
   /** WAVE 3: what main has said of the sessions and of what changed, for the readout's two lines. */
   seam: SeamWords;
   goInside(): Promise<void>;
-  comeOut(): void;
-  toggle(): void;
+  /** `by` (2026-12-05): whose act it is, for main once the globe is back out (`onOut`). Left out: the last `markOut`. */
+  comeOut(by?: OutBy): void;
+  toggle(by?: OutBy): void;
+  /** Whose act the next way out is: the page's Escape says so before `escape`, which takes no word. */
+  markOut(by: OutBy): void;
   /** Escape, AFTER the window's STOP: an open options ring closes; otherwise it is the way out. */
   escape(): void;
   /** A sentence for the Workbench (`hologram:control`, op `workbench`, `said`): bound and carried out where the globe is. */
@@ -208,6 +214,12 @@ export function useWorkbench(options: {
   streamMode?: boolean;
   /** The session picker's own setter (HologramApp `chooseSession`): "only this agent's files" sets the picker he already has. */
   filterSession?: (id: string | null) => void;
+  /**
+   * 2026-12-05 (docs/13, docs/14 § Presence): the globe is back out and main has the window back; this is whose act
+   * took it out. `hand`: an event the browser vouched for (OUT clicked, Esc, F11). `sentence`: words, or a click made
+   * by script. Main decides from it whether the hands go on on the desktop. Not called for a way out nobody chose.
+   */
+  onOut?: (by: OutBy) => void;
 }): WorkbenchUi {
   const { renderer, legacy, note, perf } = options;
   const streamMode = options.streamMode === true;
@@ -245,6 +257,11 @@ export function useWorkbench(options: {
   const takeStationsRef = useRef<(st: WorkbenchStatus | null) => void>(() => undefined);
   const filterRef = useRef(options.filterSession);
   filterRef.current = options.filterSession;
+  // 2026-12-05: whose act the way out now under way is, and who is told once the window is back.
+  const leaveBy = useRef<OutBy | null>(null);
+  const outMark = useRef<OutBy | null>(null);
+  const onOutRef = useRef(options.onOut);
+  onOutRef.current = options.onOut;
   const ports = useRef<BenchPorts | null>(null);
 
   // THE PORTS: every way the controller reaches outside this window, made once. Each is asked of the bridge as it IS
@@ -417,6 +434,10 @@ export function useWorkbench(options: {
     } catch (err) {
       note(`THE WINDOW DID NOT GO BACK — ${message(err)}`, 6000);
     }
+    // 2026-12-05: main has the window back; whose act took the globe out decides whether the hands go on on the desktop.
+    const by = leaveBy.current;
+    leaveBy.current = null;
+    if (by) onOutRef.current?.(by);
     renderer.current?.workbench.setLayout(false, 1);
     // Outside: nothing may sound until he goes in again (./sound.ts lets the device go).
     sound.current?.suspend();
@@ -438,6 +459,8 @@ export function useWorkbench(options: {
 
   const goInside = useCallback(async (): Promise<void> => {
     if (busy.current) return;
+    // Going in (or turning back from a way out): no way out is under way, by anybody.
+    leaveBy.current = null;
     const r = renderer.current;
     if (!r) { note(legacyRef.current ? 'THE WORKBENCH NEEDS WEBGL2 — THIS WINDOW IS DRAWING THE 2D SPHERE' : 'THE GLOBE IS NOT DRAWING YET', 6000); return; }
     if (r.workbench.unavailable) { note(r.workbench.unavailable, 6000); return; }
@@ -496,15 +519,24 @@ export function useWorkbench(options: {
     void ask({ sound: next }).then((st) => setSoundSaved(st?.sound === next), () => setSoundSaved(false));
   }, [ask, note]);
 
-  const comeOut = useCallback((): void => {
+  const comeOut = useCallback((by?: OutBy): void => {
     const r = renderer.current;
+    const who = by ?? outMark.current;
+    outMark.current = null;
     if (!r || !(onRef.current || busy.current)) return;
+    if (who) leaveBy.current = who;
     r.workbench.leave(performance.now());
     leaving.current = true;
   }, [renderer]);
 
-  const toggle = useCallback((): void => {
-    if (onRef.current && !leaving.current) comeOut();
+  // For the very next `comeOut` only, in this same task: an Escape that only closed the options ring leaves no mark behind.
+  const markOut = useCallback((by: OutBy): void => {
+    outMark.current = by;
+    queueMicrotask(() => { outMark.current = null; });
+  }, []);
+
+  const toggle = useCallback((by?: OutBy): void => {
+    if (onRef.current && !leaving.current) comeOut(by);
     else void goInside();
   }, [comeOut, goInside]);
 
@@ -617,12 +649,12 @@ export function useWorkbench(options: {
       if (action.kind === 'leave' && event.key === 'Escape') return;
       event.preventDefault();
       if (action.kind === 'enter') void goInside();
-      else if (action.kind === 'leave') comeOut();
+      else if (action.kind === 'leave') comeOut(event.isTrusted ? 'hand' : 'sentence');
       else renderer.current?.workbench.act(action);
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [comeOut, cycleSound, goInside, nextDisplay, renderer]);
 
-  return { on, readout, layout, passes, map, soundMode, soundSaved, soundState, cycleSound, sound, help, seam, goInside, comeOut, toggle, escape, said };
+  return { on, readout, layout, passes, map, soundMode, soundSaved, soundState, cycleSound, sound, help, seam, goInside, comeOut, toggle, markOut, escape, said };
 }

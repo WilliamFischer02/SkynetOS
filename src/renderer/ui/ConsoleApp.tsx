@@ -5,9 +5,14 @@ import { FixPanel, LinkLight, RequestStrip } from './console/fix.js';
 import type { SessionInfo } from '@shared/ipc.js';
 import fontUrl from '../../../assets/fonts/DepartureMono-1.500/DepartureMono-Regular.woff2?url';
 import {
-  AddAgentDialog, ChatView, Choices, CiPanel, Composer, GroupDialog, GroupPane, KitPanel, QueuePane, TerminalView, pruneTerminals
+  AddAgentDialog, ChatView, Choices, Composer, GroupDialog, GroupPane, KitPanel, QueuePane, TerminalView, pruneTerminals
 } from './console/panes.js';
 import { LIGHT_WORD, ago, buildRows, isCompact, isRemote, isRunning, liveId, type AgentView, type Row, type Selection } from './console/util.js';
+import { WorkerBench, WorkerMarks } from './console/workers.js';
+import { CiRail } from './console/ci-rail.js';
+import { VaultMatrix } from './console/vault-matrix.js';
+import { JarvisPane } from './console/jarvis-pane.js';
+import { startVisibleInterval } from './useVisibleInterval.js';
 import './console.css';
 
 /**
@@ -23,7 +28,7 @@ import './console.css';
  * the other agents, each a sub-conversation about one repository.
  */
 
-const VIEW_WORD: Record<AgentView, string> = { chat: 'CHAT', terminal: 'TERMINAL', ci: 'PR · CI', kit: 'KIT', fix: 'FOLDERS · FIX' };
+const VIEW_WORD: Record<AgentView, string> = { chat: 'CHAT', terminal: 'TERMINAL', kit: 'KIT', fix: 'FOLDERS · FIX' };
 
 function Tab({ row, selected, index, now, asks, onPick }: { row: Row; selected: boolean; index: number | null; now: number; asks: number; onPick: () => void }): React.JSX.Element {
   const detail = (asks ? `ASKS YOU FOR ${asks === 1 ? 'ACCESS' : `${asks} THINGS`}` : null) ?? row.status?.detail ?? (row.light === 'done' ? row.status?.lastMessage : null) ?? (row.light === 'broken' ? row.agent.problem : null);
@@ -38,7 +43,7 @@ function Tab({ row, selected, index, now, asks, onPick }: { row: Row; selected: 
       <span className="cx-led" aria-hidden="true" />
       <span className="cx-tab-main">
         {row.agent.main && <span className="cx-prime-tag">PRIME · MAIN AGENT</span>}
-        <span className="cx-tab-name">{row.agent.name}</span>
+        <span className="cx-tab-name">{row.agent.name}<WorkerMarks workers={row.status?.workers} /></span>
         <span className="cx-tab-sub">
           <span className="cx-tab-phase">{LIGHT_WORD[row.light]}</span>
           {row.status && row.light !== 'ended' && <span className="cx-tab-time">{ago(now - row.status.since)}</span>}
@@ -119,10 +124,12 @@ export function ConsoleApp(): React.JSX.Element {
       // A board edit can add or rename an agent; the roster is cheap to read again.
       api.on('files:changed', () => readRoster())
     ];
-    const tick = window.setInterval(() => setNow(Date.now()), 1000);
+    // The tabs' "how long" clock: display only, so it sleeps while the window is hidden and catches up
+    // the moment it is seen (useVisibleInterval.ts; morning maintenance, 2026-12-05).
+    const stopTick = startVisibleInterval(document, () => setNow(Date.now()), 1000);
     const onFocus = (): void => { readRoster(); api['console:env']().then(setEnv).catch(() => undefined); };
     window.addEventListener('focus', onFocus);
-    return () => { offs.forEach((off) => off()); window.clearInterval(tick); window.removeEventListener('focus', onFocus); window.removeEventListener('skynet:reconnected', onBack); };
+    return () => { offs.forEach((off) => off()); stopTick(); window.removeEventListener('focus', onFocus); window.removeEventListener('skynet:reconnected', onBack); };
   }, [api, readRoster]);
 
   const rows = useMemo(() => buildRows(roster ?? [], sessions, statuses), [roster, sessions, statuses]);
@@ -135,7 +142,7 @@ export function ConsoleApp(): React.JSX.Element {
 
   // Something is always selected once there is a roster: the main agent, else the first row.
   useEffect(() => {
-    if (selection?.kind === 'queue') return;
+    if (selection?.kind === 'queue' || selection?.kind === 'jarvis') return;
     if (selection?.kind === 'agent' && rows.some((r) => r.key === selection.key)) return;
     if (selection?.kind === 'group' && prefs.groups.some((g) => g.id === selection.id)) return;
     const first = prime ?? rows[0];
@@ -258,6 +265,20 @@ export function ConsoleApp(): React.JSX.Element {
           {rosterError && <div className="cx-box fault" role="alert">COULD NOT READ THE BOARDS<br />{rosterError}</div>}
           {!roster && !rosterError && <div className="cx-box dim">READING THE BOARDS…</div>}
           {prime && <Tab row={prime} selected={selection?.kind === 'agent' && selection.key === prime.key} index={0} now={now} asks={requests.filter((r) => r.agentKey === prime.key).length} onPick={() => pick({ kind: 'agent', key: prime.key })} />}
+          {/* JARVIS Voice is not a Claude Code session: what it can show is its conversation, read-only, at the PC only (docs/07). */}
+          {!remote && (
+            <button
+              type="button" className={`cx-tab jarvis${selection?.kind === 'jarvis' ? ' selected' : ''}`}
+              title="JARVIS Voice's conversation: what you said and what it answered. Read-only; speak to it through the JARVIS window"
+              onClick={() => pick({ kind: 'jarvis' })}
+            >
+              <span className="cx-led light-off" aria-hidden="true" />
+              <span className="cx-tab-main">
+                <span className="cx-tab-name">JARVIS VOICE</span>
+                <span className="cx-tab-sub"><span className="cx-tab-phase">CONVERSATION · READ-ONLY</span></span>
+              </span>
+            </button>
+          )}
 
           <div className="cx-rail-head">
             <span>GROUP CHATS</span>
@@ -293,7 +314,8 @@ export function ConsoleApp(): React.JSX.Element {
 
         <main className={`cx-main${current?.agent.main ? ' prime' : ''}`}>
           {note && <div className={`cx-note ${note.tone}`} role={note.tone === 'fault' ? 'alert' : 'status'}>{note.text}</div>}
-          {selection?.kind === 'queue' && <QueuePane api={api} rows={rows} onOpen={(k) => { pick({ kind: 'agent', key: k }); setViews((v) => ({ ...v, [k]: 'ci' })); }} />}
+          {selection?.kind === 'queue' && <QueuePane api={api} rows={rows} onOpen={(k) => pick({ kind: 'agent', key: k })} />}
+          {selection?.kind === 'jarvis' && <JarvisPane api={api} compact={isCompact()} />}
           {group && (
             <GroupPane
               api={api} group={group} rows={rows} onNote={say}
@@ -302,7 +324,7 @@ export function ConsoleApp(): React.JSX.Element {
               onRemoved={() => setSelection(null)}
             />
           )}
-          {!current && !group && selection?.kind !== 'queue' && <div className="cx-empty">SELECT AN AGENT</div>}
+          {!current && !group && selection?.kind !== 'queue' && selection?.kind !== 'jarvis' && <div className="cx-empty">SELECT AN AGENT</div>}
           {current && (
             <>
               <div className={`cx-head light-${current.light}`}>
@@ -342,6 +364,11 @@ export function ConsoleApp(): React.JSX.Element {
                 <Choices api={api} row={current} onNote={say} />
               </div>
 
+              {/* Its subagents at work, one bot each, while there are any (console/workers.tsx). */}
+              {current.light !== 'broken' && <WorkerBench workers={current.status?.workers} />}
+
+              {/* The stage, and on its right edge the test bar and the repo's PR queue (console/ci-rail.tsx), which tuck away when nothing runs. */}
+              <div className="cx-stage-row">
               <div className="cx-stage-wrap">
                 {(current.light === 'broken' || view === 'fix') && (
                   <FixPanel
@@ -351,7 +378,13 @@ export function ConsoleApp(): React.JSX.Element {
                     onView={(v) => setView(v)}
                   />
                 )}
-                {current.light !== 'broken' && view === 'chat' && <ChatView api={api} row={current} />}
+                {current.light !== 'broken' && view === 'chat' && (
+                  <div className="cx-chat-col">
+                    <ChatView api={api} row={current} />
+                    {/* An agent in an Obsidian vault: its notes and their links as a turning cloud (console/vault-matrix.tsx; nothing for any other agent). */}
+                    <VaultMatrix api={api} row={current} compact={isCompact()} />
+                  </div>
+                )}
                 {current.light !== 'broken' && view === 'terminal' && (sessionId
                   ? <TerminalView api={api} sessionId={sessionId} />
                   : (
@@ -361,8 +394,9 @@ export function ConsoleApp(): React.JSX.Element {
                         : <div className="cx-box dim">{current.session?.error ? <>LAST START FAILED<br />{current.session.error}<br /><br /></> : null}NOT RUNNING<br />START IT, OR TYPE A TASK BELOW AND SEND: IT OPENS ALREADY HOLDING IT.</div>}
                     </div>
                   ))}
-                {current.light !== 'broken' && view === 'ci' && <CiPanel api={api} row={current} />}
                 {current.light !== 'broken' && view === 'kit' && <KitPanel api={api} row={current} prefs={prefs} running={running} onTerminal={() => setView('terminal')} onNote={say} />}
+              </div>
+              {current.light !== 'broken' && <CiRail api={api} row={current} compact={isCompact()} />}
               </div>
 
               <RequestStrip

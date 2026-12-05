@@ -54,7 +54,14 @@
  *     for a line from outside its terminal (packages/shared/agent-rest.ts): one of them can raise a
  *     question at any moment. A hook may refuse, and this is a refusal.
  *   - STARTING ends on evidence too: main sees the prompt box on the screen (`ready`).
+ *
+ * SUBAGENTS AND TEST RUNS (2026-12-05) ride alongside the phase and never change it: `workers` from
+ * `SubagentStart`/`SubagentStop`, `tests` from a shell call whose command is a test run. Both are for
+ * the eye only (the worker bots, the test bar); nothing is typed, held or refused because of them, so
+ * a forged one can draw a bot or a bar and nothing more.
  */
+
+import { outputOf, readTestSummary, testRunnerOf } from './test-runs.js';
 
 export type AgentPhase =
   /** The process is up and Claude Code is still drawing its first screen. */
@@ -105,6 +112,70 @@ export interface AgentStatus {
   calls: AgentCall[];
   /** How many things the last `Stop` said were still running behind the turn. Left out when none. */
   background?: number;
+  /**
+   * The subagents this session has deployed (2026-12-05), from `SubagentStart` to `SubagentStop`, and
+   * for a moment after it (`doneAt`) so the console can tick each one off. Left out when none.
+   */
+  workers?: AgentWorker[];
+  /** Agent calls announced and not yet matched to a `SubagentStart`: where a worker's label comes from. */
+  spawns?: AgentSpawn[];
+  /** The last test run this agent started in its own terminal, as its hooks told it. Left out until one. */
+  tests?: AgentTests;
+}
+
+/** One subagent at work for a session (William, 2026-12-05: "a little claude worker bot types on a computer for each deployed agent"). */
+export interface AgentWorker {
+  /** The hook's `agent_id`. */
+  id: string;
+  /** Its `agent_type` (general-purpose, Explore, fork, …), when given. */
+  type: string | null;
+  /** What it was sent to do: the Agent call's `description`, when the call could be matched. */
+  label: string | null;
+  since: number;
+  /** When `SubagentStop` said it finished; null while it works. */
+  doneAt: number | null;
+}
+
+/** An Agent call seen in `PreToolUse`, waiting for the `SubagentStart` it becomes. */
+export interface AgentSpawn {
+  label: string | null;
+  type: string | null;
+  at: number;
+}
+
+/** A local test run, by its runner's name only: the command line itself is never kept. */
+export interface AgentTests {
+  /** From a closed list (packages/shared/test-runs.ts): vitest, pytest, npm test, … */
+  runner: string;
+  /** `unknown`: it finished, or went to the background, without a summary this could read. */
+  state: 'running' | 'passed' | 'failed' | 'unknown';
+  passed: number | null;
+  failed: number | null;
+  skipped: number | null;
+  since: number;
+  /** When it finished; null while running. */
+  at: number | null;
+  /** The tool call running it, so only that call's end ends it. */
+  call?: string;
+}
+
+/** How long a finished worker stays on the status, so a console that was looking can tick it off. */
+export const WORKER_DONE_KEEP_MS = 10_000;
+/** How long the console shows a finished worker's tick before it goes. */
+export const WORKER_TICK_MS = 1_800;
+/** At most this many workers are kept for one session; the oldest go first. */
+const WORKERS_KEPT = 24;
+const SPAWNS_KEPT = 8;
+/** An Agent call that never became a `SubagentStart` in this long was refused or failed: forgotten. */
+const SPAWN_TTL_MS = 120_000;
+/** The tools that deploy a subagent: `Agent`, and its old name. */
+const SPAWNING_TOOLS = new Set(['Agent', 'Task']);
+/** The tools a test run is typed into. */
+const SHELL_TOOLS = new Set(['Bash', 'PowerShell']);
+
+/** The subagents still at work. */
+export function runningWorkers(status: AgentStatus | null | undefined): AgentWorker[] {
+  return (status?.workers ?? []).filter((w) => w.doneAt === null);
 }
 
 /** One thing a hook said is being asked. `id` is the tool call's, when it could be told. */
@@ -151,6 +222,13 @@ export interface HookPayload {
   reason?: unknown;
   /** On a `Stop` (Claude Code 2.1.332): what is still running behind the turn. Only how many is kept. */
   background_tasks?: unknown;
+  /** On `SubagentStart`/`SubagentStop`: which subagent, and of what type. */
+  agent_id?: unknown;
+  agent_type?: unknown;
+  /** On `PostToolUse`: what the tool gave back. Only a test run's summary counts are read from it. */
+  tool_response?: unknown;
+  /** On `PostToolUseFailure`: whether he interrupted it. */
+  is_interrupt?: unknown;
 }
 
 export type AgentEvent =
@@ -267,6 +345,93 @@ function raise(status: AgentStatus, ask: AgentAsk, now: number, patch: Partial<A
   return enter(status, 'needs-input', now, { ...patch, wait: { ...before, asks, keyed: false, during: true } });
 }
 
+/** A subagent's id as a hook gives it: kept only in the shape of one. */
+function agentId(value: unknown): string | null {
+  return typeof value === 'string' && /^[A-Za-z0-9_@.:-]{1,128}$/.test(value) ? value : null;
+}
+
+/** A list on the status, or no field at all when it is empty: a status with no workers reads as before. */
+function withList<K extends 'workers' | 'spawns'>(status: AgentStatus, key: K, list: NonNullable<AgentStatus[K]>): AgentStatus {
+  const next: AgentStatus = { ...status };
+  delete next[key];
+  return list.length ? Object.assign(next, { [key]: list }) : next;
+}
+
+/**
+ * The subagents a session has deployed (William, 2026-12-05). An `Agent` call is announced by
+ * `PreToolUse` with what it is for; the subagent it starts says `SubagentStart` with its own id and
+ * type, and `SubagentStop` when it is done. Since Claude Code runs subagents in the background by
+ * default, the Agent call itself ends at once: these two hooks are the only true start and end.
+ * A finished worker stays a few seconds with `doneAt`, for the console's tick, then goes.
+ */
+function trackWorkers(status: AgentStatus, name: string, payload: HookPayload, tool: string | null, now: number): AgentStatus {
+  const before = status.workers ?? [];
+  let workers = before.filter((w) => w.doneAt === null || now - w.doneAt < WORKER_DONE_KEEP_MS);
+  let spawns = (status.spawns ?? []).filter((s) => now - s.at < SPAWN_TTL_MS);
+  if (name === 'PreToolUse' && tool && SPAWNING_TOOLS.has(tool)) {
+    const input = payload.tool_input && typeof payload.tool_input === 'object' ? (payload.tool_input as Record<string, unknown>) : {};
+    spawns = [...spawns, { label: text(input['description'], 60), type: text(input['subagent_type'], 40), at: now }].slice(-SPAWNS_KEPT);
+  } else if (name === 'SubagentStart') {
+    const id = agentId(payload.agent_id);
+    if (id && !workers.some((w) => w.id === id)) {
+      const type = text(payload.agent_type, 40);
+      // The oldest announced call of its type (or of no stated type) is the one it came from.
+      const at = spawns.findIndex((s) => !type || !s.type || s.type.toLowerCase() === type.toLowerCase());
+      const spawn = at >= 0 ? spawns[at]! : null;
+      if (at >= 0) spawns = spawns.filter((_, i) => i !== at);
+      workers = [...workers, { id, type: type ?? spawn?.type ?? null, label: spawn?.label ?? null, since: now, doneAt: null }].slice(-WORKERS_KEPT);
+    }
+  } else if (name === 'SubagentStop') {
+    const id = agentId(payload.agent_id);
+    if (id) workers = workers.map((w) => (w.id === id && w.doneAt === null ? { ...w, doneAt: now } : w));
+  }
+  const same = workers.length === before.length && workers.every((w, i) => w === before[i]);
+  const next = same ? status : withList(status, 'workers', workers);
+  return spawns.length === (status.spawns ?? []).length && spawns.every((s, i) => s === status.spawns?.[i]) ? next : withList(next, 'spawns', spawns);
+}
+
+/**
+ * A test run in the agent's own terminal (packages/shared/test-runs.ts): RUNNING from the command's
+ * `PreToolUse`, and its counts from its own summary when that call ends. Only the runner's name and
+ * the counts are kept. A run sent to the background cannot be seen to end: it is `unknown` at once
+ * rather than RUNNING for ever.
+ */
+function trackTests(status: AgentStatus, name: string, payload: HookPayload, tool: string | null, now: number): AgentStatus {
+  if (!tool || !SHELL_TOOLS.has(tool)) return status;
+  if (name === 'PreToolUse') {
+    const input = payload.tool_input && typeof payload.tool_input === 'object' ? (payload.tool_input as Record<string, unknown>) : {};
+    const runner = testRunnerOf(input['command']);
+    if (!runner) return status;
+    const call = callId(payload.tool_use_id);
+    const background = input['run_in_background'] === true;
+    return {
+      ...status,
+      tests: {
+        runner, state: background ? 'unknown' : 'running', passed: null, failed: null, skipped: null,
+        since: now, at: background ? now : null, ...(call ? { call } : {})
+      }
+    };
+  }
+  if ((name !== 'PostToolUse' && name !== 'PostToolUseFailure') || status.tests?.state !== 'running') return status;
+  const id = callId(payload.tool_use_id);
+  if (status.tests.call && id !== status.tests.call) return status;
+  const failedCall = name === 'PostToolUseFailure';
+  const response = payload.tool_response && typeof payload.tool_response === 'object' ? (payload.tool_response as Record<string, unknown>) : null;
+  const interrupted = payload.is_interrupt === true || response?.['interrupted'] === true;
+  const summary = readTestSummary(failedCall ? outputOf(payload.error) : outputOf(payload.tool_response));
+  const state: AgentTests['state'] = interrupted
+    ? 'unknown'
+    : summary
+      ? (summary.failed > 0 ? 'failed' : summary.passed > 0 ? 'passed' : 'unknown')
+      : failedCall ? 'failed' : 'unknown';
+  const { call: _call, ...was } = status.tests;
+  void _call;
+  return {
+    ...status,
+    tests: { ...was, state, passed: summary?.passed ?? null, failed: summary?.failed ?? null, skipped: summary?.skipped ?? null, at: now }
+  };
+}
+
 function reduceHook(given: AgentStatus, payload: HookPayload, now: number): AgentStatus {
   const name = typeof payload.hook_event_name === 'string' ? payload.hook_event_name : '';
   let status = given;
@@ -278,6 +443,8 @@ function reduceHook(given: AgentStatus, payload: HookPayload, now: number): Agen
     status = running > 0 ? { ...rest, background: running } : rest;
   }
   const tool = text(payload.tool_name, 60);
+  // Subagents and test runs ride alongside the phase: neither changes what the tab says it is doing.
+  status = trackTests(trackWorkers(status, name, payload, tool, now), name, payload, tool, now);
   const waiting = status.phase === 'needs-input' ? status.wait : null;
 
   switch (name) {
@@ -436,11 +603,16 @@ export function agentReduce(status: AgentStatus, event: AgentEvent, now: number)
       if (event.busy === true) return enter(status, 'working', now, { detail: null, unread: false });
       return enter(status, 'idle', now, { detail: null, tool: null, unread: false });
     }
-    case 'exit':
-      return enter(status, 'ended', now, {
+    case 'exit': {
+      // Its subagents went with it; a test run it was in the middle of has no result to give.
+      const { workers: _w, spawns: _s, ...rest } = status;
+      void _w; void _s;
+      const closed: AgentStatus = rest.tests?.state === 'running' ? { ...rest, tests: { ...rest.tests, state: 'unknown', at: now } } : rest;
+      return enter(closed, 'ended', now, {
         detail: event.code === null || event.code === 0 ? status.detail : `EXIT CODE ${event.code}`,
         tool: null
       });
+    }
   }
 }
 
@@ -529,7 +701,9 @@ export function parseHookPath(path: string, token: string): string | null {
 /** The hook events SkynetOS asks an embedded session to report. */
 export const HOOK_EVENTS = [
   'SessionStart', 'UserPromptSubmit', 'PreToolUse', 'PostToolUse', 'PostToolUseFailure',
-  'PermissionRequest', 'Notification', 'Stop', 'StopFailure', 'SessionEnd'
+  'PermissionRequest', 'Notification', 'Stop', 'StopFailure', 'SessionEnd',
+  // Its subagents' start and end (2026-12-05): the console's worker bots.
+  'SubagentStart', 'SubagentStop'
 ] as const;
 
 /**
