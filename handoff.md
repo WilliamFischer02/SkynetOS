@@ -54,8 +54,11 @@ window is hidden (`startVisibleInterval` in ConsoleApp.tsx; display only). And t
 clarity pass (DECISIONS "the dot matrix's clarity"): depth dimming front and back, faint smaller
 unconnected and exterior dots, a log size scale up to 9 px; in vault-raster.ts, so the console,
 the JARVIS corner and the HUD all have it. His vault has no counts yet, so its dots stay 1 px
-until SkynetOS has watched it. Committed locally 2026-12-05 at his word; not pushed (the repo is
-PUBLIC: ask before pushing the codex notes).
+until SkynetOS has watched it. Committed and pushed 2026-12-05 at his word (`7a714c1`, `1bcce89`;
+the repo is PUBLIC). CI on main had been red since 2026-12-01 in `review3-claims` F4 (6 tests):
+the runner's temp folder is `C:\Users\RUNNER~1\...`, an 8.3 short name the service resolves to its
+long name; reproduced here with a short-name TMP, fixed in the test with `realpathSync.native` as
+review 4 already does (26 of 26 both ways). The laptop needs `git pull` and `npm install`.
 
 **For William after the restart, in order:** listen to JARVIS (names, pauses, whether a question
 rises); press ARM and see the Workbench open, then leave by OUT and see the cursor arm; look at the

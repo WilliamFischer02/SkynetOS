@@ -14,7 +14,7 @@
  * Everything on disk here is in a temporary folder and is made up: no real session, transcript,
  * credential or setting of this machine is opened, read or named. Electron and the settings are stand-ins.
  */
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, unlinkSync, utimesSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, unlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -49,7 +49,10 @@ const B = 'bbbbbbbb-0000-4000-8000-000000000002';
 const iso = (ms: number): string => new Date(ms).toISOString();
 const norm = (p: string): string => p.replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase();
 
-const base = mkdtempSync(join(tmpdir(), 'review3-claims-'));
+// The folder's REAL name (2026-12-05): a temp folder reached by a short 8.3 name (GitHub's runner is
+// C:\Users\RUNNER~1\...) is the long name to the service, so a fixture's expected path must be that too.
+// review4-claims.test.ts and review4-paths.test.ts already do this.
+const base = realpathSync.native(mkdtempSync(join(tmpdir(), 'review3-claims-')));
 afterAll(() => rmSync(base, { recursive: true, force: true }));
 
 type Line = Record<string, unknown>;
@@ -620,7 +623,7 @@ describe('F5: where an agent\'s orb sits (the reviewer\'s R7)', () => {
 describe('F5: the map (`pinFor`), with the real store on a temporary folder', () => {
   const stores: Store[] = [];
   beforeEach(() => {
-    disk.root = mkdtempSync(join(tmpdir(), 'review3-map-')).replace(/\\/g, '/');
+    disk.root = realpathSync.native(mkdtempSync(join(tmpdir(), 'review3-map-'))).replace(/\\/g, '/');
     disk.userData = join(disk.root, 'userData');
     mkdirSync(disk.userData, { recursive: true });
   });
