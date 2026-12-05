@@ -137,6 +137,7 @@ Read the file, don't guess from the line. Each line: path — one-sentence ident
 ## Projects — Streaming
 - `projects/streaming.md` — Streamer.bot, OBS, the stream-tools relay; Discord, Twitch bio, VOD pipeline queued. WRITTEN 2026-09-30.
 - `projects/streamfx.md` — port of Xaymar's StreamFX to OBS 33: upstream cloned to `C:/dev/StreamFX`, scoped, no build attempted. WRITTEN 2026-11-03.
+- `projects/streamtools.md` — StreamTools, the one-exe creator hub at `C:/dev/StreamTools` (modes, footage, VOD → YouTube, clipper, React → Resolve, calibration). ACTIVE, first build and first live Stream-mode switch 2026-12-01; nothing committed. WRITTEN 2026-12-01.
 
 ## Projects — BroadcastOS (William's Montana PBS graphics-op tooling)
 - `projects/statpopperlive.md` — Stat Pop Board: live stat-pop suggestions read from StatBroadcast's
