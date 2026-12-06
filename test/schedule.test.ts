@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { BoardNode } from '../packages/shared/types.js';
 import {
   emptySchedulerState,
+  markSlot,
   nextRunFor,
   normaliseSchedulerState,
   planDispatch,
@@ -112,6 +113,68 @@ describe('planRuns', () => {
     const { decisions } = planRuns([off, bad], known([off.key, bad.key]), at(2026, 9, 11, 8));
     expect(decisions[0]).toMatchObject({ run: false, reason: 'disabled' });
     expect(decisions[1]?.reason).toContain('bad schedule');
+  });
+
+  /* Two machines (docs/15-LINK.md): each due slot is asked of a gate, and what the gate says decides the slot's fate. */
+  it('with a gate: "here" and "peer" both spend the slot, and the decision says where', () => {
+    const [mine, theirs] = [task('mine'), task('theirs')];
+    const state = known([mine.key, theirs.key]);
+    const { decisions, state: after } = planRuns([mine, theirs], state, at(2026, 9, 11, 8, 0, 20), undefined,
+      (t) => (t.key === mine.key ? { fire: 'here', reason: 'the PC' } : { fire: 'peer', reason: 'pinned to the laptop' }));
+    expect(decisions.map((d) => [d.run, d.where])).toEqual([[true, 'here'], [true, 'peer']]);
+    expect(after.tasks[mine.key]?.lastSlot).toBe(at(2026, 9, 11, 8).toISOString());
+    expect(after.tasks[theirs.key]?.lastSlot).toBe(at(2026, 9, 11, 8).toISOString());
+    // And neither fires again in the same slot.
+    expect(planRuns([mine, theirs], after, at(2026, 9, 11, 8, 1), undefined, () => ({ fire: 'here', reason: '' })).decisions.every((d) => !d.run)).toBe(true);
+  });
+
+  it('with a gate: a QUIET no spends the slot (the other machine has it), so nothing is caught up when the link drops', () => {
+    const t = task('morning');
+    const linked = planRuns([t], known([t.key]), at(2026, 9, 11, 8, 0, 20), undefined, () => ({ fire: 'no', reason: 'the PC runs it', quiet: true }));
+    expect(linked.decisions[0]).toMatchObject({ run: false, quiet: true, reason: 'the PC runs it' });
+    expect(linked.state.tasks[t.key]?.lastSlot).toBe(at(2026, 9, 11, 8).toISOString());
+    // Ten minutes on the link is gone and this machine may run things itself: the 8:00 slot is NOT run a second time.
+    const dropped = planRuns([t], linked.state, at(2026, 9, 11, 8, 10), undefined, () => ({ fire: 'here', reason: 'the PC is away' }));
+    expect(dropped.decisions[0]?.run).toBe(false);
+  });
+
+  it('with a gate: a no that is NOT quiet leaves the slot unspent, so it runs when the reason passes, inside the catch-up window', () => {
+    const t = task('laptop', { machine: 'satellite' });
+    const held = planRuns([t], known([t.key]), at(2026, 9, 11, 8, 0, 20), undefined, () => ({ fire: 'no', reason: 'THE LAPTOP IS NOT LINKED', quiet: false }));
+    expect(held.decisions[0]).toMatchObject({ run: false, reason: 'THE LAPTOP IS NOT LINKED' });
+    expect(held.decisions[0]?.quiet).not.toBe(true);
+    expect(held.state.tasks[t.key]?.lastSlot).toBeUndefined();
+    // The laptop links at 9:30: the 8:00 slot is handed over once.
+    const linked = planRuns([t], held.state, at(2026, 9, 11, 9, 30), undefined, () => ({ fire: 'peer', reason: 'pinned to the laptop' }));
+    expect(linked.decisions[0]).toMatchObject({ run: true, where: 'peer', mode: 'catch-up' });
+    // Past the window it is not: a held task is never run hours late.
+    const late = planRuns([t], held.state, at(2026, 9, 11, 13, 0), undefined, () => ({ fire: 'peer', reason: 'pinned to the laptop' }));
+    expect(late.decisions[0]?.run).toBe(false);
+  });
+
+  it('the gate is asked only about a slot that is due and inside the daily cap', () => {
+    const asked: string[] = [];
+    const [due, off] = [task('due'), task('off', { enabled: false })];
+    // 13:00: the 8:00 slot is past its 4 h window, so nothing is due and nothing is asked.
+    planRuns([due, off], known([due.key, off.key]), at(2026, 9, 11, 13), undefined, (t) => { asked.push(t.key); return { fire: 'here', reason: '' }; });
+    expect(asked).toEqual([]);
+    planRuns([due, off], known([due.key, off.key]), at(2026, 9, 11, 8), undefined, (t) => { asked.push(t.key); return { fire: 'here', reason: '' }; });
+    expect(asked).toEqual([due.key]);
+  });
+
+  it('markSlot: a slot run here for the other machine is spent here, at once, and a mark never moves backwards', () => {
+    const t = task('morning');
+    const slot = at(2026, 9, 11, 8).toISOString();
+    const marked = markSlot(known([t.key]), t.key, slot, at(2026, 9, 11, 8, 0, 5));
+    expect(marked.tasks[t.key]?.lastSlot).toBe(slot);
+    // This machine's own clock, a second later, with the link gone: nothing to run.
+    expect(planRuns([t], marked, at(2026, 9, 11, 8, 0, 30)).decisions[0]?.run).toBe(false);
+    // An older slot, or one that does not read as a time, changes nothing.
+    expect(markSlot(marked, t.key, at(2026, 9, 10, 8).toISOString(), at(2026, 9, 11, 9))).toBe(marked);
+    expect(markSlot(marked, t.key, 'yesterday', at(2026, 9, 11, 9))).toBe(marked);
+    // A task this machine has never seen is given a first sighting, so it cannot be caught up from before then.
+    const fresh = markSlot(emptySchedulerState(), 'root.new', slot, at(2026, 9, 11, 8, 0, 5));
+    expect(fresh.tasks['root.new']).toEqual({ firstSeen: at(2026, 9, 11, 8, 0, 5).toISOString(), lastSlot: slot });
   });
 
   it('caps scheduled runs per day across every task', () => {

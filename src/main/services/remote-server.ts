@@ -12,6 +12,7 @@ import {
   rewriteIndexHtml,
   type ServerMessage
 } from '@shared/remote.js';
+import { LINK_VERSION, parseLinkUp, type LinkDown, type LinkUp } from '@shared/link.js';
 import { callIsLocal } from './remote-armed.js';
 import { upgradeToWebSocket, type WsConnection } from './websocket.js';
 import { appendAudit, type DeviceStore, type PairingCodes, type RemoteDevice } from './remote-devices.js';
@@ -25,6 +26,11 @@ import { appendAudit, type DeviceStore, type PairingCodes, type RemoteDevice } f
  *   GET  /assets/…  the built renderer, read-only, nothing outside rendererDir
  *   POST /pair      { code, name } → { token }  (the one-time code from the desktop)
  *   WS   /ws        { t:'auth', token } first, then calls and pushed events
+ *
+ * A SATELLITE (docs/15-LINK.md) is a paired device like any other, whose main process keeps one
+ * more connection of its own: it authenticates with `link` set, is then sent no pushed events
+ * (those are for pages), and trades `{ t:'link' }` frames with `opts.link`. A device that did not
+ * pair as a satellite cannot open one, and a server given no `link` handler does not offer it.
  *
  * It binds 127.0.0.1 and nothing else. Reaching it from another device goes through something
  * that terminates on this machine: `tailscale serve` (docs/08). Every request is held to a Host
@@ -61,6 +67,16 @@ export interface RemoteServerOptions {
   allowedHosts?: readonly string[];
   /** Too many bad pairings: the caller turns remote off. */
   onTooManyFailures?: () => void;
+  /**
+   * The link's host (docs/15-LINK.md; src/main/services/link-host.ts). Left out, no connection is a
+   * link connection and `{ t:'link' }` frames are dropped. Frames arrive already parsed: a frame
+   * that does not read never reaches it.
+   */
+  link?: {
+    onOpen(device: RemoteDevice): void;
+    onUp(device: RemoteDevice, message: LinkUp): void;
+    onClose(device: RemoteDevice): void;
+  };
   log?: (message: string) => void;
 }
 
@@ -68,6 +84,8 @@ export interface RemoteServer {
   readonly port: number;
   broadcast(event: string, payload: unknown): void;
   clientCount(): number;
+  /** One frame to a satellite's link connection (its newest). False when it has none open. */
+  sendLink(deviceId: string, message: LinkDown): boolean;
   /** Close every open connection of one device at once, with 4403 (REVOKE). Returns how many. */
   disconnect(deviceId: string): number;
   close(): Promise<void>;
@@ -95,7 +113,7 @@ const PAIR_FAILURE_WINDOW_MS = 10 * 60_000;
 export async function startRemoteServer(opts: RemoteServerOptions): Promise<RemoteServer> {
   const log = opts.log ?? (() => undefined);
   const failures = new FailureWindow(PAIR_FAILURE_LIMIT, PAIR_FAILURE_WINDOW_MS);
-  const clients = new Set<{ conn: WsConnection; device: RemoteDevice }>();
+  const clients = new Set<{ conn: WsConnection; device: RemoteDevice; link: boolean }>();
   const root = resolve(opts.rendererDir);
   let boundPort = opts.port;
 
@@ -165,11 +183,13 @@ export async function startRemoteServer(opts: RemoteServerOptions): Promise<Remo
       return;
     }
     const name = typeof parsed.name === 'string' ? parsed.name : 'device';
-    const { device, token } = opts.devices.issue(name);
-    log(`[remote] paired "${device.name}"`);
+    // A copy of SkynetOS pairing as this PC's moon says so here, once (docs/15-LINK.md).
+    const kind = (parsed as { kind?: unknown }).kind === 'satellite' ? 'satellite' as const : undefined;
+    const { device, token } = opts.devices.issue(name, new Date(), kind);
+    log(`[remote] paired "${device.name}"${kind ? ' as a satellite' : ''}`);
     appendAudit(opts.auditFile, { at: new Date().toISOString(), device: device.id, channel: 'pair', ok: true });
     res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', ...SECURITY_HEADERS });
-    res.end(JSON.stringify({ ok: true, token, device: { id: device.id, name: device.name } }));
+    res.end(JSON.stringify({ ok: true, token, device: { id: device.id, name: device.name, ...(device.kind ? { kind: device.kind } : {}) } }));
   };
 
   const server: Server = createServer((req, res) => {
@@ -201,7 +221,7 @@ export async function startRemoteServer(opts: RemoteServerOptions): Promise<Remo
     const conn = upgradeToWebSocket(req, socket, head, REMOTE_MAX_MESSAGE_BYTES);
     if (!conn) return;
 
-    let client: { conn: WsConnection; device: RemoteDevice } | null = null;
+    let client: { conn: WsConnection; device: RemoteDevice; link: boolean } | null = null;
     const send = (message: ServerMessage): void => conn.send(JSON.stringify(message));
     const authTimer = setTimeout(() => { if (!client) conn.close(4401, 'auth timeout'); }, AUTH_TIMEOUT_MS);
 
@@ -226,14 +246,32 @@ export async function startRemoteServer(opts: RemoteServerOptions): Promise<Remo
           return;
         }
         clearTimeout(authTimer);
-        client = { conn, device };
+        // A link connection: asked for by a device that PAIRED as a satellite, on a server that hosts the link.
+        const link = message.link === LINK_VERSION && device.kind === 'satellite' && opts.link !== undefined;
+        client = { conn, device, link };
         clients.add(client);
         opts.devices.touch(device.id);
-        send({ t: 'auth', ok: true, device: { id: device.id, name: device.name } });
-        log(`[remote] "${device.name}" connected (${clients.size} open)`);
+        send({ t: 'auth', ok: true, device: { id: device.id, name: device.name }, ...(link ? { link: LINK_VERSION } : {}) });
+        log(`[remote] "${device.name}" connected${link ? ' (link)' : ''} (${clients.size} open)`);
+        if (link) {
+          appendAudit(opts.auditFile, { at: new Date().toISOString(), device: device.id, channel: 'link:open', ok: true });
+          try { opts.link!.onOpen(device); } catch (err) { log(`[remote] link open failed: ${(err as Error).message}`); }
+        }
+        return;
+      }
+      if (message.t === 'link') {
+        // Only on a link connection, and only a frame that reads. Anything else is dropped, not answered.
+        if (!client.link) return;
+        const up = parseLinkUp(message.m);
+        if (!up) return;
+        // Beats are every few seconds and say nothing worth a line; a hello and a job's report are kept, without contents.
+        if (up.k !== 'beat') appendAudit(opts.auditFile, { at: new Date().toISOString(), device: client.device.id, channel: `link:${up.k}`, ok: true });
+        try { opts.link!.onUp(client.device, up); } catch (err) { log(`[remote] link frame failed: ${(err as Error).message}`); }
         return;
       }
       if (message.t !== 'call') return;
+      // A link connection carries the link and nothing else: the satellite's page has its own connection for calls.
+      if (client.link) { send({ t: 'result', id: message.id, ok: false, error: 'A LINK CONNECTION CARRIES NO CALLS' }); return; }
       const { id, ch, args } = message;
       const at = new Date().toISOString();
       // A dispatch that throws before it returns a promise is an error the client sees, like any other.
@@ -252,7 +290,11 @@ export async function startRemoteServer(opts: RemoteServerOptions): Promise<Remo
 
     conn.on('close', () => {
       clearTimeout(authTimer);
-      if (client) { clients.delete(client); log(`[remote] "${client.device.name}" disconnected (${clients.size} open)`); }
+      if (client) {
+        clients.delete(client);
+        log(`[remote] "${client.device.name}" disconnected (${clients.size} open)`);
+        if (client.link) { try { opts.link?.onClose(client.device); } catch { /* the host's own state; nothing to tell a closed socket */ } }
+      }
     });
   });
 
@@ -272,7 +314,15 @@ export async function startRemoteServer(opts: RemoteServerOptions): Promise<Remo
     get port() { return boundPort; },
     broadcast(event: string, payload: unknown): void {
       const text = JSON.stringify({ t: 'event', event, payload } satisfies ServerMessage);
-      for (const c of clients) if (c.conn.isOpen) c.conn.send(text);
+      // Pushed events are for pages. A link connection is a machine, and is sent frames of its own.
+      for (const c of clients) if (c.conn.isOpen && !c.link) c.conn.send(text);
+    },
+    sendLink(deviceId: string, message: LinkDown): boolean {
+      let newest: { conn: WsConnection } | null = null;
+      for (const c of clients) if (c.link && c.device.id === deviceId && c.conn.isOpen) newest = c;
+      if (!newest) return false;
+      newest.conn.send(JSON.stringify({ t: 'link', m: message } satisfies ServerMessage));
+      return true;
     },
     clientCount: () => clients.size,
     disconnect(deviceId: string): number {

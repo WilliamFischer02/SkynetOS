@@ -14,7 +14,7 @@ import { dispatchMail } from './services/mail-dispatch.js';
 import { applyStandingOrders } from './services/face-brief.js';
 import { getSettings, trustedRoots } from './services/settings.js';
 import { boardRoot, findNode, listBoards, loadBoard, pruneSnapshotsAsync } from './services/board-store.js';
-import { closeDb, reapDeadSessions } from './services/db.js';
+import { closeDb, liveSessions, reapDeadSessions } from './services/db.js';
 import { listSessions, noteOpenAtClose, onSessionsChanged, reopenAfterRestart, restoreSessions, sweepSessions } from './services/session-manager.js';
 
 /** The agents open in the console at the last close, by name (session-manager.ts `noteOpenAtClose`). */
@@ -28,7 +28,9 @@ import { onGroupPost, onRequests, probeElevation, wireConsoleExtras } from './se
 import { agentStatus, purgeLaunchSettings, sendToAgent, stopAgentPtys } from './services/agent-pty.js';
 import { consoleSmokeRequested, runConsoleSmoke } from './services/console-smoke.js';
 import { boardWindow, setBoardWindow } from './services/main-window.js';
-import { startScheduler, stopScheduler } from './services/scheduler.js';
+import { runTaskForPeer, startScheduler, stopScheduler } from './services/scheduler.js';
+import { linkRole, linkToken, prepareLink, startLink, stopLink } from './services/link.js';
+import { createLinkWindow, createSatelliteWindow, setLocalConsoleOpener } from './services/satellite-window.js';
 import { startVaultAccess, stopVaultAccess } from './services/vault-graph.js';
 import { startScheduleFeed, stopScheduleFeed } from './services/schedule-feed.js';
 import { onUpdateStatus, startUpdater, stopUpdater, updateStatus } from './services/updater.js';
@@ -1924,6 +1926,8 @@ app.whenReady().then(async () => {
   setRemoteDispatch(callAsRemote);
   // A call from a browser ON THIS PC is refused what a pinch must not do while hands can press (docs/07 § Remote devices).
   setRemoteHandsProbe(() => pinchCanPress(gestureVoiceApi.status()));
+  // The link (docs/15-LINK.md): the host half exists before the server does, so the server is given it. Nothing dials yet.
+  prepareLink();
   if (!process.env['SKYNET_SMOKE_DIR']) void startRemoteIfEnabled();
 
   /*
@@ -2484,6 +2488,30 @@ app.whenReady().then(async () => {
   if (!process.env['SKYNET_SMOKE_DIR']) deferred.push({ name: 'scheduler', run: () => startScheduler() });
 
   /*
+   * The link (docs/15-LINK.md): this machine and the other one as one SkynetOS. A satellite dials the
+   * PC here; a primary starts hearing its laptop. Not during a smoke capture, which runs beside
+   * William's own copy and must not appear to the PC as a second laptop.
+   */
+  if (!process.env['SKYNET_SMOKE_DIR']) {
+    deferred.push({
+      name: 'link',
+      run: () => {
+        setLocalConsoleOpener(() => { if (consoleWindow()) showConsole(); else showBoard(); });
+        startLink({ sessions: () => liveSessions().length, runTask: runTaskForPeer });
+        /*
+         * A SATELLITE OPENS ON THE PC. Paired: the PC's console, in its own contained window, in
+         * front of this laptop's console (which stays the program: closing IT quits). Not paired
+         * yet: this machine's LINK panel, where the code from the PC is typed.
+         */
+        if (linkRole() === 'satellite' && !consoleSmokeRequested()) {
+          if (linkToken()) { const pc = createSatelliteWindow(); pc.once('ready-to-show', () => pc.focus()); }
+          else createLinkWindow();
+        }
+      }
+    });
+  }
+
+  /*
    * The calendar feed (services/schedule-feed.ts): keeps schedule/calendar.json current for every
    * panel.calendar face. Runs during a smoke capture too, so the pane is drawn from the real file;
    * it fetches no iCal feed then.
@@ -2543,6 +2571,7 @@ app.whenReady().then(async () => {
     clearInterval(sweep);
     clearInterval(dispatch);
     stopScheduler();
+    stopLink();
     stopScheduleFeed();
     stopVaultAccess();
     // The pipe dies with us; the file naming it must not outlive it, or the next proxy waits on

@@ -47,6 +47,7 @@ const h = await vi.hoisted(async () => {
     VISION: { is: 'the vision window' },
     VOICE: { is: 'the voice capture window' },
     CONFIRM: { is: 'a confirmation window' },
+    LINK: { is: 'the LINK window of this machine' },
     /** A module of fakes: every name ipc.ts imports from it records that it was reached and answers `{ ok: true }`. */
     fake(file: string, over: Record<string, unknown> = {}): Record<string, unknown> {
       const mod: Record<string, unknown> = {};
@@ -125,6 +126,9 @@ vi.mock('../src/main/services/avatar-frames.js', () => h.fake('avatar-frames'));
 vi.mock('../src/main/services/avatar-window.js', () => h.fake('avatar-window'));
 vi.mock('../src/main/services/avatar-mood.js', () => h.fake('avatar-mood'));
 vi.mock('../src/main/services/scheduler.js', () => h.fake('scheduler'));
+// `link:set` reads what was applied (is this still a paired satellite?), so its fake answers in the real shape.
+vi.mock('../src/main/services/link.js', () => h.fake('link', { applyLinkSettings: () => { h.reached.push('link.applyLinkSettings'); return { ok: true, paired: true, settings: { role: 'solo', primaryUrl: '', wslRunner: false } }; } }));
+vi.mock('../src/main/services/satellite-window.js', () => h.fake('satellite-window', { isLinkSender: (sender: unknown) => sender === h.LINK }));
 vi.mock('../src/main/services/autostart.js', () => h.fake('autostart'));
 vi.mock('../src/main/services/updater.js', () => h.fake('updater'));
 vi.mock('../src/main/services/journal.js', () => h.fake('journal'));
@@ -197,6 +201,39 @@ describe('the rig: the real registerIpc, with every service behind it a fake', (
   it('it registered a handler for every channel, and they are the handlers of the file', () => {
     expect([...h.handlers.keys()].sort()).toEqual([...CHANNELS].sort());
     expect(CONSOLE_CHANNELS.length).toBe(35);
+  });
+});
+
+/* ────────────────────────── the link's channels (docs/15, 2026-12-05) ────────────────────────── */
+
+describe('the link: who may make this machine a satellite, pair it, or start work on the other machine', () => {
+  const LINK_CHANNELS = CHANNELS.filter((channel) => channel.startsWith('link:'));
+
+  it('there are six, and the board window and the LINK window call every one', async () => {
+    expect([...LINK_CHANNELS].sort()).toEqual(['link:pair', 'link:runTests', 'link:set', 'link:show', 'link:status', 'link:unpair']);
+    for (const channel of LINK_CHANNELS) {
+      expect(await fromWindow(channel, h.BOARD), `${channel} from the board`).toEqual({ allowed: true });
+      expect(await fromWindow(channel, h.LINK), `${channel} from the LINK window`).toEqual({ allowed: true });
+    }
+  });
+
+  it('the console reads it and brings a window forward, and changes nothing; JARVIS and a face window get none', async () => {
+    for (const channel of LINK_CHANNELS) {
+      const reads = channel === 'link:status' || channel === 'link:show';
+      expect((await fromWindow(channel, h.CONSOLE)).allowed, `${channel} from the console`).toBe(reads);
+      for (const sender of [h.JARVIS, h.FACE, h.VISION, h.VOICE, h.CONFIRM]) {
+        h.reached.length = 0;
+        expect((await fromWindow(channel, sender)).allowed, `${channel} from ${(sender as { is: string }).is}`).toBe(false);
+        expect(h.reached.filter((name) => name.startsWith('link.') || name.startsWith('satellite-window.show'))).toEqual([]);
+      }
+    }
+  });
+
+  it('a paired device and an agent get none: no `link:*` is in either list', async () => {
+    for (const channel of LINK_CHANNELS) {
+      expect((await fromDevice(channel)).allowed, `${channel} from a device`).toBe(false);
+      expect((await fromAgent(channel)).allowed, `${channel} from an agent`).toBe(false);
+    }
   });
 });
 
@@ -414,6 +451,7 @@ describe('F8: main knows a window by the webContents it holds, and the board\'s 
       'services/console-smoke.ts',      // a smoke run's "phone" (no preload)
       'services/console-window.ts',     // the console
       'services/hologram-window.ts',    // JARVIS
+      'services/satellite-window.ts',   // the link (docs/15): the PC's console on the laptop (no preload), and this machine's LINK panel
       'services/vision.ts',             // the cameras' page
       'services/voice.ts'               // the microphone's page
     ]);

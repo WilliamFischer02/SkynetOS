@@ -3,6 +3,7 @@ import { BRIGHTEN_DOWN_MS, BRIGHTEN_UP_MS, brightnessFor, flickerAt, paletteFor,
 import { HoloReaction, WAITING_LIFT, freshLevels, globeDrive, reactionStateForMood } from '@shared/holo-reaction.js';
 import { LEVEL_BANDS, type AudioLevels } from '@shared/speech-levels.js';
 import { FRAME_WINDOW_MS, summariseFrames, type FrameSample, type FrameSummary } from '@shared/frame-stats.js';
+import type { LinkView } from '@shared/link.js';
 import type { AgentsReport } from '@shared/workbench-agents.js';
 import { SnapIndex } from '@shared/workbench-detent.js';
 import { DEFAULT_REACH, reachHands } from '@shared/workbench-reach.js';
@@ -217,6 +218,22 @@ export interface HologramRenderer {
    * `GlobeRelations`): bridges between islands, traces within one. A payload that does not read is refused whole.
    */
   setRelations(relations: unknown): void;
+  /**
+   * THE LINK (2026-12-05, docs/15-LINK.md): the other machine, as main last reported it
+   * (`hologram:link`, read with `parseLinkView` by the page before it gets here). A view with no peer is
+   * a solo machine, and the picture is the one it always was. On the PC the laptop is drawn as the
+   * largest moon; on the laptop the centre is the moon and the PC is the globe beside it; a ribbon of
+   * light joins the two. All of it is globe.ts's (`Globe.setLink`), inside the calls this loop already
+   * makes: the order of the frame does not change.
+   */
+  setLink(view: LinkView): void;
+  /**
+   * Where the other machine's body is on the canvas this frame, for the words beside it: NDC x, y,
+   * its radius as a share of half the canvas's height, and 1 when something is at the centre (the
+   * panel the words must keep off) or 0, into `out` (four numbers). False when there is none to label
+   * (a solo machine, the orbit gone as the Workbench's camera goes in, the body behind the eye).
+   */
+  linkAnchor(out: Float32Array | Float64Array): boolean;
   /** Draw exactly one frame at time `t` (ms), whether or not the loop is running. For `manual` callers. */
   renderFrame(t: number): void;
 }
@@ -324,6 +341,8 @@ export function createHologramRenderer(canvas: HTMLCanvasElement, options: Rende
   let fpsWindowFrames = 0;
   let fps = 0;
   let spread = 1;
+  /** THE LINK: something is at the centre this frame (the panel is open, opening or closing): the label keeps off its box. */
+  let centreBusy = false;
   let paused = false;
   const ring: FrameSample[] = [];
   let ringAt = 0;
@@ -423,6 +442,7 @@ export function createHologramRenderer(canvas: HTMLCanvasElement, options: Rende
     halo = smoothLevel(halo, listening ? 1 : waitingOn ? 0.35 : 0, dt, { attackMs: BRIGHTEN_UP_MS, decayMs: BRIGHTEN_DOWN_MS });
     spread = 1 + 0.18 * halo;
     const focus = scene.focusStrength(t);
+    centreBusy = focus > 0.01;
     grid = smoothLevel(grid, 1 - 0.6 * focus, dt, { attackMs: 200, decayMs: 200 });
 
     // Rotation: steady, slower while thinking, a touch faster with loudness, still on a fault.
@@ -622,6 +642,13 @@ export function createHologramRenderer(canvas: HTMLCanvasElement, options: Rende
     // WORLD LAYER: the scene's items are also files on the map.
     setScene(next) { scene.setScene(next, performance.now()); world.setScene(next); orbits.setScene(next); },
     setRelations(relations) { world.setRelations(relations); },
+    // THE LINK: the globe draws the other machine and the ribbon to it; nothing else in this loop is told.
+    setLink(view) { globe.setLink(view); },
+    linkAnchor(out) {
+      if (!globe.peerAnchor(out)) return false;
+      out[3] = centreBusy ? 1 : 0;
+      return true;
+    },
     setReducedMotion(on) { reduced = on; workbench.setReducedMotion(on); world.setReducedMotion(on); agents.setReducedMotion(on); since.setReducedMotion(on); },
     // THE SEAM's two reports: to the controller, which hands each to its layer and keeps what a sentence and the ring need.
     setAgents(report) { workbench.setAgents(report); },

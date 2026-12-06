@@ -550,6 +550,45 @@ body.hologram-mode #root { height: 100vh; }
   -webkit-app-region: no-drag;
 }
 
+/*
+ * THE LINK (2026-12-05, docs/15-LINK.md): the other machine's line beside its body on the globe, and,
+ * on the laptop, one small line under the session readout saying this machine is the moon. The
+ * readouts' own type and scrim. The page places the line each frame in whole pixels from where the
+ * body is drawn (HologramApp `LinkLabel`) and shows it only once placed; it is whole or hidden, and
+ * nothing here transitions. A link that is still being dialled or too old to share work reads
+ * quieter; a broken one reads in the warning colour, never in the colour of a healthy line.
+ */
+.holo-link-label,
+.holo-link-self {
+  position: absolute;
+  left: 0;
+  top: 0;
+  padding: 0 var(--s-2);
+  pointer-events: none;
+  letter-spacing: var(--track-label);
+  background: var(--c-scrim);
+  color: var(--c-ink);
+}
+.holo-link-label {
+  visibility: hidden;
+  max-width: calc(200 * var(--p));
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+.holo-link-label[data-state="linking"],
+.holo-link-label[data-state="old"] { color: var(--c-mid); }
+.holo-link-label[data-state="offline"],
+.holo-link-label[data-state="refused"],
+.holo-link-label[data-state="unpaired"] { color: var(--c-warn); }
+.holo-link-self {
+  top: var(--ctl-h-sm);
+  overflow: hidden;
+  max-width: 50%;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  color: var(--c-mid);
+}
+
 /* ══════════════════════════════════ the caption ══════════════════════════════════ */
 
 /*

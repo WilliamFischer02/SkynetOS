@@ -256,6 +256,12 @@ export interface BoardNode {
   taskPrompt?: string;
   /** How long after a missed slot (the app was closed) the task still runs ONCE on opening. Default 4, max 48. */
   catchUpHours?: number;
+  /**
+   * task.scheduled, with two machines linked (docs/15-LINK.md): which one runs it. `primary` (the
+   * PC; also what absent means), `satellite` (the laptop), or `auto` (whichever has room, the PC on
+   * a tie). A pin is kept: pinned to a machine that is not there, the task waits and says so.
+   */
+  machine?: 'primary' | 'satellite' | 'auto';
 
   // note.silk / group.zone
   text?: string;

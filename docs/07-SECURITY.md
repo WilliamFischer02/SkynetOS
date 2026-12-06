@@ -248,6 +248,34 @@ than the first.
 The token lives in the phone browser's localStorage for that origin only. It is not a secret the
 repo, the board or the audit log ever sees.
 
+## The link: two machines, one SkynetOS (docs/15)
+
+The laptop (the satellite) shows the PC's console and takes work the PC hands it. It adds no door:
+the laptop dials the PC's docs/08 bridge, and every rule in § Remote devices holds for it.
+
+| Rule | How it is enforced |
+|---|---|
+| Nothing new listens | The satellite only dials out (`link-client.ts`). The primary's side is the docs/08 server on `127.0.0.1`, reached through `tailscale serve`. The primary never dials the satellite |
+| Roles are William's | `link:set`, `link:pair`, `link:unpair`, `link:runTests` are in neither AGENT_METHODS nor REMOTE_METHODS, and `registerIpc` accepts every `link:*` only from the board window and this machine's LINK window (the console may call `link:status` and `link:show`). No agent and no paired device can make a machine a satellite, point it at another address, pair it, or start work on the other machine (`test/review4-senders.test.ts`) |
+| A primary is made by a pairing, not a setting | A PC is the primary because a device paired with it with `kind: "satellite"` (stored beside the token hash in `remote-devices.json`). The pairing code is the docs/08 one, made at the PC's own desktop. REVOKE ends it |
+| Only a satellite gets a link connection | The server marks a connection as a link only when the authenticated device's stored kind is `satellite` and the handshake asks for it. A phone's token cannot open one |
+| A link connection carries no calls and hears no events | A `call` on it is refused; `broadcast` skips it. The satellite's console page is a second, ordinary device connection under REMOTE_METHODS |
+| What crosses is never a command | Two job kinds, read by a parser that drops every other field: `task` (a key, into the receiver's OWN board, refused if it is not a task there, is switched off there, or is not given to the laptop by that board: `peerTaskRefusal`) and `tests` (shard numbers and a commit, into the receiver's OWN checkout, refused unless it is at that commit and clean). No program, path, argument or prompt is ever taken from the other machine |
+| The satellite never runs the primary's tasks | `scheduleGate`: a task not pinned `satellite` or `auto` is never fired by the satellite's clock, linked or not |
+| The token is sealed | The satellite's device token is kept with `safeStorage` (DPAPI) in `userData/link-token.json`: never in settings.json, the board, the repo or a log. A machine that cannot seal keeps it for that run only. A new address in settings discards the token: it is never offered to another host |
+| A refused token is never retried | The client clears it and stops dialling. A retry loop would trip the primary's lockout (10 failures in 10 minutes) and turn remote off for every device |
+| Only the tailnet | `linkAddress`: `https://*.ts.net` on 443, or loopback with a port (the tests). Anything else is not an address, and a satellite without one is read as solo |
+| The PC window can reach the PC and nothing else | Its own session (`persist:skynet-link`) cancels every http(s) and ws(s) request that is not the PC's address (`linkPageMayLoad`, read at each request); `will-navigate` elsewhere is blocked; new windows are denied. The default session still refuses all http(s) |
+| The PC window has no way to this laptop | No preload, no bridge, no Node, sandboxed, context-isolated. Every permission but the clipboard is refused |
+| The token goes to one origin | Main writes this device's token into the page's storage once, only when the page's URL starts with the PC's origin. The same token is not written twice |
+| The audit trail | `link:open`, `link:hello`, `link:report` in `remote-audit.log`, without contents. Beats are not logged |
+| The WSL runner hold changes nothing | `link-runner.ts` runs three fixed commands: `wsl.exe -l -v`, one constant read-only probe as the distro's ordinary user, and `cat` on a pipe. It never registers or configures a runner, never reads a token, never calls GitHub, never runs elevated, and reading the state never wakes a stopped distro |
+| No self-hosted runner on a public repo | SkynetOS is public: no runner is ever attached to it (`docs/guides/two-machine-ci.md`, the `ci-wsl` loadout pack) |
+
+Armed hands: on the board, the LINK panel's six changes ask first (`ui/armedConfirm.ts`). In the
+LINK window they do not, for the console's reason: no hand can press that window, and it may not
+read whether hands are armed.
+
 ## Sessions from the phone: Claude Code's Remote Control
 
 Added 2026-09-21. SkynetOS's own remote (docs/08) puts the BOARD on a phone. It does not put a

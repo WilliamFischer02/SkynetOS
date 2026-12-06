@@ -1,5 +1,9 @@
 import { type MoonId } from '@shared/globe-atlas.js';
 import { lastReactionFrame } from '@shared/holo-reaction.js';
+import type { LinkView } from '@shared/link.js';
+import {
+  centreGrid, dashCount, dashSpan, linkRibbon, linkSpan, newLinkRibbon, peerGain, peerSpec, ribbonLight, type LinkBodySpec, type LinkRibbon
+} from '@shared/link-globe.js';
 import { ORB_EYE_Z, ORB_FIELD, Orb, orbDisplacement, type OrbDrive, type OrbInput } from '@shared/orb.js';
 import { projectPoint, type CameraPose } from '@shared/workbench-camera.js';
 import { INK_STEP } from '@shared/workbench-orbits.js';
@@ -68,6 +72,19 @@ import {
  * icons) go through the same pose, the arcball's turn is applied on top of the globe's own, a focus
  * turns its pin to the front of whichever side the eye is on, and the Workbench's marks (the ray's
  * reticle, the cell, the rings) are drawn on the surface with the pins.
+ *
+ * The link (2026-12-05; docs/15-LINK.md, packages/shared/link-globe.ts, which holds every decision):
+ * `setLink(view)` tells the globe about the other machine. A solo machine (`view.peer` null, the
+ * default) has no peer body and every path below is the one it always was: one null check a frame,
+ * nothing else. On the PC the laptop is one more body, the largest moon, through the moons' own disc,
+ * grid and points, on its own orbit with its own track. On the laptop the centre wears the moons'
+ * sparse grid (this machine is the moon; the surface, and everything placed on it, is unchanged, and
+ * the dense grid comes back as the Workbench's camera goes in, because the wall inside is read on
+ * it), and the other body is the PC, drawn with the globe's dense grid. A ribbon of light joins the
+ * two surfaces (`pushLink`, into the same light as the trails and tendrils): whole and pulsing the
+ * way work moves when linked, dashes marching out while dialling, a stub or nothing beside a ghost
+ * when the link is broken. No buffer and no program is made for any of it: both grids were already
+ * here, so a role that changes while the window is open has nothing to free.
  */
 
 export const GRID_STEP_DEG = 15;
@@ -659,7 +676,10 @@ export function moonSpec(id: string | undefined | null): MoonSpec | undefined {
 
 const MOON_RESUME_MS = 800;
 
-export class MoonBody {
+/** What a body on an orbit needs: a moon's numbers without the id (the link's body holds no files; link-globe.ts). */
+export type BodySpec = Omit<MoonSpec, 'id'>;
+
+export class MoonBody<S extends BodySpec = MoonSpec> {
   /** The orbit's plane in the globe's body frame. */
   readonly plane: Mat3;
   /** Where it is on its orbit, radians: integrated, because it stops while its item is focused. */
@@ -674,7 +694,7 @@ export class MoonBody {
   /** 0..1, eased: how much this moon holds the focus (it brightens). */
   lit = 0;
 
-  constructor(readonly spec: MoonSpec) {
+  constructor(readonly spec: S) {
     this.plane = mul3(rotationY(spec.node), rotationX(spec.incl));
     this.phase = spec.phase;
     this.bornPhase = spec.phase;
@@ -1063,6 +1083,90 @@ export function pushRibbon(out: LightWriter, proj: Projection, spine: Float32Arr
   }
 }
 
+/* ────────────────────────── light: the link ────────────────────────── */
+
+/** The link's ribbon when it is unbroken: this many quads along it (a pulse is a bump a few of them wide). */
+export const LINK_SEGMENTS = 24;
+/** Its half-width in device pixels at a 480 px canvas (scaled with it): about a tendril's root. */
+export const LINK_W = 2.4;
+
+/** Scratch: the ribbon's two ends in view space, a quad's two ends on screen (clip x, y, light by depth), one dash. */
+const linkEnds = new Float64Array(6);
+const linkA = new Float64Array(3);
+const linkB = new Float64Array(3);
+const linkDash = new Float64Array(2);
+
+/** The point `u` of the way along the link, through the projection: clip x, y and its light by depth into `o` (0: not to be drawn). */
+function linkPoint(proj: Projection, u: number, globeR: number, o: Float64Array): void {
+  const x = linkEnds[0]! + (linkEnds[3]! - linkEnds[0]!) * u;
+  const y = linkEnds[1]! + (linkEnds[4]! - linkEnds[1]!) * u;
+  const z = linkEnds[2]! + (linkEnds[5]! - linkEnds[2]!) * u;
+  let seenBy = 1;
+  if (proj.cam) {
+    seenBy = projectPoint(proj.cam, x, y, z, camPoint) ? 1 : 0;
+    o[0] = camPoint[0]!; o[1] = camPoint[1]!;
+  } else {
+    const k = 1 / (1 - z * DEPTH);
+    o[0] = (x * k * proj.scale) / Math.max(proj.aspect, 1e-6);
+    o[1] = y * k * proj.scale;
+  }
+  // The far side dimmer and what passes behind the globe hidden by it, as a tendril.
+  o[2] = depthOf(z) * globeOcclusion(x, y, z, globeR) * seenBy;
+}
+
+/** One quad of the link from `u0` to `u1`, its light from `ribbonLight`. Returns the quads written (0 or 1). */
+function linkQuad(out: LightWriter, proj: Projection, u0: number, u1: number, r: Readonly<LinkRibbon>, fade: number, globeR: number, nx: number, ny: number): number {
+  linkPoint(proj, u0, globeR, linkA);
+  linkPoint(proj, u1, globeR, linkB);
+  // An end nearer than the camera's near plane has no place on screen: the quad is not drawn.
+  if (linkA[2]! <= 0 || linkB[2]! <= 0) return 0;
+  const i0 = ribbonLight(r, u0) * linkA[2]! * fade;
+  const i1 = ribbonLight(r, u1) * linkB[2]! * fade;
+  if (i0 <= 0.002 && i1 <= 0.002) return 0;
+  const ax = linkA[0]!, ay = linkA[1]!, bx = linkB[0]!, by = linkB[1]!;
+  out.push(ax - nx, ay - ny, i0, -1); out.push(ax + nx, ay + ny, i0, 1); out.push(bx - nx, by - ny, i1, -1);
+  out.push(ax + nx, ay + ny, i0, 1); out.push(bx + nx, by + ny, i1, 1); out.push(bx - nx, by - ny, i1, -1);
+  return 1;
+}
+
+/**
+ * THE LINK's ribbon (2026-12-05, docs/15-LINK.md) into `out` as TRIANGLES: from the point of the
+ * centre's surface that faces the other body, straight to that body's near surface (`linkSpan`), as
+ * far as `r.reach` says and lit as `r` says (link-globe.ts `linkRibbon`: whole, pulsing, dashed, a
+ * stub). `centre` is the other body's centre in view space, `peerRadius` its radius, `globeR` the
+ * centre body's. The position across is -1..1 with no ink, so the light program writes grey and the
+ * post pass dithers it into the blues like every trail. Nothing is allocated. Returns the quads written.
+ */
+export function pushLink(out: LightWriter, proj: Projection, centre: Readonly<Vec3>, peerRadius: number, r: Readonly<LinkRibbon>, fade = 1, globeR = 1): number {
+  if (fade <= 0.01 || r.reach <= 0.002) return 0;
+  if (!linkSpan(centre[0], centre[1], centre[2], peerRadius, globeR, linkEnds)) return 0;
+  // A straight line in the world is one on screen: one normal for the whole ribbon, from its two ends, in pixels.
+  linkPoint(proj, 0, globeR, linkA);
+  linkPoint(proj, 1, globeR, linkB);
+  if (linkA[2]! <= 0 || linkB[2]! <= 0) return 0;
+  const halfW = Math.max(1, proj.width) / 2;
+  const halfH = Math.max(1, proj.height) / 2;
+  const tx = (linkB[0]! - linkA[0]!) * halfW;
+  const ty = (linkB[1]! - linkA[1]!) * halfH;
+  const l = Math.hypot(tx, ty);
+  // Seen end on (the other body dead ahead or dead behind): there is no length to draw.
+  if (l < 1e-3) return 0;
+  const w = LINK_W * Math.max(1, proj.height / 480);
+  const nx = ((-ty / l) * w) / halfW;
+  const ny = ((tx / l) * w) / halfH;
+  let quads = 0;
+  if (r.dash > 0) {
+    for (let k = dashCount(r) - 1; k >= 0; k--) {
+      if (dashSpan(r, k, linkDash)) quads += linkQuad(out, proj, linkDash[0]!, linkDash[1]!, r, fade, globeR, nx, ny);
+    }
+    return quads;
+  }
+  const n = Math.max(1, Math.ceil(LINK_SEGMENTS * Math.min(1, r.reach)));
+  // The last quad ends exactly at the reach (a rounded-up end would read as past it, and dark).
+  for (let j = 0; j < n; j++) quads += linkQuad(out, proj, (r.reach * j) / n, j + 1 === n ? r.reach : (r.reach * (j + 1)) / n, r, fade, globeR, nx, ny);
+  return quads;
+}
+
 /* ────────────────────────── the globe ────────────────────────── */
 
 export interface GlobeUniforms {
@@ -1122,6 +1226,11 @@ export function prefersReducedMotion(): boolean {
 }
 
 const ZERO: Readonly<Vec3> = [0, 0, 0];
+
+/** THE LINK: the other body's light and the ribbon's reach ease to a new state over this long. */
+const LINK_EASE_MS = 400;
+/** The words beside the other body are shown while more than this much of the orbit is drawn (a label is whole or gone, never faint). */
+const LINK_LABEL_FADE = 0.5;
 
 export class Globe {
   /**
@@ -1193,6 +1302,21 @@ export class Globe {
    */
   orbitHandover = false;
 
+  /*
+   * THE LINK (2026-12-05, docs/15-LINK.md; every decision is packages/shared/link-globe.ts). `peer` is the
+   * other machine's body, or null on a solo machine, which is the default and what every machine was
+   * before: then `link` is null too, `centreMoon` is false, and nothing below is read past one null check.
+   */
+  private peer: MoonBody<LinkBodySpec> | null = null;
+  private link: LinkView | null = null;
+  /** On the satellite this machine is the moon: the centre is drawn with the moons' grid. */
+  private centreMoon = false;
+  /** The other body's brightness and the ribbon's reach, eased toward what the view says (at once under reduced motion). */
+  private peerLight = 0;
+  private peerLightTo = 0;
+  private linkReach = 0;
+  private readonly ribbon: LinkRibbon = newLinkRibbon();
+
   constructor(private readonly gl: WebGL2RenderingContext) {
     const P = GLOBE_PROGRAMS;
     this.fixed = createProgram(gl, P.globe.vertex, P.globe.fragment, [...P.globe.attribs], [...P.globe.uniforms]);
@@ -1235,6 +1359,47 @@ export class Globe {
 
   moonBody(id: string | undefined | null): MoonBody | undefined {
     return id ? this.moons.find((m) => m.spec.id === id) : undefined;
+  }
+
+  /**
+   * THE LINK: the other machine, as main last reported it (`hologram:link`, already through
+   * `parseLinkView`). A view with no peer (a solo machine) takes the body away and the globe is as it
+   * always was. A new role is a new body starting from nothing; the same role keeps the body where it
+   * is on its orbit, so a report every few seconds never makes it jump. Only JS objects change hands
+   * here: the grids both bodies are drawn with were made in the constructor, so nothing is leaked.
+   */
+  setLink(view: LinkView): void {
+    const spec = peerSpec(view);
+    if (!spec) {
+      this.peer = null; this.link = null; this.centreMoon = false; this.peerLight = 0; this.linkReach = 0;
+      return;
+    }
+    if (!this.peer || this.peer.spec !== spec) { this.peer = new MoonBody(spec); this.peerLight = 0; this.linkReach = 0; }
+    this.link = view;
+    this.centreMoon = centreGrid(view) === 'moon';
+    this.peerLightTo = peerGain(view);
+  }
+
+  /**
+   * THE LINK: where the other body is on the canvas this frame, for the words beside it: NDC x, y and
+   * its radius as a share of half the canvas's height, into `out[0..2]`. False when there is no such body,
+   * when it has gone with the orbit (the Workbench's camera on its way in), or when it is behind the eye.
+   */
+  peerAnchor(out: Float32Array | Float64Array): boolean {
+    const peer = this.peer;
+    const f = this.frameInfo;
+    if (!peer || !f || (f.fade ?? 1) <= LINK_LABEL_FADE) return false;
+    const c = peer.centre;
+    if (f.cam) {
+      if (!projectPoint(f.cam, c[0], c[1], c[2], camPoint)) return false;
+      out[0] = camPoint[0]!; out[1] = camPoint[1]!; out[2] = (peer.spec.radius * f.cam.fy) / camPoint[2]!;
+      return true;
+    }
+    const k = 1 / (1 - c[2] * DEPTH);
+    out[0] = (c[0] * k * f.scale) / Math.max(f.aspect, 1e-6);
+    out[1] = c[1] * k * f.scale;
+    out[2] = peer.spec.radius * k * f.scale;
+    return true;
   }
 
   /**
@@ -1375,6 +1540,9 @@ export class Globe {
     this.gridAlpha = u.gridAlpha;
     this.pointSize = u.pointSize;
     for (const m of this.moons) m.update(this.quat, now, dt, reduced, m.spec.id === this.focusMoon);
+    // THE LINK: the other machine's body rides the turned orientation like a moon. Null on a solo machine.
+    const peer = this.peer;
+    if (peer) peer.update(this.quat, now, dt, reduced, false);
 
     this.lightWriter.reset();
     const fade = cam ? cam.orbitFade : 1;
@@ -1389,9 +1557,30 @@ export class Globe {
       // A planet's trail is its track, all the way round (2026-12-05).
       pushTrail(this.lightWriter, frame, mul3(this.rot, m.plane), ZERO, m.spec.distance, 1, m.phase, m.bornPhase, reduced, MOON_TRAIL_I, 1, fade, MOON_TRACK);
     }
+    if (peer) this.writeLink(frame, peer, dt);
     this.client?.frame(frame);
 
     this.upload(u, this.rot);
+  }
+
+  /**
+   * THE LINK's light for this frame: the other body's track and the ribbon between the two surfaces.
+   * The track is this file's to draw even in Workbench mode (the orbit layer draws the four moons' laps
+   * and knows nothing of this body), so it fades out with `fade` as the body does.
+   */
+  private writeLink(f: GlobeFrame, peer: MoonBody<LinkBodySpec>, dt: number): void {
+    const view = this.link;
+    if (!view) return;
+    const ease = f.reduced ? 1 : Math.min(1, dt / LINK_EASE_MS);
+    this.peerLight += (this.peerLightTo - this.peerLight) * ease;
+    const r = linkRibbon(view, f.now, f.reduced, this.ribbon);
+    this.linkReach += (r.reach - this.linkReach) * ease;
+    r.reach = this.linkReach;
+    const fade = f.fade ?? 1;
+    if (fade <= 0.01) return;
+    // Its lap, whole, like a moon's; a ghost's track is a ghost's.
+    pushTrail(f.light, f, mul3(this.rot, peer.plane), ZERO, peer.spec.distance, 1, peer.phase, peer.bornPhase, f.reduced, MOON_TRAIL_I * Math.min(1, this.peerLight), 1, fade, MOON_TRACK);
+    pushLink(f.light, f, peer.centre, peer.spec.radius, r, fade);
   }
 
   /** Bind the program for something drawn at its own rotation (the centre's wireframe): no turning, no moons. */
@@ -1445,24 +1634,50 @@ export class Globe {
     const gl = this.gl;
     const p = this.program;
     gl.uniform1f(p.uniforms['uDistort']!, 1);
-    gl.uniform1f(p.uniforms['uIsPoint']!, 0);
-    bindAttrib(gl, p.attribs['aPos']!, this.lines, 3, 4, 0);
-    bindAttrib(gl, p.attribs['aWeight']!, this.lines, 1, 4, 3);
-    gl.drawArrays(gl.LINES, 0, this.lineCount);
-    gl.uniform1f(p.uniforms['uIsPoint']!, 1);
-    bindAttrib(gl, p.attribs['aPos']!, this.points, 3, 4, 0);
-    bindAttrib(gl, p.attribs['aWeight']!, this.points, 1, 4, 3);
-    gl.drawArrays(gl.POINTS, 0, this.pointCount);
+    if (this.centreMoon) {
+      // THE LINK, on the satellite: this machine is the moon, so the centre wears the moons' sparse grid.
+      // Its lines are every other line of the globe's own (30 degrees of 15, the same weights), on the same
+      // surface, so nothing placed on it moves. The Workbench reads the wall on the dense grid: as the
+      // camera goes in the dense grid comes back by as much as the orbit has gone, and inside it is whole.
+      const sparse = this.cam ? this.cam.orbitFade : 1;
+      if (sparse > 0.004) this.drawCentreGrid(this.moonLines, this.moonLineCount, this.moonPoints, this.moonPointCount, this.gridAlpha * sparse);
+      if (sparse < 0.996) this.drawCentreGrid(this.lines, this.lineCount, this.points, this.pointCount, this.gridAlpha * (1 - sparse));
+      gl.uniform1f(p.uniforms['uGlobal']!, this.gridAlpha);
+    } else {
+      gl.uniform1f(p.uniforms['uIsPoint']!, 0);
+      bindAttrib(gl, p.attribs['aPos']!, this.lines, 3, 4, 0);
+      bindAttrib(gl, p.attribs['aWeight']!, this.lines, 1, 4, 3);
+      gl.drawArrays(gl.LINES, 0, this.lineCount);
+      gl.uniform1f(p.uniforms['uIsPoint']!, 1);
+      bindAttrib(gl, p.attribs['aPos']!, this.points, 3, 4, 0);
+      bindAttrib(gl, p.attribs['aWeight']!, this.points, 1, 4, 3);
+      gl.drawArrays(gl.POINTS, 0, this.pointCount);
+    }
     this.drawMoons();
   }
 
+  /** One of the two grids on the centre's own surface, at `alpha` (the satellite's centre; `drawGrid`). */
+  private drawCentreGrid(lines: Buffer, lineCount: number, points: Buffer, pointCount: number, alpha: number): void {
+    const gl = this.gl;
+    const p = this.program;
+    gl.uniform1f(p.uniforms['uGlobal']!, alpha);
+    gl.uniform1f(p.uniforms['uIsPoint']!, 0);
+    bindAttrib(gl, p.attribs['aPos']!, lines, 3, 4, 0);
+    bindAttrib(gl, p.attribs['aWeight']!, lines, 1, 4, 3);
+    gl.drawArrays(gl.LINES, 0, lineCount);
+    gl.uniform1f(p.uniforms['uIsPoint']!, 1);
+    bindAttrib(gl, p.attribs['aPos']!, points, 3, 4, 0);
+    bindAttrib(gl, p.attribs['aWeight']!, points, 1, 4, 3);
+    gl.drawArrays(gl.POINTS, 0, pointCount);
+  }
+
   /** How bright a moon is: a third as bright on the far side of the system as on the near. */
-  private moonDim(m: MoonBody): number {
+  private moonDim(m: MoonBody<BodySpec>): number {
     return 0.34 + 0.66 * nearness(m.centre[2], m.spec.distance);
   }
 
   /** Point the globe program at one moon: its rotation, its centre, its size, lit and hidden behind the globe. */
-  private bindMoon(m: MoonBody, alpha: number, lit: boolean): void {
+  private bindMoon(m: MoonBody<BodySpec>, alpha: number, lit: boolean): void {
     const gl = this.gl;
     const p = this.program;
     gl.uniformMatrix3fv(p.uniforms['uRot']!, false, m.mat);
@@ -1532,7 +1747,57 @@ export class Globe {
       bindAttrib(gl, p.attribs['aWeight']!, this.moonPoints, 1, 4, 3);
       gl.drawArrays(gl.POINTS, 0, this.moonPointCount);
     }
+    // THE LINK: the other machine's body, last. Null on a solo machine: the four moons above are all there is.
+    if (this.peer) this.drawPeer(this.peer, f, orbit, fade);
     this.unbindMoon();
+  }
+
+  /**
+   * THE LINK: the other machine's body, through the moons' own path (the glass disc, then the grid and
+   * its points through the globe's program, lit by the key light, hidden behind the centre). On the PC
+   * it is the laptop and wears the moons' grid; on the laptop it is the PC and wears the globe's dense
+   * one, with smaller points, so it reads as the main globe seen from its moon. `peerLight` is its
+   * brightness against a moon's: a ghost when the link is broken (link-globe.ts `peerGain`).
+   */
+  private drawPeer(m: MoonBody<LinkBodySpec>, f: GlobeFrame, orbit: number, fade: number): void {
+    const light = this.peerLight;
+    if (light <= 0.004) return;
+    const gl = this.gl;
+    const p = this.program;
+    const dim = this.moonDim(m);
+    const c = m.centre;
+    gl.useProgram(this.disc.program);
+    if (f.cam) {
+      if (!projectPoint(f.cam, c[0], c[1], c[2], camPoint)) { gl.useProgram(p.program); return; }
+      gl.uniform2f(this.disc.uniforms['uCentre']!, camPoint[0]!, camPoint[1]!);
+      gl.uniform2f(this.disc.uniforms['uHalf']!, (m.spec.radius * f.cam.fx) / camPoint[2]!, (m.spec.radius * f.cam.fy) / camPoint[2]!);
+    } else {
+      const k = 1 / (1 - c[2] * DEPTH);
+      const ry = m.spec.radius * k * f.scale;
+      gl.uniform2f(this.disc.uniforms['uCentre']!, (c[0] * k * f.scale) / Math.max(f.aspect, 1e-6), c[1] * k * f.scale);
+      gl.uniform2f(this.disc.uniforms['uHalf']!, ry / Math.max(f.aspect, 1e-6), ry);
+    }
+    gl.uniform1f(this.disc.uniforms['uDisc']!, 0.22 * dim * 0.85 * orbit * light);
+    gl.uniform3f(this.disc.uniforms['uMoon']!, c[0], c[1], c[2]);
+    gl.uniform1f(this.disc.uniforms['uR']!, m.spec.radius);
+    gl.uniform1f(this.disc.uniforms['uNear']!, nearness(c[2], m.spec.distance));
+    gl.uniform1f(this.disc.uniforms['uGlobeR']!, 1);
+    bindAttrib(gl, this.disc.attribs['aPos']!, this.quad, 2);
+    gl.drawArrays(gl.TRIANGLES, 0, 6);
+    gl.useProgram(p.program);
+    const dense = m.spec.grid === 'globe';
+    const lines = dense ? this.lines : this.moonLines;
+    const points = dense ? this.points : this.moonPoints;
+    this.bindMoon(m, dim * fade * 0.9 * light, true);
+    gl.uniform1f(p.uniforms['uIsPoint']!, 0);
+    bindAttrib(gl, p.attribs['aPos']!, lines, 3, 4, 0);
+    bindAttrib(gl, p.attribs['aWeight']!, lines, 1, 4, 3);
+    gl.drawArrays(gl.LINES, 0, dense ? this.lineCount : this.moonLineCount);
+    gl.uniform1f(p.uniforms['uIsPoint']!, 1);
+    gl.uniform1f(p.uniforms['uPointSize']!, this.pointSize * (dense ? 0.5 : 0.7));
+    bindAttrib(gl, p.attribs['aPos']!, points, 3, 4, 0);
+    bindAttrib(gl, p.attribs['aWeight']!, points, 1, 4, 3);
+    gl.drawArrays(gl.POINTS, 0, dense ? this.pointCount : this.moonPointCount);
   }
 
   /** The pinned dots, brighter than the grid's own points and drawn on the distorted surface; then the moons' pins, the trails and the tendrils. */

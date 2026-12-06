@@ -12,6 +12,8 @@ import { getSettings, setRemoteSettings } from './settings.js';
 import { boardWindow } from './main-window.js';
 import { confirmThemed } from './confirm-window.js';
 import { which } from './which.js';
+import type { LinkDown } from '@shared/link.js';
+import type { LinkHost } from './link-host.js';
 
 /**
  * Remote, wired into the running app. The server itself (remote-server.ts) knows nothing about
@@ -62,6 +64,26 @@ export function setRemoteHandsProbe(fn: () => boolean): void {
   handsCanPress = fn;
 }
 
+let linkHost: LinkHost | null = null;
+
+/**
+ * Main hands in the link's host (docs/15-LINK.md; services/link.ts), once, before the server starts.
+ * A satellite's link connection is then answered by it; without one the server offers no link.
+ */
+export function setRemoteLink(host: LinkHost): void {
+  linkHost = host;
+}
+
+/** One frame to the satellite's link connection. False when it has none open, or remote is off. */
+export function remoteSendLink(deviceId: string, message: LinkDown): boolean {
+  return server?.sendLink(deviceId, message) ?? false;
+}
+
+/** The devices that paired as satellites. A PC with one is a primary (packages/shared/link.ts `effectiveRole`). */
+export function pairedSatellites(): { id: string; name: string; lastSeenAt: string | null }[] {
+  return deviceStore().satellites().map((d) => ({ id: d.id, name: d.name, lastSeenAt: d.lastSeenAt }));
+}
+
 /** The addresses this PC has now: its LAN ones, and its tailnet one. */
 function ownAddresses(): string[] {
   return Object.values(networkInterfaces()).flat().map((a) => a?.address ?? '').filter(Boolean);
@@ -88,6 +110,7 @@ async function startServer(): Promise<void> {
         auditFile: join(userData(), 'remote-audit.log'),
         allowedHosts: settings.remoteAllowedHosts,
         onTooManyFailures: () => { void setRemoteEnabled(false); },
+        ...(linkHost ? { link: linkHost } : {}),
         log: (message) => console.log(message)
       });
       lastError = null;
@@ -241,6 +264,8 @@ export function revokeDevice(id: string): { ok: boolean; error?: string } {
     // A revoked token stops working now, not at the device's next reconnect (docs/07). In a
     // `finally`, because this line is the one that must run whatever else went wrong.
     server?.disconnect(String(id));
+    // A revoked satellite is no satellite: its jobs fail now and the globe stops drawing it.
+    linkHost?.forget(String(id));
   }
   if (store.lastRevokeError) {
     return {

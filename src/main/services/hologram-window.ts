@@ -270,6 +270,9 @@ function create(): BrowserWindow {
     // The same for the islands' relations: sent only when they change, so a fresh page needs the last.
     const rel = lastGlobeRelations();
     if (rel && !created.isDestroyed()) created.webContents.send('hologram:relations', rel);
+    // And the other machine (docs/15-LINK.md): sent when it changes, so a fresh page is told what is true now. A solo machine sends nothing.
+    const link = linkViewNow?.();
+    if (link && !created.isDestroyed()) created.webContents.send('hologram:link', link);
     // ONE LAND (docs/14 § Islands and inks): the map is this page's land outside too; a page that has loaded is sent it now.
     workbenchWorldLoaded();
   });
@@ -569,8 +572,15 @@ export function hologramWindow(): BrowserWindow | undefined {
   return win && !win.isDestroyed() ? win : undefined;
 }
 
+let linkViewNow: (() => unknown) | null = null;
+
+/** The link hands in "what is the other machine now" (services/link.ts), for a page that has just loaded. Null from it: a solo machine. */
+export function setHologramLinkView(read: () => unknown): void {
+  linkViewNow = read;
+}
+
 /** Push one event to the hologram window, if it is up. Levels, scene and controls come through here. */
-export function sendToHologram<T>(event: 'speech:levels' | 'voice:levels' | 'hologram:scene' | 'hologram:relations' | 'hologram:control', payload: T): boolean {
+export function sendToHologram<T>(event: 'speech:levels' | 'voice:levels' | 'hologram:scene' | 'hologram:relations' | 'hologram:link' | 'hologram:control', payload: T): boolean {
   const target = hologramWindow();
   if (!target || target.webContents.isLoading()) return false;
   target.webContents.send(event, payload);

@@ -49,7 +49,8 @@ export interface RemoteStatusView {
   /** http://127.0.0.1:<port>/ — only this PC can open it. */
   localUrl: string;
   clients: number;
-  devices: { id: string; name: string; createdAt: string; lastSeenAt: string | null }[];
+  /** `kind` 'satellite': another copy of SkynetOS paired as this PC's moon (docs/15-LINK.md). Absent: a phone, a tablet, a browser. */
+  devices: { id: string; name: string; createdAt: string; lastSeenAt: string | null; kind?: 'satellite' }[];
   pairing: { code: string; expiresAt: number } | null;
   tailscale: TailscaleInfo;
   /** Whether a built renderer exists to serve (`npm run build:app`). */
@@ -59,13 +60,23 @@ export interface RemoteStatusView {
 
 /* ────────────────────────── the wire ────────────────────────── */
 
+/**
+ * `link` (docs/15-LINK.md): a SATELLITE's main process, on a connection of its own beside its
+ * console page's. `auth` with `link` set asks for that kind of connection; a server that knows the
+ * link answers with `link` set too, and only then are `{ t: 'link' }` frames sent either way. A
+ * server from before the link ignores the extra field and answers as it always did, which is how
+ * the satellite learns the PC is older than the link. `m` is read by `parseLinkUp` /
+ * `parseLinkDown` (packages/shared/link.ts) where it is used, never trusted here.
+ */
 export type ClientMessage =
-  | { t: 'auth'; token: string }
+  | { t: 'auth'; token: string; link?: number }
   | { t: 'call'; id: number; ch: string; args: unknown[] }
+  | { t: 'link'; m: unknown }
   | { t: 'ping' };
 
 export type ServerMessage =
-  | { t: 'auth'; ok: true; device: { id: string; name: string } }
+  | { t: 'auth'; ok: true; device: { id: string; name: string }; link?: number }
+  | { t: 'link'; m: unknown }
   | { t: 'auth'; ok: false; error: string }
   | { t: 'result'; id: number; ok: true; value: unknown }
   | { t: 'result'; id: number; ok: false; error: string }
@@ -81,9 +92,13 @@ export function parseClientMessage(raw: string): ClientMessage | null {
   const m = value as Record<string, unknown>;
   if (m['t'] === 'ping') return { t: 'ping' };
   if (m['t'] === 'auth') {
-    return typeof m['token'] === 'string' && m['token'].length >= 16 && m['token'].length <= 200
-      ? { t: 'auth', token: m['token'] }
-      : null;
+    if (typeof m['token'] !== 'string' || m['token'].length < 16 || m['token'].length > 200) return null;
+    return typeof m['link'] === 'number' && Number.isInteger(m['link']) && m['link'] > 0
+      ? { t: 'auth', token: m['token'], link: m['link'] }
+      : { t: 'auth', token: m['token'] };
+  }
+  if (m['t'] === 'link') {
+    return m['m'] && typeof m['m'] === 'object' && !Array.isArray(m['m']) ? { t: 'link', m: m['m'] } : null;
   }
   if (m['t'] === 'call') {
     const id = m['id'];

@@ -20,7 +20,10 @@ import type { DictateStatus } from '@shared/dictate.js';
 import { redactScene, type HoloScene, type HoloSession } from '@shared/holo-scene.js';
 import { sessionOptions, showSessionPicker } from '@shared/holo-sessions.js';
 import { frameReadout } from '@shared/frame-stats.js';
+import { SOLO_VIEW, parseLinkView, type LinkView } from '@shared/link.js';
+import { centreKeepOut, peerLabel, placeLabel, selfLabel, type LabelRoom } from '@shared/link-globe.js';
 import { CONTROL_CAPTION_MS, controlEffect, panelForButton } from '../hologram/controls.js';
+import { GLOBE_R } from '../hologram/gl.js';
 import { createHologramRenderer, type HologramRenderer } from '../hologram/renderer.js';
 import { NavLabel, SizeGrip, captionStyle, useHoloFrame } from '../hologram/frame.js';
 import { TurnStrip } from '../hologram/TurnStrip.js';
@@ -75,6 +78,8 @@ const RECORD_POLL_MS = 500;
 /** How often the TRAIN panel re-reads which voice will speak (WARMING → READY), and the perf readout refreshes. */
 const VOICE_POLL_MS = 3000;
 const PERF_POLL_MS = 250;
+/** THE LINK's label keeps this many chrome px clear at the stage's top: the corner readouts' row, and the row under it. */
+const LINK_LABEL_TOP_P = 34;
 
 function reducedMotion(): boolean {
   try { return window.matchMedia('(prefers-reduced-motion: reduce)').matches; } catch { return false; }
@@ -140,6 +145,8 @@ export function HologramApp(): React.JSX.Element {
   const [sessionInfo, setSessionInfo] = useState<{ session?: string; sessions: HoloSession[]; filter: string | null }>({ sessions: [], filter: null });
   const [perf, setPerf] = useState(() => params.get('perf') === '1');
   const [perfLine, setPerfLine] = useState('');
+  // THE LINK (docs/15-LINK.md): the other machine, as main last said. Solo until it says otherwise, and solo draws nothing new.
+  const [link, setLink] = useState<LinkView>(SOLO_VIEW);
   const sessionsRef = useRef<HTMLSelectElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const profilesRef = useRef<HTMLSelectElement>(null);
@@ -205,6 +212,8 @@ export function HologramApp(): React.JSX.Element {
     }
     return () => { renderer?.destroy(); rendererRef.current = null; };
   }, []);
+  // THE LINK: the renderer is told whenever the view changes, and again if it is ever made anew (declared after it, so it runs after it).
+  useEffect(() => { rendererRef.current?.setLink(link); }, [link]);
 
   // JARVIS acting it out over the globe: fed below by `desktop:state` and `hologram:scene`, nothing else.
   useEffect(() => {
@@ -523,6 +532,8 @@ export function HologramApp(): React.JSX.Element {
       }),
       // The islands' relations (docs/14 § Islands and inks): the renderer checks the payload and refuses a bad one whole.
       on('hologram:relations', (relations) => rendererRef.current?.setRelations(relations)),
+      // THE LINK: the payload is read here, whole or as a solo machine; the globe draws the body, the page the words.
+      on('hologram:link', (raw: unknown) => setLink(parseLinkView(raw))),
       on('hologram:control', (control) => performRef.current(control)),
       on('dictate:state', (status) => setDictate(status)),
       // Main pushes the recorder's light on every change (fork H); the poll below is the backstop.
@@ -726,6 +737,10 @@ export function HologramApp(): React.JSX.Element {
           ) : <span />}
           {voiceLine ? <div className="holo-voice-line" title="Which voice is saying this line">{voiceLine}</div> : null}
         </div>
+        {/* THE LINK: the other machine's line beside its body. Not mounted on a solo machine. Under the panels. */}
+        {link.peer ? (
+          <LinkLabel view={link} streamMode={streamMode} renderer={rendererRef} stage={stageRef} canvas={canvasRef} top={LINK_LABEL_TOP_P * frame.scale} foot={frame.caption.line} />
+        ) : null}
         {/* The Workbench's readout: where the camera is, what the ray is on, what is selected. Under the panels. */}
         {bench.on ? (
           <WorkbenchHud
@@ -814,6 +829,69 @@ export function HologramApp(): React.JSX.Element {
 
       {desk || bench.on ? null : <SizeGrip />}
     </div>
+  );
+}
+
+/**
+ * THE LINK (2026-12-05, docs/15-LINK.md): the other machine's line beside its body on the globe, and,
+ * on the laptop, one small line saying this machine is the moon. Mounted only while there is another
+ * machine. The words are `peerLine`'s (link-globe.ts `peerLabel`; no machine's name in stream mode).
+ * Where they go is `placeLabel`, from where the renderer drew the body this frame: whole CSS pixels,
+ * on the body's outer side, off the corner readouts and the line a caption first rises into, and
+ * never on the centre panel's box while something is at the centre (no clear place: not shown). The
+ * label is whole or hidden, never faint: it goes with the orbit as the Workbench's camera goes in.
+ * The boxes are measured when one of them changes size, not every frame, and the style is written
+ * only when the place changes.
+ */
+function LinkLabel({ view, streamMode, renderer, stage, canvas, top, foot }: {
+  view: LinkView;
+  streamMode: boolean;
+  renderer: React.MutableRefObject<HologramRenderer | null>;
+  stage: React.RefObject<HTMLDivElement>;
+  canvas: React.RefObject<HTMLCanvasElement>;
+  /** CSS px kept clear at the stage's top and at its foot. */
+  top: number;
+  foot: number;
+}): React.JSX.Element {
+  const ref = useRef<HTMLDivElement>(null);
+  const self = selfLabel(view, streamMode);
+  useEffect(() => {
+    const el = ref.current, s = stage.current, c = canvas.current;
+    if (!el || !s || !c) return;
+    const room: LabelRoom = { stageW: 0, stageH: 0, w: 0, h: 0, top, foot, cx: 0, cy: 0, halfW: 0, halfH: 0, panel: false, gap: 3 };
+    const anchor = new Float32Array(4), at = new Int32Array(2), keep = new Float64Array(2);
+    let left = 0, up = 0, w = 0, h = 0, stale = true, raf = 0, shown = false, x = 0, y = 0;
+    // Hidden until this effect has placed it: a place from an earlier measure is never left showing.
+    el.style.visibility = 'hidden';
+    const watch = new ResizeObserver(() => { stale = true; });
+    watch.observe(s); watch.observe(c); watch.observe(el);
+    const tick = (): void => {
+      raf = requestAnimationFrame(tick);
+      if (stale) {
+        stale = false;
+        const sr = s.getBoundingClientRect(), cr = c.getBoundingClientRect();
+        left = cr.left - sr.left; up = cr.top - sr.top; w = cr.width; h = cr.height;
+        centreKeepOut((GLOBE_R * Math.min(w, h)) / 2, window.devicePixelRatio || 1, keep);
+        room.stageW = sr.width; room.stageH = sr.height; room.w = el.offsetWidth; room.h = el.offsetHeight;
+        room.cx = left + w / 2; room.cy = up + h / 2; room.halfW = keep[0]!; room.halfH = keep[1]!;
+      }
+      const drawn = renderer.current?.linkAnchor(anchor) === true;
+      room.panel = anchor[3]! > 0.5;
+      const ok = drawn
+        && placeLabel(left + (anchor[0]! * 0.5 + 0.5) * w, up + (0.5 - anchor[1]! * 0.5) * h, anchor[2]! * h * 0.5, room, at);
+      if (ok === shown && (!ok || (at[0] === x && at[1] === y))) return;
+      shown = ok; x = at[0]!; y = at[1]!;
+      if (ok) el.style.transform = `translate(${x}px, ${y}px)`;
+      el.style.visibility = ok ? 'visible' : 'hidden';
+    };
+    raf = requestAnimationFrame(tick);
+    return () => { cancelAnimationFrame(raf); watch.disconnect(); };
+  }, [canvas, foot, renderer, stage, top]);
+  return (
+    <>
+      {self ? <div className="holo-link-self">{self}</div> : null}
+      <div ref={ref} className="holo-link-label" data-state={view.peer?.state}>{peerLabel(view, streamMode)}</div>
+    </>
   );
 }
 

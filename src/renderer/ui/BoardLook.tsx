@@ -7,6 +7,7 @@ import { VideoSettings } from './VideoSettings.js';
 import type { BoardLook as Look } from '@shared/types.js';
 import { useBoardStore } from '../store/useBoardStore.js';
 import { RemotePanel } from './RemotePanel.js';
+import { LinkPanel } from './LinkPanel.js';
 import './look.css';
 import { AwaySettings } from './AwayScreen.js';
 import { Icon, type IconName } from './Icon.js';
@@ -274,6 +275,8 @@ export function BoardLook({ onClose }: { onClose: () => void }): React.JSX.Eleme
         <SystemSettings />
         <div className="look-note">REMOTE: this board on your phone, tablet or another computer.</div>
         <RemotePanel />
+        <div className="look-note">LINK: this PC and the laptop as one SkynetOS. The laptop is the moon on JARVIS&apos; globe.</div>
+        <LinkPanel />
       </>
     ),
     // Away (sleep) mode: what runs after half an hour without input or agents. See AwayScreen.tsx.

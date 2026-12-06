@@ -19,6 +19,12 @@ export interface RemoteDevice {
   tokenHash: string;
   createdAt: string;
   lastSeenAt: string | null;
+  /**
+   * 'satellite': another copy of SkynetOS, paired as this PC's moon (docs/15-LINK.md). Said by the
+   * device when it pairs and never changed after. It grants nothing over this PC that a phone does
+   * not have: it marks the one device this PC may hand work TO, and whose load it listens for.
+   */
+  kind?: 'satellite';
 }
 
 export function hashToken(token: string): string {
@@ -40,6 +46,8 @@ export class DeviceStore {
       try {
         const parsed = JSON.parse(readFileSync(file, 'utf8')) as { devices?: RemoteDevice[] };
         this.devices = Array.isArray(parsed.devices) ? parsed.devices.filter((d) => d && typeof d.tokenHash === 'string') : [];
+        // A kind is 'satellite' or it is nothing: whatever else the file says is dropped.
+        for (const d of this.devices) if (d.kind !== 'satellite') delete d.kind;
       } catch { this.devices = []; }
     }
   }
@@ -48,18 +56,24 @@ export class DeviceStore {
     return this.devices.map(({ tokenHash: _hidden, ...rest }) => rest);
   }
 
-  issue(name: string, now = new Date()): { device: RemoteDevice; token: string } {
+  issue(name: string, now = new Date(), kind?: 'satellite'): { device: RemoteDevice; token: string } {
     const token = randomBytes(32).toString('base64url');
     const device: RemoteDevice = {
       id: randomUUID(),
       name: String(name || 'device').replace(/[^\w .'-]/g, '').slice(0, 40) || 'device',
       tokenHash: hashToken(token),
       createdAt: now.toISOString(),
-      lastSeenAt: null
+      lastSeenAt: null,
+      ...(kind === 'satellite' ? { kind } : {})
     };
     this.devices.push(device);
     this.save();
     return { device, token };
+  }
+
+  /** The paired satellites: a PC with one is a primary (packages/shared/link.ts `effectiveRole`). */
+  satellites(): Omit<RemoteDevice, 'tokenHash'>[] {
+    return this.list().filter((d) => d.kind === 'satellite');
   }
 
   verify(token: string): RemoteDevice | null {

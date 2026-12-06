@@ -6,6 +6,7 @@ import { AvatarApp } from './ui/AvatarApp.js';
 import { HologramApp } from './ui/HologramApp.js';
 import { ConfirmApp } from './ui/ConfirmApp.js';
 import { ConsoleApp } from './ui/ConsoleApp.js';
+import { LinkApp } from './ui/LinkPanel.js';
 import { installRemoteBridge, isRemotePage } from './remote/shim.js';
 import { RemoteGate } from './remote/RemoteGate.js';
 import './styles.css';
@@ -49,8 +50,10 @@ const isAvatar = window.location.hash.startsWith('#avatar');
 const isHologram = window.location.hash.startsWith('#hologram');
 // A fifth, at `#confirm`: the themed yes/no (src/main/services/confirm-window.ts). One channel.
 const isConfirm = window.location.hash.startsWith('#confirm');
-if (isAvatar || isHologram || isConfirm) {
-  document.body.classList.add(isAvatar ? 'avatar-mode' : isHologram ? 'hologram-mode' : 'confirm-mode');
+// A seventh, at `#link`: this machine's own LINK panel (src/main/services/satellite-window.ts, docs/15).
+const isLink = window.location.hash.startsWith('#link');
+if (isAvatar || isHologram || isConfirm || isLink) {
+  document.body.classList.add(isAvatar ? 'avatar-mode' : isHologram ? 'hologram-mode' : isLink ? 'link-mode' : 'confirm-mode');
   const ui = Number(new URLSearchParams(window.location.hash.split('?')[1] ?? '').get('ui')) || 1;
   document.documentElement.style.setProperty('--ui-scale', String(Math.min(3, Math.max(1, Math.round(ui)))));
 }
@@ -60,7 +63,7 @@ if (isAvatar || isHologram || isConfirm) {
  * (docs/08). It has no preload, so `window.skynet` is installed here, over the remote bridge, before
  * anything reads it; RemoteGate pairs and connects before the app mounts.
  */
-const remoteClient = !isAvatar && !isHologram && !isConfirm && isRemotePage() ? installRemoteBridge() : null;
+const remoteClient = !isAvatar && !isHologram && !isConfirm && !isLink && isRemotePage() ? installRemoteBridge() : null;
 
 /*
  * A sixth, at `#console`: the console (src/main/services/console-window.ts, docs/12), the window
@@ -68,7 +71,7 @@ const remoteClient = !isAvatar && !isHologram && !isConfirm && isRemotePage() ? 
  * reaches for from a phone. `#board` on a device still gives the board.
  */
 const wantsBoard = window.location.hash.startsWith('#board');
-const isConsole = window.location.hash.startsWith('#console') || (remoteClient !== null && !wantsBoard);
+const isConsole = !isLink && (window.location.hash.startsWith('#console') || (remoteClient !== null && !wantsBoard));
 if (isConsole) {
   document.body.classList.add('console-mode');
   const params = new URLSearchParams(window.location.hash.split('?')[1] ?? '');
@@ -87,7 +90,7 @@ compactQuery.addEventListener('change', applyCompact);
 
 createRoot(host).render(
   <StrictMode>
-    {isAvatar ? <AvatarApp /> : isHologram ? <HologramApp /> : isConfirm ? <ConfirmApp />
+    {isAvatar ? <AvatarApp /> : isHologram ? <HologramApp /> : isConfirm ? <ConfirmApp /> : isLink ? <LinkApp />
       : remoteClient ? <RemoteGate client={remoteClient}>{isConsole ? <ConsoleApp /> : <App />}</RemoteGate>
       : isConsole ? <ConsoleApp /> : <App />}
   </StrictMode>

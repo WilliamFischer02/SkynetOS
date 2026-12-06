@@ -14,6 +14,7 @@ import { resolve } from 'node:path';
 import { GLSL_SIMPLEX3 } from '../src/renderer/hologram/gl.js';
 import { GLOBE_PROGRAMS, ORB_GLSL } from '../src/renderer/hologram/globe.js';
 import { ORB_FIELD, orbDisplacement, type OrbDrive } from '../packages/shared/orb.js';
+import { LINK_GLOBE, LINK_MOON } from '../packages/shared/link-globe.js';
 
 /**
  * The globe as a map (2026-11-11): it turns the short way to face a pin, holds, and rejoins its
@@ -146,6 +147,30 @@ describe('the moons', () => {
       // A lap takes most of a minute or more.
       expect((2 * Math.PI) / Math.abs(m.speed)).toBeGreaterThan(50_000);
     }
+  });
+
+  it('the link\'s two bodies (2026-12-05, docs/15) are held to the same window: the laptop the largest moon, the PC larger again', () => {
+    // On the PC the laptop is one more moon, and the largest; on the laptop the PC is the globe beside the moon at the centre.
+    for (const body of [LINK_MOON, LINK_GLOBE]) {
+      // Whole in the square window from any side: the same limit the four moons are held to above.
+      expect(moonExtent(body)).toBeLessThan(1 / GLOBE_R);
+      // Clear of the centre's surface, with sky left over for the ribbon between the two.
+      expect(body.distance - body.radius).toBeGreaterThan(1.05);
+      // Slow: slower than any of the four.
+      expect((2 * Math.PI) / Math.abs(body.speed)).toBeGreaterThan(50_000);
+      for (const m of MOON_SPECS) {
+        expect(body.radius).toBeGreaterThan(m.radius);
+        expect(Math.abs(body.speed)).toBeLessThan(Math.abs(m.speed));
+        expect(body.incl).not.toBe(m.incl);
+      }
+      // A MoonBody carries it, as it carries a moon: on its orbit, at its distance.
+      const b = new MoonBody(body);
+      b.update([0, 0, 0, 1], 1000, 1000, false, false);
+      expect(Math.hypot(b.centre[0], b.centre[1], b.centre[2])).toBeCloseTo(body.distance, 5);
+      expect(b.phase).toBeCloseTo(body.phase + body.speed * 1000, 9);
+    }
+    expect(LINK_MOON.radius).toBeCloseTo(0.2, 5);
+    expect(LINK_GLOBE.radius).toBeGreaterThan(LINK_MOON.radius);
   });
 
   it('knows its own ids and nothing else', () => {

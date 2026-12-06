@@ -3,6 +3,7 @@ import { dirname, isAbsolute, join, relative } from 'node:path';
 import { app, Notification } from 'electron';
 import {
   describeTaskAction,
+  markSlot,
   nextRunFor,
   normaliseSchedulerState,
   planDispatch,
@@ -19,6 +20,8 @@ import { listBoards, loadBoard } from './board-store.js';
 import { startSession } from './session-manager.js';
 import { writeJournalNote } from './journal.js';
 import { expandPath, skynetRoot } from './target-resolver.js';
+import { manualTaskGate, runTaskOnPeer, taskGate } from './link.js';
+import { peerTaskRefusal } from '@shared/link.js';
 
 /**
  * The scheduler: runs `task.scheduled` nodes while SkynetOS is open. Roadmap M8, first half.
@@ -35,6 +38,13 @@ import { expandPath, skynetRoot } from './target-resolver.js';
  *
  * Nothing is registered with Windows. If SkynetOS is closed at 8 am, the morning run happens when
  * it next opens within the task's catch-up window, or not at all.
+ *
+ * TWO MACHINES (docs/15-LINK.md, 2026-12-05). SkynetOS open on the PC and the laptop used to fire
+ * every task twice. Now each due slot is asked of the link (`taskGate`, packages/shared/link.ts
+ * `scheduleGate`): run it here, hand it to the other machine as a `task` job, or leave it. While
+ * linked there is one clock, the PC's; the laptop's scheduler fires nothing by itself and spends
+ * each slot the PC has, so it never catches one up after the link drops. A machine that has never
+ * been paired with another runs everything, as before.
  */
 
 let timer: ReturnType<typeof setTimeout> | null = null;
@@ -147,13 +157,13 @@ async function tick(now = new Date()): Promise<void> {
   busy = true;
   try {
     const tasks = allTasks();
-    const planned = planRuns(tasks, readState(), now);
+    const planned = planRuns(tasks, readState(), now, undefined, (task) => taskGate(task.node));
     // Slots marked BEFORE anything starts: the one-run-per-slot rule survives a crash mid-run.
     writeState(planned.state);
 
     for (const decision of planned.decisions) {
       if (!decision.run) {
-        const quiet = decision.reason === 'no slot due' || decision.reason === 'disabled';
+        const quiet = decision.quiet === true || decision.reason === 'no slot due' || decision.reason === 'disabled';
         if (!quiet && lastSaid.get(decision.key) !== decision.reason) {
           console.log(`[scheduler] ${decision.key}: skipped — ${decision.reason}`);
         }
@@ -164,10 +174,12 @@ async function tick(now = new Date()): Promise<void> {
       const task = tasks.find((t) => t.key === decision.key);
       if (!task) continue;
       const mode = decision.mode ?? 'on-time';
-      console.log(`[scheduler] ${decision.key}: RUN (${mode}, slot ${decision.slot}) — ${describeTaskAction(resolveTaskAction(task.node))}`);
+      const peer = decision.where === 'peer';
+      console.log(`[scheduler] ${decision.key}: RUN${peer ? ' ON THE LAPTOP' : ''} (${mode}, slot ${decision.slot}) — ${describeTaskAction(resolveTaskAction(task.node))}`);
       let result: { ok: boolean; message: string };
       try {
-        result = await execute(task, mode, decision.slot ?? null);
+        // Handed over, the laptop runs ITS OWN copy of this task; only the key, the mode and the slot cross.
+        result = peer ? await runTaskOnPeer(task.key, mode, decision.slot ?? null) : await execute(task, mode, decision.slot ?? null);
       } catch (err) {
         result = { ok: false, message: (err as Error).message };
       }
@@ -204,14 +216,41 @@ export async function runTaskNow(boardId: string, nodeId: string): Promise<{ ok:
   const node = load.board.nodes.find((n) => n.id === nodeId);
   if (!node || node.kind !== 'task.scheduled') return { ok: false, message: 'THAT IS NOT A SCHEDULED TASK' };
   const key = `${boardId}.${nodeId}`;
-  console.log(`[scheduler] ${key}: RUN NOW (manual)`);
+  // Two machines: a task pinned to the other one is handed over or refused in words, never run on the wrong machine.
+  const gated = manualTaskGate(node);
+  if (gated.fire === 'no') return { ok: false, message: gated.reason };
+  console.log(`[scheduler] ${key}: RUN NOW (manual)${gated.fire === 'peer' ? ' ON THE LAPTOP' : ''}`);
   let result: { ok: boolean; message: string };
   try {
-    result = await execute({ key, boardId, node }, 'manual', null);
+    result = gated.fire === 'peer' ? await runTaskOnPeer(key, 'manual', null) : await execute({ key, boardId, node }, 'manual', null);
   } catch (err) {
     result = { ok: false, message: (err as Error).message };
   }
   writeState(recordResult(readState(), key, result, 'manual', new Date()));
+  return result;
+}
+
+/**
+ * The satellite: run one of this machine's own scheduled tasks because the PC's clock said so (a
+ * `task` job over the link). The key names a task on THIS machine's board; nothing else about the
+ * run comes from the PC. The slot is spent here first, so this machine's own clock cannot fire it
+ * again if the link drops a moment later.
+ */
+export async function runTaskForPeer(key: string, mode: RunMode, slot: string | null): Promise<{ ok: boolean; message: string }> {
+  const task = allTasks().find((t) => t.key === key);
+  // Not a task here, switched off here, or the PC's own by this machine's board: refused, whatever the PC asked.
+  const refusal = peerTaskRefusal(key, task?.node);
+  if (!task || refusal) return { ok: false, message: refusal ?? 'REFUSED' };
+  if (slot) writeState(markSlot(readState(), key, slot, new Date()));
+  console.log(`[scheduler] ${key}: RUN FOR THE PC (${mode}${slot ? `, slot ${slot}` : ''})`);
+  let result: { ok: boolean; message: string };
+  try {
+    result = await execute(task, mode, slot);
+  } catch (err) {
+    result = { ok: false, message: (err as Error).message };
+  }
+  console.log(`[scheduler] ${key}: ${result.ok ? 'ok' : 'FAILED'} — ${result.message}`);
+  writeState(recordResult(readState(), key, result, mode, new Date()));
   return result;
 }
 

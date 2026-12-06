@@ -2,7 +2,7 @@
 
 # FACE-BOOT
 
-Written for JARVIS Head, which reaches this repo only through github.com. Baked 2026-12-05T23:22:24.455Z on WILLIAM-DESKTOP.
+Written for JARVIS Head, which reaches this repo only through github.com. Baked 2026-12-06T07:20:10.989Z on WF_LAPTOPMAIN.
 
 In order: the codex index, mail waiting for the Face, what is broken on the board, and the state
 of the Hands. The Hands cannot hear you directly. Dictate a message and William carries it
@@ -418,21 +418,27 @@ laptop has.
 
 ## 3. Board truth
 
-Resolved against the disk of WILLIAM-DESKTOP at bake time. Another machine may differ.
+Resolved against the disk of WF_LAPTOPMAIN at bake time. Another machine may differ.
 
 | Board | File | Nodes | Traces | Unresolved | Provisional |
 |---|---|---:|---:|---:|---:|
-| SkynetOS Mainboard (`root`) | `board/root.board.json` | 79 | 42 | 0 | 24 |
+| SkynetOS Mainboard (`root`) | `board/root.board.json` | 79 | 42 | 6 | 24 |
 | DeductionOS (`deductionos`) | `board/deductionos/room.board.json` | 28 | 8 | 8 | 1 |
-| FinanceOS (`financeos`) | `board/financeos/room.board.json` | 27 | 4 | 4 | 4 |
+| FinanceOS (`financeos`) | `board/financeos/room.board.json` | 27 | 4 | 7 | 4 |
 | GameOS (`gameos`) | `board/gameos/room.board.json` | 32 | 10 | 8 | 1 |
-| MinecraftOS (`minecraftos`) | `board/minecraftos/room.board.json` | 80 | 24 | 6 | 3 |
-| PhantomOS (`phantomos`) | `board/phantomos/room.board.json` | 17 | 4 | 0 | 0 |
-| ScheduleOS (`scheduleos`) | `board/scheduleos/room.board.json` | 32 | 11 | 1 | 4 |
+| MinecraftOS (`minecraftos`) | `board/minecraftos/room.board.json` | 80 | 24 | 10 | 3 |
+| PhantomOS (`phantomos`) | `board/phantomos/room.board.json` | 17 | 4 | 11 | 0 |
+| ScheduleOS (`scheduleos`) | `board/scheduleos/room.board.json` | 32 | 11 | 3 | 4 |
 | StoryOS (`storyos`) | `board/storyos/room.board.json` | 25 | 7 | 7 | 0 |
 
-### Unresolved targets (34)
+### Unresolved targets (60)
 
+- `root` / F8 A SOCK IN MY DRAWER (`f_sock_in_my_drawer`, file.document): **MISSING** `Z:/DOWNLOADS/A Sock in my Drawer by William Fischer.docx`
+- `root` / S2 RESEARCH (`s_research`, store.explorer): **MISSING** `C:/dev/DirtyPlush/research`
+- `root` / S4 wfp-site-ops (`s_wfp_site_ops`, store.repo): **MISSING** `C:/dev/wfp-site-ops`
+- `root` / U6 THE AUDITOR (`u_drive_audit`, agent.audit): **MISSING** `D:/`
+- `root` / U8 PHANTOM DIRECTOR (`u_phantom_director`, agent.code): **MISSING** `C:/dev/AE-Phantom_Suite`
+- `root` / U9 JARVIS-CHESS (`u_jarvis_chess`, agent.code): **MISSING** `Z:/dev/JARVIS-Chess`
 - `deductionos` / U1 THE OBSERVER (`u1_observer`, agent.chat): **INVALID** `https://claude.ai/project/REPLACE_WITH_OBSERVER_PROJECT_ID`
 - `deductionos` / F1 The Observer's Curriculum (`f1_curriculum`, file.document): **INVALID** `C:/Users/REPLACE_ME/Documents/Deduction/observers-curriculum.md`
 - `deductionos` / F2 Mastery rubric (`f2_rubric`, file.document): **INVALID** `C:/Users/REPLACE_ME/Documents/Deduction/rubric.md`
@@ -445,6 +451,9 @@ Resolved against the disk of WILLIAM-DESKTOP at bake time. Another machine may d
 - `financeos` / J2 CREDIT CARD (`j2_credit`, link.url): **UNSET** `NO URL SET`
 - `financeos` / J3 LOAN (`j3_loan`, link.url): **UNSET** `NO URL SET`
 - `financeos` / J4 SAVINGS (`j4_savings`, link.url): **UNSET** `NO URL SET`
+- `financeos` / S1 LEDGER (`s1_ledger`, store.folder): **MISSING** `C:/dev/SkynetOS/private/finance`
+- `financeos` / S2 IMPORTS (`s2_imports`, store.folder): **MISSING** `C:/dev/SkynetOS/private/finance/imports`
+- `financeos` / F1 HOW THE LEDGER WORKS (`f1_readme`, file.document): **MISSING** `C:/dev/SkynetOS/private/finance/README.md`
 - `gameos` / U2 CC-FORGE (`u2_forge`, agent.code): **MISSING** `C:/dev/TruthQuestRetro/tools/forge`
 - `gameos` / S2 Models & assets (`s2_assets`, store.folder): **MISSING** `C:/dev/TruthQuestRetro/assets`
 - `gameos` / A1 TruthQuestRetro.exe (`a1_game_exe`, file.artifact): **MISSING** `C:/dev/TruthQuestRetro/build/**/TruthQuestRetro.exe`
@@ -453,13 +462,30 @@ Resolved against the disk of WILLIAM-DESKTOP at bake time. Another machine may d
 - `gameos` / E2 Open Forge (`e2_forge`, file.exe): **MISSING** `C:/dev/TruthQuestRetro/build/Release/Forge.exe`
 - `gameos` / D1 Handheld (`d1_handheld`, drive.room): **MISSING** `C:/dev/SkynetOS/board/gameos/handheld/room.board.json`
 - `gameos` / F1 TQR design doc (`f1_design`, file.document): **MISSING** `C:/dev/TruthQuestRetro/docs/design.md`
-- `minecraftos` / A1 thestalker.jar (`a1_jar_stalker`, file.artifact): **MISSING** `C:/dev/TheStalker/build/libs/*.jar`
-- `minecraftos` / A2 pacekeeper.jar (`a2_jar_pace`, file.artifact): **MISSING** `C:/dev/PaceKeeper/build/libs/*.jar`
+- `minecraftos` / U4 CC-TIMESERVED (`u4_agent_time`, agent.code): **MISSING** `C:/dev/TimeServed`
+- `minecraftos` / S4 TimeServed (`s4_repo_time`, store.repo): **MISSING** `C:/dev/TimeServed`
+- `minecraftos` / A4 timeserved.jar (`a4_jar_time`, file.artifact): **MISSING** `C:/dev/TimeServed/build/libs/*.jar`
 - `minecraftos` / P1 Goobtropolis (local test) (`p1_goobtropolis`, service.process): **MISSING** `C:/dev/GoobtropolisTest`
 - `minecraftos` / U5 CC-JOHNWICK (`u5_johnwick`, agent.code): **MISSING** `C:/dev/JohnWickMobs`
 - `minecraftos` / U6 CC-HURTCRAFT (`u6_hurtcraft`, agent.code): **MISSING** `C:/dev/Hurtcraft`
 - `minecraftos` / U7 CC-BLOBS (`u7_blobs`, agent.code): **MISSING** `C:/dev/TheBlobs`
+- `minecraftos` / U10 CC-JUST1NUDGE (`u10_agent_just1nudge`, agent.code): **MISSING** `C:/dev/Just1Nudge`
+- `minecraftos` / S6 Just1Nudge (`s6_repo_just1nudge`, store.repo): **MISSING** `C:/dev/Just1Nudge`
+- `minecraftos` / A6 just1nudge.jar (`a6_jar_just1nudge`, file.artifact): **MISSING** `C:/dev/Just1Nudge/build/libs/*.jar`
+- `phantomos` / S1 AE-PHANTOM_SUITE (`s_repo`, store.repo): **MISSING** `C:/dev/AE-Phantom_Suite`
+- `phantomos` / S2 PLUGINS (`s_plugins`, store.explorer): **MISSING** `C:/dev/AE-Phantom_Suite`
+- `phantomos` / F1 WINDOWS OWNER GUIDE (`f_owner_guide`, file.document): **MISSING** `C:/dev/AE-Phantom_Suite/docs/WINDOWS_OWNER_GUIDE.md`
+- `phantomos` / F2 OWNER WALKTHROUGH (`f_walkthrough`, file.document): **MISSING** `C:/dev/AE-Phantom_Suite/ops/OWNER_WALKTHROUGH.md`
+- `phantomos` / F3 BOARD (`f_board`, file.document): **MISSING** `C:/dev/AE-Phantom_Suite/ops/BOARD.md`
+- `phantomos` / F4 LAUNCH (`f_launch`, file.document): **MISSING** `C:/dev/AE-Phantom_Suite/ops/LAUNCH.md`
+- `phantomos` / F5 DIRECTOR HANDOFF (`f_director_handoff`, file.document): **MISSING** `C:/dev/AE-Phantom_Suite/ops/DIRECTOR_HANDOFF.md`
+- `phantomos` / F6 AGENT ORG (`f_agent_org`, file.document): **MISSING** `C:/dev/AE-Phantom_Suite/ops/AGENT_ORG.md`
+- `phantomos` / F7 RESEARCH DIGEST (`f_digest`, file.document): **MISSING** `C:/dev/AE-Phantom_Suite/research/DIGEST.md`
+- `phantomos` / S3 REQUESTS (`s_requests`, store.folder): **MISSING** `C:/dev/AE-Phantom_Suite/ops/requests`
+- `phantomos` / S4 DIRECTIVES (`s_directives`, store.folder): **MISSING** `C:/dev/AE-Phantom_Suite/ops/directives`
 - `scheduleos` / J1 WEEK VIEW (`j_week`, link.url): **INVALID** `file:///C:/dev/SkynetOS/schedule/week.html`
+- `scheduleos` / F2 TIME MODEL (`f_model`, file.document): **MISSING** `C:/dev/SkynetOS/codex/drops/skynetos-drop-2026-09-25-financeos-scheduleos/specs/schedule-model.md`
+- `scheduleos` / F3 HABITS.JSON (`f_habits`, file.document): **MISSING** `C:/dev/SkynetOS/private/schedule/reclaim/habits.json`
 - `storyos` / U1 SITW EDITOR (`u1_witw`, agent.chat): **INVALID** `https://claude.ai/project/REPLACE_WITH_SITW_PROJECT_ID`
 - `storyos` / F1 Something In The Woods.docx (`f1_witw_doc`, file.document): **INVALID** `C:/Users/REPLACE_ME/Documents/Novels/SomethingInTheWoods.docx`
 - `storyos` / S1 SITW working files (`s1_witw_folder`, store.folder): **INVALID** `C:/Users/REPLACE_ME/Documents/Novels/SomethingInTheWoods`

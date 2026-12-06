@@ -515,6 +515,11 @@
           "maximum": 48,
           "description": "task.scheduled: a slot missed while the app was closed still runs once if the app opens within this many hours. Default 4."
         },
+        "machine": {
+          "type": "string",
+          "enum": ["primary", "satellite", "auto"],
+          "description": "task.scheduled, with two machines linked (docs/15-LINK.md): which one runs it. primary is the PC and the default; satellite is the laptop; auto is whichever has room."
+        },
         "text": {
           "type": "string"
         },

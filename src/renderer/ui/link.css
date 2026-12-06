@@ -1,0 +1,35 @@
+/*
+ * LINK (docs/15-LINK.md): the panel in LOOK → SYSTEM, and the satellite's own LINK window (#link).
+ * The board's chrome rules hold here too (docs/02 anti-mush): whole --p units, no blur, no gradient.
+ */
+.link-panel { margin-top: var(--gap); padding-top: var(--gap); border-top: var(--p) solid var(--copper-dark); }
+.link-role { color: var(--signal); }
+.link-field { display: flex; gap: var(--gap); align-items: stretch; }
+.link-input {
+  flex: 1;
+  min-width: 0;
+  font: inherit;
+  text-transform: none;
+  padding: 0 calc(2 * var(--gap));
+  min-height: calc(24 * var(--p));
+  background: var(--mask-dark);
+  color: var(--silk);
+  border: var(--p) solid var(--copper-dark);
+}
+.link-input:focus-visible { outline: var(--p) solid var(--signal); outline-offset: var(--p); }
+.link-input.code { text-transform: uppercase; letter-spacing: calc(2 * var(--p)); }
+.link-buttons { display: flex; flex-wrap: wrap; gap: var(--gap); align-items: center; }
+.link-peer { color: var(--silk); }
+.link-peer.state-linked { color: var(--ok); }
+.link-peer.state-old,
+.link-peer.state-linking { color: var(--warn); }
+.link-peer.state-offline,
+.link-peer.state-refused,
+.link-peer.state-unpaired { color: var(--fault); }
+
+/* The satellite's own window: the panel, alone, on the board's ground. */
+body.link-mode { margin: 0; background: var(--mask-dark); color: var(--silk); overflow: auto; }
+body.link-mode #root { min-height: 100vh; }
+.link-app { padding: calc(3 * var(--pad)); display: flex; flex-direction: column; gap: calc(2 * var(--gap)); font-size: var(--f); }
+.link-title { color: var(--copper); }
+.link-panel.standalone { border-top: 0; margin-top: 0; padding-top: 0; }

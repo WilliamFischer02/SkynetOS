@@ -100,6 +100,8 @@ import { converse, jarvisConversation } from './services/converse.js';
 import { planAndRun } from './services/planner.js';
 import { noteVisit, readVisits } from './services/visits.js';
 import { refuseDialogWhenRemote, runAsRemote } from './services/remote-context.js';
+import { applyLinkSettings, linkStatus, pairWithPrimary, runSplitTests, unpairFromPrimary } from './services/link.js';
+import { forgetPcPage, isLinkSender, showLinkWindow } from './services/satellite-window.js';
 import { avatarDir, loadAvatar } from './services/avatar-frames.js';
 import { avatarsEnabled, faceCount, openPreviewFace, refreshFaces } from './services/avatar-window.js';
 import { watchNodeMoods } from './services/avatar-mood.js';
@@ -800,6 +802,28 @@ const handlers: Handlers = {
   'remote:revoke': (deviceId) => revokeDevice(String(deviceId)),
   'remote:tailscaleServe': () => runTailscaleServe(),
 
+  // The link (docs/15-LINK.md). Desktop-only: in neither AGENT_METHODS nor REMOTE_METHODS.
+  'link:status': () => linkStatus(),
+  'link:set': async (patch) => {
+    const applied = await applyLinkSettings((patch && typeof patch === 'object' ? patch : {}) as { role?: unknown; primaryUrl?: unknown; wslRunner?: unknown });
+    // A new address or a machine that is no longer a satellite holds no token: its page's copy goes too.
+    if (applied.ok && applied.settings.role === 'satellite' && !applied.paired) forgetPcPage();
+    return applied;
+  },
+  'link:pair': async (code) => {
+    const paired = await pairWithPrimary(String(code ?? ''));
+    // Paired: the PC's console opens here at once, which is what the pairing was for.
+    if (paired.ok) showLinkWindow('pc');
+    return paired;
+  },
+  'link:unpair': () => {
+    const done = unpairFromPrimary();
+    forgetPcPage();
+    return done;
+  },
+  'link:runTests': () => runSplitTests(),
+  'link:show': (which) => showLinkWindow(which === 'local' ? 'local' : 'pc'),
+
   // Manual (gesture) control. Desktop-only, and `vision:*` is refused from any sender but the
   // vision window itself — see registerIpc below.
   'gesture:status': () => visionStatus(),
@@ -1111,6 +1135,15 @@ export function registerIpc(): void {
         // The matrix (2026-12-05): it reads what the boards point at and what is in focus. Not a face or chat window's.
         if (channel === 'vault:matrix' && event.sender !== boardWindow()?.webContents && !isHologramSender(event.sender)) {
           throw new Error(`"${channel}" MAY ONLY BE CALLED BY THE BOARD WINDOW OR THE JARVIS WINDOW`);
+        }
+        /*
+         * The link (docs/15-LINK.md; docs/07 § The link): the board window and this machine's own LINK
+         * window, nobody else with the bridge. The console may read it and bring a window forward.
+         * A paired device and an agent do not come this way, and have no `link:*` in their lists.
+         */
+        if (channel.startsWith('link:') && event.sender !== boardWindow()?.webContents && !isLinkSender(event.sender)
+          && !((channel === 'link:status' || channel === 'link:show') && isConsoleSender(event.sender))) {
+          throw new Error(`"${channel}" MAY ONLY BE CALLED BY THE BOARD WINDOW OR THE LINK WINDOW`);
         }
         if (isGestureOsMethod(channel) && event.sender !== boardWindow()?.webContents && !isHologramSender(event.sender)) {
           throw new Error(`"${channel}" MAY ONLY BE CALLED BY THE BOARD WINDOW OR THE JARVIS WINDOW`);

@@ -144,7 +144,22 @@ export interface RunDecision {
   reason: string;
   slot?: string;
   mode?: RunMode;
+  /** With two machines linked (docs/15-LINK.md): run it `here`, or hand it to the other machine (`peer`). Absent is here. */
+  where?: 'here' | 'peer';
+  /** A skip that is the ordinary state of things (the other machine has it): not worth a log line. */
+  quiet?: boolean;
 }
+
+/**
+ * Whose task a due slot is, with two machines (packages/shared/link.ts `scheduleGate`, restated here
+ * so this module does not import the link). `no` and `quiet`: the other machine runs it, and the
+ * slot is spent HERE as well, so this machine never catches it up later when the link has dropped.
+ * `no` and not quiet: it is waiting for a machine that is not there; the slot is left unspent and
+ * asked about again next tick, inside the task's catch-up window.
+ */
+export type RunGate =
+  | { fire: 'here' | 'peer'; reason: string }
+  | { fire: 'no'; reason: string; quiet: boolean };
 
 export function catchUpWindowMs(node: Pick<BoardNode, 'catchUpHours'>): number {
   const hours = typeof node.catchUpHours === 'number' && Number.isFinite(node.catchUpHours)
@@ -165,7 +180,8 @@ export function planRuns(
   tasks: readonly ScheduledTask[],
   state: SchedulerState,
   now: Date,
-  maxPerDay = MAX_SCHEDULED_RUNS_PER_DAY
+  maxPerDay = MAX_SCHEDULED_RUNS_PER_DAY,
+  gate?: (task: ScheduledTask) => RunGate
 ): { decisions: RunDecision[]; state: SchedulerState } {
   const next: SchedulerState = {
     version: 1,
@@ -194,6 +210,14 @@ export function planRuns(
     const today = next.runs.filter((r) => sameLocalDay(new Date(r), now)).length;
     if (today >= maxPerDay) { skip(`daily cap of ${maxPerDay} scheduled runs reached`); continue; }
 
+    // Two machines: is this slot this machine's to run, to hand over, or not its at all?
+    const gated = gate?.(task);
+    if (gated?.fire === 'no') {
+      if (gated.quiet) entry.lastSlot = slot.toISOString();
+      decisions.push({ key: task.key, run: false, reason: gated.reason, quiet: gated.quiet });
+      continue;
+    }
+
     const mode: RunMode = now.getTime() - slot.getTime() <= ON_TIME_MS ? 'on-time' : 'catch-up';
     entry.lastSlot = slot.toISOString();
     next.runs.push(now.toISOString());
@@ -202,11 +226,24 @@ export function planRuns(
       run: true,
       reason: mode === 'on-time' ? 'due now' : 'missed while SkynetOS was closed — catching up once',
       slot: slot.toISOString(),
-      mode
+      mode,
+      ...(gated ? { where: gated.fire } : {})
     });
   }
   // Tasks deleted from the board are forgotten with their history.
   return { decisions, state: next };
+}
+
+/**
+ * A slot run HERE FOR THE OTHER MACHINE (a `task` job over the link) is spent here too: marked at
+ * once, so this machine's own clock cannot fire the same slot a second later if the link drops.
+ * Never moves a mark backwards.
+ */
+export function markSlot(state: SchedulerState, key: string, slot: string, at: Date): SchedulerState {
+  if (!Number.isFinite(Date.parse(slot))) return state;
+  const entry = state.tasks[key] ?? { firstSeen: at.toISOString() };
+  if (entry.lastSlot && Date.parse(entry.lastSlot) >= Date.parse(slot)) return state;
+  return { ...state, tasks: { ...state.tasks, [key]: { ...entry, lastSlot: new Date(slot).toISOString() } } };
 }
 
 export function recordResult(

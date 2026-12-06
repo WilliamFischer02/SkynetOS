@@ -1119,6 +1119,41 @@ trails are thinner and dimmer on the far side; a moon's rim brightens as it come
 in `test/hologram-globe.test.ts` and `test/globe-atlas.test.ts`. Nothing new is read or written: the
 moon is a function of the path, like the pin.
 
+**The link on the globe (built 2026-12-05; NOT YET SEEN ON A SCREEN: it has passed the typecheck
+and its unit tests, and nothing of it has been drawn on a GPU or looked at).** docs/15-LINK.md pairs
+two machines: the PC is the primary, the laptop the satellite. Main tells this window what to draw
+with `hologram:link` (a `LinkView`, read through `parseLinkView`; a payload that does not read is a
+solo machine). A solo machine, which is the default, is drawn exactly as before: no new body, no new
+light, no new element, one null check a frame (held call for call against a recording WebGL in
+`test/hologram-link.test.ts`). **On the PC** the centre stays the globe and the laptop is one more
+moon, the largest: 0.2 of the globe's radius where the four are 0.10 to 0.12, 1.41 radii out on its
+own inclined orbit, a lap every 105 seconds, with its own track, through the same disc, grid and
+points as the others and held to the same window limit (`moonExtent`). **On the laptop** this
+machine is the moon: the centre wears the moons' 30 degree grid on the same surface, so pins, the
+land and the Workbench are where they were (the 15 degree grid comes back as the Workbench's camera
+goes in, because the wall inside is read on it), and the other body is the PC, 0.26 of a radius at
+1.35 radii, drawn with the globe's dense grid so it reads as the main globe seen from its moon. One
+small line under the session readout says `<NAME> · THE MOON`. **The ribbon** is light between the
+two facing surfaces, written into the same pass as the trails and tendrils, so it dithers into the
+same blues. Linked: whole and steady, with a pulse crossing every 1.6 seconds the way work is moving
+(out, in, or one each way), or a slow breathing when nothing is moving. Linked to a SkynetOS older
+than the link: whole, dimmer, never pulsing. Dialling: dashes marching out from the centre. Offline
+or refused: the other body is a ghost at 0.3 of its light and the ribbon is a short stub that
+trails off; never paired: a ghost and no ribbon at all. A link that is not there is never drawn as
+one. Reduced motion: nothing travels, marches or breathes, and the state still reads as whole,
+dashed, a stub or nothing. The peer's CPU, when it was read, brightens its body by up to a fifth;
+nothing else is driven by it. **The label** beside the other body is `peerLine` (`WF_LAPTOPMAIN ·
+LINKED · CPU 12%`; no machine's name in stream mode), placed each frame in whole pixels on the
+body's outer side, off the corner readouts and the caption's first rising line, and never on the
+centre panel while something is at the centre (with no clear place it is hidden, which in the
+default 480 window is whenever a panel is open). Inside the Workbench the body, its track, its
+ribbon and its label go with the rest of the orbit; the orbit layer is not told about it. No buffer
+or program is made for any of this (both grids already existed), so a role that changes while the
+window is open has nothing to free. Every decision is pure, in `packages/shared/link-globe.ts`
+(`LINK_MOON`, `LINK_GLOBE`, `linkRibbon`, `linkSpan`, `placeLabel`); `globe.ts` draws it
+(`setLink`, `pushLink`, `peerAnchor`), `HologramApp.tsx` places the words (`LinkLabel`). The 2D
+fallback draws none of it.
+
 **Frame-time readout (built 2026-09-27).** `Ctrl+Shift+P` in the window, or `SKYNET_PERF=1`
 (which adds `perf=1` to the window's URL), shows a tiny monospace line in the top-left corner: fps,
 frame ms p50/p95 over the last two seconds, and how many content repaints the 8 ms budget skipped

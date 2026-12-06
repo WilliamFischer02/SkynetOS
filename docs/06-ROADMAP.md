@@ -2036,3 +2036,24 @@ a tag and a link to another note, sees the new line between the two dots, and ta
 Ctrl+Z. The count of notes alone is on screen, and after he applies the proposed references it reads
 0, or names each note that could not be connected and why.
 
+
+## M16 — The link: the PC and the laptop as one SkynetOS — **slice 1 built 2026-12-05, never run between the two machines**
+
+docs/15-LINK.md is the design. The laptop pairs with the PC as its satellite over the docs/08 bridge:
+it shows the PC's console in a window, takes `task` and `tests` jobs from the PC, and reports its
+load every 5 s. The PC's scheduler asks a gate about each due slot (one clock, so nothing fires
+twice), a `task.scheduled` node may say `machine: primary | satellite | auto`, `npm test` can be cut
+between the two by free processors, and the laptop's WSL runner is held awake while SkynetOS is open.
+On JARVIS' globe the laptop is the largest moon on the PC, and the centred moon on the laptop, with a
+ribbon between the two.
+
+- [x] Roles, frames, placement, the gate, the cut: `packages/shared/link.ts`, `test/link.test.ts`
+- [x] The wire, on the docs/08 socket: `link-host.ts`, `link-client.ts`, `test/link-wire.test.ts`
+- [x] The scheduler's gate, `markSlot`, RUN NOW by pin: `test/schedule.test.ts`
+- [x] The laptop's windows and the LINK panel (LOOK → SYSTEM, and `#link`)
+- [x] The runner's state and the WSL hold: `link-runner.ts`, `docs/guides/two-machine-ci.md`
+- [x] The other machine on the globe: `packages/shared/link-globe.ts`
+- [ ] **Paired and run between the two real machines** (William: docs/15 § Setting it up)
+- [ ] Seen: the PC window on the laptop, the moon on the PC's globe, the centred moon on the laptop's
+- [ ] A split test run timed against one machine
+- [ ] Later slices (docs/15 § Later): laptop-run agents in the PC's console; hold a quit while the runner is busy; verify, not only test, across both

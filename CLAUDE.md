@@ -2,7 +2,7 @@
 
 You are building SkynetOS: a Windows desktop app that renders an overhead pixel-art motherboard, where every visual component is bound to a real agent, repo, folder, or file on this machine.
 
-Read `docs/01-ARCHITECTURE.md` through `docs/07-SECURITY.md` before writing code. `docs/09-RELEASE.md` is the installed program: where its data lives, and how it updates. They are normative, not suggestions. `docs/08-REMOTE.md` is the design for iPhone remote control (M9): normative for how it must be built, and not yet built. `docs/10-EMAIL.md` is the mail hub (M12). `docs/11-JARVIS-VOICE.md` is JARVIS Voice (M13): the hologram window, speech, voice profiles and desktop control, with its rules in docs/07 § JARVIS Voice. `docs/12-CONSOLE.md` is the console (M14): the window that opens at launch, every agent as a tab in a terminal SkynetOS owns, with its rules in docs/07 § The console.
+Read `docs/01-ARCHITECTURE.md` through `docs/07-SECURITY.md` before writing code. `docs/09-RELEASE.md` is the installed program: where its data lives, and how it updates. They are normative, not suggestions. `docs/08-REMOTE.md` is the design for iPhone remote control (M9): normative for how it must be built, and not yet built. `docs/10-EMAIL.md` is the mail hub (M12). `docs/11-JARVIS-VOICE.md` is JARVIS Voice (M13): the hologram window, speech, voice profiles and desktop control, with its rules in docs/07 § JARVIS Voice. `docs/12-CONSOLE.md` is the console (M14): the window that opens at launch, every agent as a tab in a terminal SkynetOS owns, with its rules in docs/07 § The console. `docs/15-LINK.md` is the link (M16): the PC as the primary and the laptop as its satellite, one clock for scheduled tasks, work handed over as a closed list of jobs, with its rules in docs/07 § The link.
 
 ---
 
@@ -54,6 +54,7 @@ npm run build           # the same build for the current version (alias of npm r
 - **Electron `startDrag` on Windows** kills in-app drop targets for the same gesture. Distinguish drag-out (from the node's file badge) from drag-to-move (from the node body) at the DOM level, with different handles.
 - **`Start-Process -Verb RunAs`** triggers a UAC prompt every launch. Default agent nodes to non-elevated. `elevated: true` is opt-in per node and must be visibly indicated on the sprite.
 - **File watchers on network/OneDrive paths** are unreliable. Fall back to polling with a 5s interval when the path is not on a local fixed disk.
+- **Two machines run one schedule.** SkynetOS open on the PC and the laptop used to fire every task twice. Each due slot now goes through the link's gate (`taskGate`, docs/15): anything else that fires a `task.scheduled` node must ask it too.
 - **`claude --resume <id>`** is how an agent node reattaches to its prior conversation. Persist the session id per node in `sessions.db`, not in the board JSON.
 - **A session started from under Claude Code** inherits `CLAUDE_CODE_CHILD_SESSION` and then never saves its conversation. Embedded launches scrub it (`childEnv`, packages/shared/agent-state.ts); anything else that spawns `claude` must too.
 - **node-pty gives `undefined`, not `null`, as the exit code of a killed process.** Bound to SQLite it is an uncaught exception in main (2026-11-28, on STOP). Coerce at the edge.

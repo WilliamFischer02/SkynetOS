@@ -246,6 +246,13 @@ refused what types into or answers one or stops something (Security, 9).
 **Exit for M9:** on mobile data, summon JARVIS onto a node from the phone, watch the terminal open
 on the desktop, and read the away report while it works. This has not been run yet.
 
+## A second computer as a satellite (docs/15, 2026-12-05)
+
+A laptop running SkynetOS pairs the same way with one more word (`kind: "satellite"`), shows this
+PC's console in a window of its own, and keeps a second connection on the same socket that carries
+`link` frames instead of calls. Everything in this document holds for it. What is added (the frames,
+the two jobs, the scheduler's gate, the globe) is docs/15-LINK.md, and its rules are docs/07 § The link.
+
 ## Still open
 
 1. **Photos from the phone into a prompt.** They are not files on the PC's disk, so the PC needs an

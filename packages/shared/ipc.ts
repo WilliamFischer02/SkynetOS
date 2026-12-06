@@ -79,6 +79,7 @@ import type { GestureOsReply, GestureOsStatus } from './gesture-os-status.js';
 import type { VaultGraphResult } from './vault-graph.js';
 import type { VaultLinksApplyResult, VaultLinksPlanResult, VaultLinksUndoResult } from './vault-links.js';
 import type { MatrixAsk, MatrixResult } from './matrix-focus.js';
+import type { LinkStatusView, LinkView } from './link.js';
 
 /** What a board file's load attempt produced. A failure is data, not an exception. */
 export type BoardLoad =
@@ -728,6 +729,24 @@ export interface SkynetApi {
   'remote:tailscaleServe': () => { ok: boolean; output?: string; error?: string };
 
   /*
+   * --- the link: two machines, one SkynetOS (docs/15-LINK.md). ALL DESKTOP-ONLY, like `remote:*`:
+   * in neither AGENT_METHODS nor REMOTE_METHODS. No agent and no paired device can make a machine a
+   * satellite, point one at another address, pair or unpair it, or start work on the other machine.
+   */
+  /** The LINK panel in one read: this machine's role, the other machine, the runner, recent jobs. */
+  'link:status': () => LinkStatusView;
+  /** The three settings (`link` in settings.json): role, the PC's tailnet address, the runner keepalive. */
+  'link:set': (patch: { role?: 'solo' | 'satellite'; primaryUrl?: string; wslRunner?: boolean }) => LinkStatusView & { ok: boolean; error?: string };
+  /** The laptop: trade the one-time code from the PC's REMOTE panel for this machine's token, as a satellite. */
+  'link:pair': (code: string) => { ok: boolean; error?: string };
+  /** The laptop: forget the pairing on this side. */
+  'link:unpair': () => { ok: boolean };
+  /** The PC: the repo's test suite, cut between the two machines by what each has free. */
+  'link:runTests': () => { ok: boolean; message: string };
+  /** The laptop: bring a window forward. `pc` is the PC's console in its window here; `local` is this laptop's own console. */
+  'link:show': (which: 'pc' | 'local') => { ok: boolean; error?: string };
+
+  /*
    * --- vision: the cameras, for manual (gesture) control. ALL DESKTOP-ONLY.
    *
    * None of these is in AGENT_METHODS or REMOTE_METHODS, and the reasoning is stronger than for
@@ -1171,6 +1190,13 @@ export const CHANNELS = [
   'remote:pairCode',
   'remote:revoke',
   'remote:tailscaleServe',
+  // 2026-12-05: the link (docs/15-LINK.md). Desktop-only, every one (test/link-contract.test.ts).
+  'link:status',
+  'link:set',
+  'link:pair',
+  'link:unpair',
+  'link:runTests',
+  'link:show',
   'gesture:status',
   'gesture:setEnabled',
   'vision:report',
@@ -1953,6 +1979,14 @@ export interface SkynetEvents {
   'hologram:scene': HoloScene;
   // 2026-12-05: which globe files say they belong together (imports, links), for the islands (docs/14 § Islands and inks).
   'hologram:relations': GlobeRelations;
+  /**
+   * 2026-12-05: the other machine (docs/15-LINK.md): this one's role, the peer's state and which way
+   * work is moving. The JARVIS window only; it draws the laptop as the largest moon, or, on the
+   * laptop, the moon at the centre and the PC as the globe beside it.
+   */
+  'hologram:link': LinkView;
+  /** The same link, whole, for the LINK panel. The board and console windows of THIS machine only; never a device. */
+  'link:state': LinkStatusView;
   /** A spoken command that presses a control in the hologram window. Hologram only. */
   'hologram:control': HologramControl;
   /** One turn at a time: the phase, the step, what was heard, a question, a held sentence. Board and hologram. */
@@ -2018,7 +2052,7 @@ export interface SkynetEvents {
 
 export type EventName = keyof SkynetEvents;
 
-export const EVENTS = ['sessions:changed', 'services:changed', 'files:changed', 'mail:dispatched', 'monitor:open', 'schedule:calendar', 'away:state', 'away:log', 'avatar:changed', 'avatar:mood', 'avatar:nodeMood', 'gesture:event', 'gesture:state', 'voice:state', 'voice:wake', 'voice:heard', 'voice:listen', 'voice:record', 'speech:state', 'desktop:state', 'update:state', 'speech:levels', 'voice:levels', 'hologram:scene', 'hologram:relations', 'hologram:control', 'dictate:state', 'desktop:recordState', 'window:changed', 'turn:state', 'console:status', 'console:data', 'console:focus', 'console:feed', 'console:group', 'console:prefs', 'console:requests', 'console:jarvis', 'gestureOs:state', 'workbench:hands', 'workbench:world', 'workbench:since', 'workbench:agents'] as const satisfies readonly EventName[];
+export const EVENTS = ['sessions:changed', 'services:changed', 'files:changed', 'mail:dispatched', 'monitor:open', 'schedule:calendar', 'away:state', 'away:log', 'avatar:changed', 'avatar:mood', 'avatar:nodeMood', 'gesture:event', 'gesture:state', 'voice:state', 'voice:wake', 'voice:heard', 'voice:listen', 'voice:record', 'speech:state', 'desktop:state', 'update:state', 'speech:levels', 'voice:levels', 'hologram:scene', 'hologram:relations', 'hologram:link', 'link:state', 'hologram:control', 'dictate:state', 'desktop:recordState', 'window:changed', 'turn:state', 'console:status', 'console:data', 'console:focus', 'console:feed', 'console:group', 'console:prefs', 'console:requests', 'console:jarvis', 'gestureOs:state', 'workbench:hands', 'workbench:world', 'workbench:since', 'workbench:agents'] as const satisfies readonly EventName[];
 
 /**
  * THE WORKBENCH'S EVENTS, all of them: hands, the map, what changed, the agents. Each is sent by

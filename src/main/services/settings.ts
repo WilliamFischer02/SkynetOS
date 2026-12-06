@@ -1,3 +1,4 @@
+import { LINK_DEFAULTS, normaliseLinkSettings, type LinkSettings } from '@shared/link.js';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
@@ -218,6 +219,15 @@ export interface Settings {
    * JSON or the repo (docs/07 § ScheduleOS). Default none.
    */
   schedule: ScheduleSettings;
+
+  /**
+   * The link (docs/15-LINK.md; packages/shared/link.ts): whether THIS machine is a satellite (the
+   * laptop, the moon), the PC's tailnet address it dials, and whether it keeps its WSL runner
+   * awake. Per machine, like everything here. A PC needs nothing set: it is the primary because a
+   * satellite paired with it. Written by the user-only `link:set` and by hand; no agent and no
+   * device can turn a machine into a satellite or point one somewhere else.
+   */
+  link: LinkSettings;
 }
 
 /**
@@ -275,7 +285,8 @@ const DEFAULTS: Settings = {
   converse: { ...DEFAULT_CONVERSE },
   desktop: { ...DEFAULT_DESKTOP },
   tray: { ...DEFAULT_TRAY },
-  console: { primary: true }
+  console: { primary: true },
+  link: { ...LINK_DEFAULTS }
 };
 
 let cached: Settings | null = null;
@@ -332,7 +343,9 @@ export function getSettings(): Settings {
       // "auto", 1, 2 or 3; a hand-typed 4, "big" or 1.5 is `auto` rather than a broken chrome.
       uiScale: clampUiScale(parsed.uiScale),
       // Only https (or webcal, read as https) survives; anything else is dropped, never fetched.
-      schedule: normaliseScheduleSettings(parsed.schedule)
+      schedule: normaliseScheduleSettings(parsed.schedule),
+      // A satellite only with a tailnet (or loopback) address to dial; anything else is a solo machine.
+      link: normaliseLinkSettings(parsed.link)
     };
     // A hand-edited plan is free text until it is checked. An unrecognised one becomes null,
     // which means "no budget" — better than silently metering against the wrong ceiling.
@@ -537,6 +550,27 @@ export function setVoiceEnabled(on: boolean): { ok: boolean; error?: string } {
   } catch (err) {
     return { ok: false, error: `COULD NOT WRITE ${settingsFile()} — ${(err as Error).message}` };
   }
+}
+
+/**
+ * The link's three settings (docs/15-LINK.md), each checked: the role, the PC's address (tailnet
+ * https or loopback, nothing else is kept), and the runner keepalive. User-only, as `remote` is.
+ */
+export function setLinkSettings(patch: { role?: unknown; primaryUrl?: unknown; wslRunner?: unknown }): { ok: boolean; error?: string } {
+  const s = getSettings();
+  const wanted = {
+    role: patch.role !== undefined ? patch.role : s.link.role,
+    primaryUrl: patch.primaryUrl !== undefined ? patch.primaryUrl : s.link.primaryUrl,
+    wslRunner: patch.wslRunner !== undefined ? patch.wslRunner : s.link.wslRunner
+  };
+  const next = normaliseLinkSettings(wanted);
+  if (typeof wanted.primaryUrl === 'string' && wanted.primaryUrl.trim() !== '' && next.primaryUrl === '') {
+    return { ok: false, error: "NOT THE PC'S TAILNET ADDRESS — it looks like https://<pc>.<tailnet>.ts.net" };
+  }
+  if (wanted.role === 'satellite' && next.role !== 'satellite') {
+    return { ok: false, error: "SET THE PC'S ADDRESS FIRST — a satellite needs somewhere to dial" };
+  }
+  return writeSwitch({ ...s, link: next });
 }
 
 /** One switch each for the JARVIS Voice blocks (docs/11). The rest of each block is file-only. */

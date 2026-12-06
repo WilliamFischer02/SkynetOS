@@ -281,7 +281,9 @@ describe('the policy: what destroys, discards or grants authority asks first; op
   it('ASKS: every call of each of these goes through the gate', () => {
     expect([...ASKS].sort()).toEqual([
       'app:setAutostart', 'away:setMode', 'away:sleepNow', 'console:voice', 'desktop:recordStart', 'desktop:setEnabled', 'dictate:toggle',
-      'gesture:deleteGesture', 'gesture:repair', 'mailbox:archive', 'mailbox:send', 'models:setFableReset', 'phantom:approve', 'phantom:dismiss',
+      'gesture:deleteGesture', 'gesture:repair',
+      // 2026-12-05, the link (docs/15): becoming a satellite, pairing, unpairing, and a test run on both machines.
+      'link:pair', 'link:runTests', 'link:set', 'link:unpair', 'mailbox:archive', 'mailbox:send', 'models:setFableReset', 'phantom:approve', 'phantom:dismiss',
       'profile:record', 'remote:pairCode', 'remote:revoke', 'remote:setEnabled', 'service:stop', 'session:stop', 'settings:setPlan', 'update:install',
       'voice:setEnabled'
     ]);
@@ -345,7 +347,7 @@ describe('the policy: what destroys, discards or grants authority asks first; op
       'gestureOs:check', 'gestureOs:pause', 'gestureOs:resume', 'gestureOs:setEnabled',
       // 2026-11-30, wave 3: `hologram:deed`. A deed from inside the globe opens, shows or starts, and does not ask.
       'hologram:control', 'hologram:deed', 'hologram:open', 'hologram:runAction', 'hologram:setEnabled', 'hologram:shutdown', 'hologram:split',
-      'ingest:create', 'jarvis:summon', 'node:add', 'node:open', 'node:paste', 'pick:target',
+      'ingest:create', 'jarvis:summon', 'link:show', 'node:add', 'node:open', 'node:paste', 'pick:target',
       'profile:create', 'profile:play', 'profile:setText', 'prompt:build', 'prompt:pickFiles', 'prompt:send', 'remote:tailscaleServe',
       'service:start', 'session:start', 'settings:addUsageReadings',
       'speech:say', 'speech:setBackend', 'speech:setEnabled', 'speech:setVoice', 'speech:stop',
@@ -426,7 +428,7 @@ describe('the policy: what destroys, discards or grants authority asks first; op
     expect(read('src/renderer/ui/armedConfirm.ts').replace(/\r?\n \* /g, ' ')).toContain('THE RULE: while hands are armed, anything that destroys, discards or grants authority asks first; opening and starting things does not.');
   });
 
-  it('the gate is used nowhere else: nineteen calls, in the ten files the policy names', () => {
+  it('the gate is used nowhere else: twenty-five calls, in the eleven files the policy names', () => {
     const using = files.filter((file) => !file.endsWith('armedConfirm.ts')).map((file) => ({ file: short(file), n: text.get(file)!.split('confirmIfArmed(').length - 1 })).filter((f) => f.n > 0);
     expect(Object.fromEntries(using.map((f) => [f.file, f.n]))).toEqual({
       'store/useBoardStore.ts': 5,
@@ -434,6 +436,8 @@ describe('the policy: what destroys, discards or grants authority asks first; op
       'ui/AwayScreen.tsx': 2,
       'ui/FableCores.tsx': 1,
       'ui/GestureCatalogue.tsx': 2,
+      // 2026-12-05: the LINK panel (role, address, pair, unpair, the runner, a test run on both machines).
+      'ui/LinkPanel.tsx': 6,
       'ui/Mailbox.tsx': 2,
       'ui/PlanDialog.tsx': 1,
       'ui/RemotePanel.tsx': 3,
@@ -460,7 +464,19 @@ describe('the policy: what destroys, discards or grants authority asks first; op
     // Those pages are that window's alone: mounted for `#console` (and for a paired device, which no
     // hand in front of this PC's camera can press), and imported by no page of the board or of JARVIS.
     const entry = read('src/renderer/main.tsx');
-    expect(entry).toContain("const isConsole = window.location.hash.startsWith('#console') || (remoteClient !== null && !wantsBoard);");
+    expect(entry).toContain("const isConsole = !isLink && (window.location.hash.startsWith('#console') || (remoteClient !== null && !wantsBoard));");
+    /*
+     * The LINK window (2026-12-05, docs/15) is unpressable for the same reason, by the same line of
+     * main: it is neither the board nor JARVIS. Its one page is the LINK panel, which the board hosts
+     * too; there it asks, and in its own window (`standalone`) it does not, each of the six times.
+     */
+    expect(entry).toContain("const isLink = window.location.hash.startsWith('#link');");
+    expect(entry.split('<LinkApp />').length - 1).toBe(1);
+    expect(read('src/main/services/satellite-window.ts')).toContain('const hash = `link?ui=');
+    const linkPanel = read('src/renderer/ui/LinkPanel.tsx');
+    expect(linkPanel.split('!standalone && !(await confirmIfArmed(').length - 1).toBe(6);
+    expect(linkPanel.split('confirmIfArmed(').length - 1).toBe(6);
+    expect(linkPanel).toContain('<LinkPanel standalone />');
     expect(entry.split('<ConsoleApp />').length - 1).toBe(2);
     expect(read('src/main/services/console-window.ts')).toContain('const hash = `console?ui=');
     for (const file of files) {

@@ -1,3 +1,54 @@
+## Session 2026-12-05 evening (laptop WF_LaptopMain, William by console): THE LINK built (M16), never run between the two machines
+
+**State.** docs/15-LINK.md is the design and is normative with docs/07 § The link. Built on the
+laptop, typechecked clean, unit tested. **Nothing was launched** (the session's shell was elevated,
+and SkynetOS is never started elevated) and **the two machines have never been linked**. The laptop
+was already level with origin/main (`79ba883`, nothing to port by hand: the PC's work of the day was
+in git) and `npm ls` reported nothing missing.
+
+**What it is.** The PC is the primary (the globe); the laptop is its satellite (the moon). The laptop
+dials the PC's docs/08 bridge, shows the PC's console in a contained window, takes two kinds of job
+from the PC (`task`: one of the laptop's own scheduled tasks by key; `tests`: vitest shards in its
+own checkout at the same clean commit), and reports its load every 5 s. One clock while linked: each
+due slot goes through `taskGate`. A scheduled task may say `machine: primary | satellite | auto`.
+JARVIS' globe draws the other machine and a ribbon to it.
+
+**Done on this laptop, outside the repo.** `%APPDATA%SkynetOSsettings.json` now has
+`"link": { "role": "satellite", "primaryUrl": "<the PC's tailnet address>", "wslRunner": true }`
+(the file as it was: `settings.json.before-link-2026-12-05` beside it). So this laptop is a satellite
+from its next launch, unpaired until William types a code.
+
+**William's steps (docs/15 § Setting it up). The order matters.**
+1. PC: `git pull`, `npm install`, quit and relaunch SkynetOS.
+2. Laptop, ordinary terminal: `npm run boot`. The LINK window opens.
+3. PC: LOOK → SYSTEM → REMOTE → PAIR A DEVICE. Laptop: type the code, PAIR WITH THE PC.
+4. The PC's console opens on the laptop; the laptop is the moon on the PC's globe.
+A laptop paired with a PC still on the old code is a plain device and shows `old`: REVOKE it on the
+PC and pair again.
+
+**Mid-flight / next.**
+- Everything in docs/15 § What is not proven: the real link, every window, the globe on a GPU, a
+  timed split test run, `safeStorage` on this laptop.
+- docs/15 § Later: laptop-run agents in the PC's console (needs the console's rules re-read, not a
+  transport); hold a quit while this machine's runner is `busy`; more than one satellite.
+- `loadout/prompts/ci-wsl.md` still says the runners are on the desktop only. True until the laptop
+  gets an org runner (docs/guides/two-machine-ci.md § 4); its one repo runner is FormatPhantom's.
+
+**Landmines.**
+- **Anything that fires a `task.scheduled` node must ask `taskGate`** (scheduler.ts does, for the
+  clock and for RUN NOW). A new path that skips it brings back the double run.
+- **The laptop never runs the PC's tasks**, linked or not. A task meant for the laptop needs
+  `machine: satellite` (or `auto`) and must exist on the laptop's own board under the same key.
+- **A refused token is never retried**, on purpose: a retry loop trips the PC's lockout and turns
+  remote off for every device. `REFUSED` on the LINK panel means pair again.
+- **The PC window is the only window that loads from the network.** Its session's allow rule is
+  `linkPageMayLoad`; do not give that window a preload, and do not loosen the default session.
+- **Closing SkynetOS on the laptop while its runner is BUSY kills that CI job** about 15 s later
+  (the WSL hold ends with the app).
+- Guard tests that had to be told: `test/armed-confirm.test.ts` (six new channels, the gate's call
+  count), `test/review4-senders.test.ts` (two new services faked, one new window file, who may call
+  `link:*`). A new `link:*` channel needs both.
+
 ## Session 2026-12-05 (U2 agent SkynetOS, William present by console): eleven features built, none seen live
 
 **State.** Everything below is built, typechecked clean (`npm run typecheck` 0 errors) and unit tested,

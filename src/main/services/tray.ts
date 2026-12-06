@@ -10,6 +10,8 @@ import { programRoot } from './home.js';
 import { boardWindow } from './main-window.js';
 import { getSettings } from './settings.js';
 import { setVoiceEnabled } from './voice.js';
+import { linkRole, linkToken } from './link.js';
+import { createLinkWindow, showLinkWindow } from './satellite-window.js';
 
 /**
  * The tray icon (roadmap M13.5; docs/11 § The window): a second home for the board and the JARVIS
@@ -179,6 +181,15 @@ function buildMenu(): Menu {
   // Straight after Desk control, the other switch that can move the mouse.
   const desk = template.findIndex((item) => item.type !== 'separator' && item.id === 'toggleDesktop');
   items.splice(desk === -1 ? items.length : desk + 1, 0, gestureItem());
+  // The link (docs/15-LINK.md): on a satellite, the PC's console and this machine's LINK panel lead the menu.
+  try {
+    if (linkRole() === 'satellite') {
+      const lead: MenuItemConstructorOptions[] = [];
+      if (linkToken()) lead.push({ type: 'normal', label: "The PC's console", click: () => { const r = showLinkWindow('pc'); if (!r.ok) console.warn(`[tray] ${r.error ?? 'could not open the PC window'}`); } });
+      lead.push({ type: 'normal', label: 'Link…', click: () => { createLinkWindow(); } }, { type: 'separator' });
+      items.unshift(...lead);
+    }
+  } catch (err) { console.warn(`[tray] could not read the link: ${(err as Error).message}`); }
   return Menu.buildFromTemplate(items);
 }
 

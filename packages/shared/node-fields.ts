@@ -494,6 +494,12 @@ const BY_KIND: Record<NodeKind, FieldSpec[]> = {
       help: 'A run missed because SkynetOS was closed still fires ONCE if it opens within this many hours. 0 means only on time. Max 48.'
     },
     {
+      key: 'machine', label: 'Machine', control: 'select',
+      options: ['primary', 'satellite', 'auto'],
+      optionLabels: { primary: 'The PC (default)', satellite: 'The laptop', auto: 'Whichever has room' },
+      help: 'With two machines linked (the laptop paired with the PC as its satellite): which one runs this task. A task pinned to a machine that is not linked waits and says so; it is never moved. With one machine this changes nothing unless it says the laptop.'
+    },
+    {
       key: 'journalVault', label: 'Journal vault', control: 'path-dir', optionalTarget: true,
       placeholder: '%USERPROFILE%/OneDrive/Documents/My Vault',
       help: 'An Obsidian vault (a folder holding .obsidian). Set, and a click writes today\'s SkynetOS journal note into it, tagged from the vault\'s own tags. It never overwrites a note.'
