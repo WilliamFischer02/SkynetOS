@@ -1759,7 +1759,13 @@ Found by morning maintenance (2026-11-14), fixed the same run:
 
 Found by morning maintenance (2026-12-05), not fixed:
 
-30. **Four review tests fail under load and pass alone.** `npm run verify` on arrival was red: 3
+30. **MITIGATED 2026-12-05: two lanes.** `npm test` runs every file but `TIMING_FILES`
+    (vitest.config.ts: the four review files, `workbench-cards`, `workbench-orbits`, `vault-matrix`)
+    in parallel, then `npm run test:timing` runs those one file at a time; no floor was loosened.
+    First run, machine quiet: 6,140 passed in the parallel lane (32 s), 186 in the timing lane
+    (100 s), 134 s in all. Held by `test/test-lanes.test.ts`. Load from OTHER programs (a stockfish
+    pool at 100 %) can still fail the timing lane: that is a busy machine, not a test bug.
+    As logged: **Four review tests fail under load and pass alone.** `npm run verify` on arrival was red: 3
     files, 4 tests, 5,885 passed. `test/review3-hooks.test.ts:262` (`sent` 500, wants > 1000 in a
     pipelined flood), `test/review4-hooks.test.ts:311` and `:396` (real hooks sent in a 3 s
     sustained flood: 19 and 10, want ≥ 20), `test/review3-typing.test.ts:502` (`sendToAgent`
@@ -2001,4 +2007,32 @@ desk asks "Jarvis, who needs me?" and hears the right answer.
 the comms tool, the skills plugin, an upload, the queue, a two-member group chat, and the console
 over the bridge at iPhone and iPad size, and photographs each. Verify green, 156 files, 2,441
 tests.
+
+## M15 — Obsidian mode: the vault as the whole sphere — **defined 2026-12-05, not started**
+
+William, 2026-12-05: "add an obsidian mode where it's just a maximized sphere of the dot matrix with
+increased detail/resolution, where jarvis voice can interact with the dot matrix and I can open the
+individual dots and read their notes or files. So the main jarvis globe would disappear in obsidian
+mode and it would just be a more detailed version of the dot matrix. Add a mechanism for me to
+manually add connectors / references /tags to notes in the interface, and lets work toward making it
+so every file has tags or references so that none are solo floating on the boarder"
+
+Builds on: the JARVIS window (M13), the vault cloud and its raster (`packages/shared/vault-graph.ts`,
+`vault-raster.ts`, 2026-12-05), and the vault-linking writer with its plan, APPLY and UNDO
+(`src/main/services/vault-links.ts`). Not on the phone path that keeps M14 open.
+
+| | Scope (smallest first) | State |
+|---|---|---|
+| **M15.1** | Read a note: main finds the Obsidian vaults the boards point at and answers a note by its vault-relative path (text capped, a cloud-only note refused in words and never downloaded, hidden and secret paths refused); an attachment is named, opened only on his click | Not started |
+| **M15.2** | The mode: the JARVIS window's globe and its layers give way to the vault's sphere at the window's full size and resolution (key O, a nav button, Esc out); drag, turn, zoom, hover, pick, arrow keys from dot to dot; Enter opens the reader | Not started |
+| **M15.3** | Manual edits from the reader: + TAG (frontmatter `tags`), + LINK (a `[[link]]` to another note, picked by search), each kept as an original and undone by Ctrl+Z in the mode; the new line drawn at once | Not started |
+| **M15.4** | Voice: "Jarvis, Obsidian mode", "leave Obsidian mode", "find …", "open …", "next", "read it" (spoken by the local voice), "close" | Not started |
+| **M15.5** | No dot alone: the count of notes with no link and no tag on screen; a plan that proposes at least one link or tag for each (and a note that references each loose attachment), previewed, written by his APPLY, put back by UNDO; what cannot be connected is named, with why | Not started |
+
+**Exit for M15:** in the JARVIS window William says "Jarvis, Obsidian mode" and the globe gives way to
+his vault's sphere, filling the window, one dot per note. He says "find" and a topic: the matching
+dots light and JARVIS says how many. He opens one and reads it in the window. From the reader he adds
+a tag and a link to another note, sees the new line between the two dots, and takes it back with
+Ctrl+Z. The count of notes alone is on screen, and after he applies the proposed references it reads
+0, or names each note that could not be connected and why.
 
